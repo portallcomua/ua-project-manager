@@ -15,6 +15,7 @@ final class UAPM_Advertising {
     public static function init() {
         add_action('admin_menu', array(__CLASS__, 'menu'), 40);
         add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
+        add_action('admin_post_uapm_browzira_save_layout', array(__CLASS__, 'save_browzira_layout'));
         add_action('admin_post_uapm_ad_save_advertiser', array(__CLASS__, 'save_advertiser'));
         add_action('admin_post_uapm_ad_save_block', array(__CLASS__, 'save_block'));
         add_action('admin_post_uapm_ad_save_payment', array(__CLASS__, 'save_payment'));
@@ -129,6 +130,7 @@ final class UAPM_Advertising {
     public static function menu() {
         add_submenu_page('uapm', 'Рекламодавці', 'Рекламодавці', 'manage_options', 'uapm-advertisers', array(__CLASS__, 'render_page'));
         add_submenu_page('uapm', 'Рекламні блоки', 'Рекламні блоки', 'manage_options', 'uapm-ad-blocks', array(__CLASS__, 'render_blocks_index'));
+        add_submenu_page('uapm', 'Browzira Header/Footer', 'Browzira Header/Footer', 'manage_options', 'uapm-browzira', array(__CLASS__, 'render_browzira_layout'));
         add_submenu_page('uapm', 'Звіти реклами', 'Звіти', 'manage_options', 'uapm-ad-reports', array(__CLASS__, 'render_reports'));
         // Canonical advertising entry is uapm-advertisers; keep handler backward-compatible via menu hook if needed.
     }
@@ -145,6 +147,70 @@ final class UAPM_Advertising {
         if (!current_user_can('manage_options')) {
             wp_die('Недостатньо прав.');
         }
+    }
+
+
+    /**
+     * Save the two remote HTML fragments used by the Browzira browser start page.
+     */
+    public static function save_browzira_layout() {
+        self::guard();
+        check_admin_referer('uapm_browzira_save_layout');
+
+        $header = self::sanitize_banner_html(wp_unslash($_POST['header_html'] ?? ''));
+        $footer = self::sanitize_banner_html(wp_unslash($_POST['footer_html'] ?? ''));
+
+        update_option('uapm_browzira_layout', array(
+            'header_html' => $header,
+            'footer_html' => $footer,
+            'updated_at' => current_time('mysql'),
+            'version' => 1,
+        ), false);
+
+        wp_safe_redirect(add_query_arg(array(
+            'page' => 'uapm-browzira',
+            'saved' => '1',
+        ), admin_url('admin.php')));
+        exit;
+    }
+
+    /**
+     * Admin interface: independent Header and Footer HTML slots.
+     */
+    public static function render_browzira_layout() {
+        self::guard();
+        $layout = get_option('uapm_browzira_layout', array());
+        $header = isset($layout['header_html']) ? (string) $layout['header_html'] : '';
+        $footer = isset($layout['footer_html']) ? (string) $layout['footer_html'] : '';
+        $endpoint = rest_url('uapm/v1/browzira-layout');
+
+        echo '<div class="wrap">';
+        if (class_exists('UAPM_Admin')) {
+            UAPM_Admin::render_breadcrumb('Реклама', 'Browzira Header/Footer');
+        }
+        echo '<h1>Browzira — блоки Header і Footer</h1>';
+        echo '<p>Ці два HTML-фрагменти показуються на стартовій сторінці браузера Browzira. Вони віддаються окремо через REST API без теми WordPress, шапки або підвалу сайту.</p>';
+        if (!empty($_GET['saved'])) {
+            echo '<div class="notice notice-success is-dismissible"><p>Блоки Browzira збережено.</p></div>';
+        }
+        echo '<p><strong>API:</strong> <code>' . esc_html($endpoint) . '</code></p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="uapm_browzira_save_layout">';
+        wp_nonce_field('uapm_browzira_save_layout');
+        echo '<div class="uapm-card" style="background:#fff;padding:18px;margin:18px 0;border:1px solid #ccd0d4">';
+        echo '<h2>1. Header — над пошуком</h2>';
+        echo '<p class="description">Наприклад: сезонне оформлення, привітання, короткий текст, анімований GIF або HTML-реклама.</p>';
+        echo '<textarea name="header_html" rows="9" class="large-text code" spellcheck="false" placeholder="<div class=&quot;browzira-header&quot;>Вітаємо у Browzira!</div>">' . esc_textarea($header) . '</textarea>';
+        echo '</div>';
+        echo '<div class="uapm-card" style="background:#fff;padding:18px;margin:18px 0;border:1px solid #ccd0d4">';
+        echo '<h2>2. Footer — під пошуком</h2>';
+        echo '<p class="description">Наприклад: реклама UA Tools, кнопки, посилання, повідомлення або інший HTML-фрагмент.</p>';
+        echo '<textarea name="footer_html" rows="9" class="large-text code" spellcheck="false" placeholder="<div class=&quot;browzira-footer&quot;>Створено UA Tools</div>">' . esc_textarea($footer) . '</textarea>';
+        echo '</div>';
+        submit_button('Зберегти Header і Footer');
+        echo '</form>';
+        echo '<p><strong>Оновлення:</strong> Browzira перевіряє API під час відкриття стартової сторінки, зберігає останню успішну відповідь у локальному профілі та використовує її без інтернету.</p>';
+        echo '</div>';
     }
 
     public static function save_advertiser() {
@@ -614,6 +680,23 @@ final class UAPM_Advertising {
     }
 
     public static function register_routes() {
+        register_rest_route('uapm/v1', '/browzira-layout', array(
+            'methods' => 'GET',
+            'permission_callback' => '__return_true',
+            'callback' => function() {
+                $layout = get_option('uapm_browzira_layout', array());
+                $response = array(
+                    'header_html' => isset($layout['header_html']) ? (string) $layout['header_html'] : '',
+                    'footer_html' => isset($layout['footer_html']) ? (string) $layout['footer_html'] : '',
+                    'updated_at' => isset($layout['updated_at']) ? (string) $layout['updated_at'] : '',
+                    'version' => 1,
+                );
+                $rest = new WP_REST_Response($response, 200);
+                $rest->header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+                return $rest;
+            },
+        ));
+
         register_rest_route('uapm/v1', '/project-config/(?P<project>[a-z0-9-]+)', array(
             'methods'=>'GET','permission_callback'=>'__return_true',
             'callback'=>function($request) {
