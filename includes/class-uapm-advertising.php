@@ -693,6 +693,8 @@ final class UAPM_Advertising {
                 );
                 $rest = new WP_REST_Response($response, 200);
                 $rest->header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+                $rest->header('Access-Control-Allow-Origin', '*');
+                $rest->header('Access-Control-Allow-Methods', 'GET, OPTIONS');
                 return $rest;
             },
         ));
