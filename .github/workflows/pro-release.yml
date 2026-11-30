@@ -32,23 +32,14 @@ jobs:
       - name: Build independent ZIP
         run: |
           set -e
+          rm -rf build
           mkdir -p build
           cp -R ua-project-pro build/ua-project-pro
           cd build
           zip -qr ../ua-project-pro.zip ua-project-pro
           unzip -t ../ua-project-pro.zip
           unzip -l ../ua-project-pro.zip | grep -q 'ua-project-pro/ua-project-pro.php'
-      - name: Check tag
-        id: tag_check
-        shell: bash
-        run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/pro-v${{ steps.meta.outputs.version }}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Publish PRO release
-        if: steps.tag_check.outputs.exists == 'false'
+      - name: Publish or refresh separate PRO release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: pro-v${{ steps.meta.outputs.version }}
