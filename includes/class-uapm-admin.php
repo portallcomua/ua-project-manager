@@ -1065,6 +1065,10 @@ final class UAPM_Admin {
         echo '</p>';
         echo '</form>';
         echo '</div>';
+
+        if ($is_edit && class_exists('UAPM_PRO_Core')) {
+            UAPM_PRO_Core::render_project_panel($project);
+        }
     }
 
     private static function field($name, $label, $value = '', $type = 'text', $required = false) {
