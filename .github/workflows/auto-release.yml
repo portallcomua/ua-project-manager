@@ -1,10 +1,6 @@
 name: Automatic plugin release
 
 on:
-  push:
-    branches:
-      - main
-      - integration/merge-project-enhancements
   workflow_dispatch:
 
 permissions:
@@ -29,7 +25,7 @@ jobs:
         id: meta
         shell: bash
         run: |
-          VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
+          VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
@@ -79,11 +75,7 @@ jobs:
           name: UA Project Manager ${{ steps.meta.outputs.version }}
           body: |
             UA Project Manager ${{ steps.meta.outputs.version }}
-
-            - Integrated project content tools directly into the existing project edit screen.
-            - No separate PRO menu or standalone admin workspace is registered.
-            - Existing project, payment, and email-template storage is retained.
-            - PHP syntax and installable ZIP checks run before publication.
+            Automated PHP syntax and ZIP validation.
           files: |
             ua-project-manager-${{ steps.meta.outputs.version }}.zip
             ua-project-manager.zip
