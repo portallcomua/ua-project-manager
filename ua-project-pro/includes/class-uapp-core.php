@@ -460,7 +460,7 @@ final class UAPP_Core {
     public static function save_service_payment() {
         self::guard(); $id=absint($_POST['service_id']??0); check_admin_referer('uapp_service_payment_'.$id);
         if(!class_exists('UAPM\\PayBox\\UPB_Services')){wp_die('Pay Box не активний.');}
-        $service=\UAPM\PayBox\\UPB_Services::get($id); if(!$service){wp_die('Послугу не знайдено.');}
+        $service=\UAPM\PayBox\UPB_Services::get($id); if(!$service){wp_die('Послугу не знайдено.');}
         $service['privat_konvert_enabled']=empty($_POST['privat_konvert_enabled'])?0:1;
         $service['privat_konvert_url']=esc_url_raw(wp_unslash($_POST['privat_konvert_url']??''));
         $service['privat_konvert_payee']=sanitize_text_field(wp_unslash($_POST['privat_konvert_payee']??''));
@@ -469,7 +469,7 @@ final class UAPP_Core {
         $service['privat_konvert_identity']=($_POST['privat_konvert_identity']??'email')==='domain'?'domain':'email';
         $term=(int)($_POST['privat_konvert_term']??9999); $service['privat_konvert_term']=in_array($term,array(30,365,9999),true)?$term:9999;
         $service['privat_konvert_block_russian']=empty($_POST['privat_konvert_block_russian'])?0:1;
-        \UAPM\PayBox\\UPB_Services::save($id,$service);
+        \UAPM\PayBox\UPB_Services::save($id,$service);
         wp_safe_redirect(admin_url('admin.php?page=uapp&tab=payments&saved=1')); exit;
     }
 
@@ -490,7 +490,7 @@ final class UAPP_Core {
     public static function buy_shortcode($atts) {
         $atts=shortcode_atts(array('id'=>0),$atts,'ua_project_pro_buy');
         $service_id=absint($atts['id']); $s=self::settings();
-        $service = class_exists('UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\\UPB_Services::get($service_id) : null;
+        $service = class_exists('UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::get($service_id) : null;
         if(!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || empty($service['privat_konvert_url']) || empty($service['privat_konvert_payee']) || empty($service['privat_konvert_details'])){return '';}
         $s = array('konvert_payee'=>$service['privat_konvert_payee'],'konvert_details'=>$service['privat_konvert_details'],'konvert_comment'=>$service['privat_konvert_comment']??'email','konvert_identity'=>$service['privat_konvert_identity']??'email','konvert_term'=>(int)($service['privat_konvert_term']??9999),'konvert_block_russian'=>!empty($service['privat_konvert_block_russian']));
         ob_start(); ?>
@@ -509,7 +509,7 @@ final class UAPP_Core {
     public static function konvert_activate() {
         $service_id=absint($_POST['service_id']??0); check_admin_referer('uapp_konvert_'.$service_id);
         $s=self::settings();
-        $service = class_exists('UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\\UPB_Services::get($service_id) : null;
+        $service = class_exists('UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::get($service_id) : null;
         if(!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || empty($service['privat_konvert_url']) || empty($service['privat_konvert_payee']) || empty($service['privat_konvert_details'])){wp_die('Privat Konvert не налаштований для цієї послуги.');}
         $s = array('konvert_comment'=>$service['privat_konvert_comment']??'email','konvert_identity'=>$service['privat_konvert_identity']??'email','konvert_term'=>(int)($service['privat_konvert_term']??9999),'konvert_block_russian'=>!empty($service['privat_konvert_block_russian']));
         $position=sanitize_key($_POST['position']??'');
