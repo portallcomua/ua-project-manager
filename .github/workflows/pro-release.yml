@@ -1,0 +1,68 @@
+name: UA Project Manager PRO release
+on:
+  push:
+    branches: [project-pro-v1.0]
+    paths: ['ua-project-pro/**', '.github/workflows/pro-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: project-pro-v1.0
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - name: Read PRO version
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(php -r '$s=file_get_contents("ua-project-pro/ua-project-pro.php"); preg_match("/Version:\\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: PHP syntax check
+        run: |
+          set -e
+          find ua-project-pro -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Build independent ZIP
+        run: |
+          set -e
+          mkdir -p build
+          cp -R ua-project-pro build/ua-project-pro
+          cd build
+          zip -qr ../ua-project-pro.zip ua-project-pro
+          unzip -t ../ua-project-pro.zip
+          unzip -l ../ua-project-pro.zip | grep -q 'ua-project-pro/ua-project-pro.php'
+      - name: Check tag
+        id: tag_check
+        shell: bash
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/pro-v${{ steps.meta.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish PRO release
+        if: steps.tag_check.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pro-v${{ steps.meta.outputs.version }}
+          target_commitish: project-pro-v1.0
+          name: UA Project Manager PRO ${{ steps.meta.outputs.version }}
+          body: |
+            Окремий реліз UA Project Manager PRO.
+            ZIP містить лише папку ua-project-pro і не включає базовий UA Project Manager.
+          files: ua-project-pro.zip
+          make_latest: false
+          overwrite_files: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ua-project-pro-${{ steps.meta.outputs.version }}
+          path: ua-project-pro.zip
+          if-no-files-found: error
+          retention-days: 30
