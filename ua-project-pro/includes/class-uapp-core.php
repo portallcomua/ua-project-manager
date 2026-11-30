@@ -349,7 +349,7 @@ final class UAPP_Core {
             $ready = !empty($s['privat_konvert_enabled']) && !empty($s['privat_konvert_details']);
             $pricing = '';
             if (class_exists('UAPM\\PayBox\\UPB_Freemius')) {
-                $price = \UAPM\PayBox\\UPB_Freemius::service_pricing($s);
+                $price = \UAPM\PayBox\UPB_Freemius::service_pricing($s);
                 if (!empty($price['usd_price'])) { $pricing = number_format_i18n((float)$price['usd_price'], 2) . ' USD / ' . number_format_i18n((float)$price['uah_price'], 2) . ' UAH'; }
             }
             echo '<tr><td>' . esc_html($s['name'] ?? ('#'.$id)) . '</td><td>' . esc_html($s['freemius_product_id'] ?? '') . '</td><td>' . esc_html(($s['freemius_plan_id'] ?? '') . ($pricing ? ' · '.$pricing : '')) . '</td><td>' . ($ready?'Налаштований':'Не налаштований') . '</td><td>' . (!empty($s['enabled'])?'Активна':'Вимкнена') . '</td></tr>';
