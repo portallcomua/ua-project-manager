@@ -15,11 +15,13 @@ final class UAPP_Core {
         add_action('admin_post_uapp_generate_material', array(__CLASS__, 'generate_material'));
         add_action('admin_post_uapp_create_seo_post', array(__CLASS__, 'create_seo_post'));
         add_action('admin_post_uapp_konvert_activate', array(__CLASS__, 'konvert_activate'));
+        add_action('admin_post_nopriv_uapp_konvert_activate', array(__CLASS__, 'konvert_activate'));
         add_shortcode('ua_project_pro_buy', array(__CLASS__, 'buy_shortcode'));
         add_action('rest_api_init', array(__CLASS__, 'register_domain_route'));
         add_filter('update_plugins_github.com', array(__CLASS__, 'update_check'), 10, 4);
         add_filter('plugins_api', array(__CLASS__, 'plugin_info'), 20, 3);
         add_filter('plugin_action_links_' . UAPP_BASENAME, array(__CLASS__, 'action_links'));
+        add_filter('upb_user_is_premium', array(__CLASS__, 'domain_premium_check'), 10, 3);
         add_action('admin_notices', array(__CLASS__, 'dependency_notice'));
     }
 
@@ -331,6 +333,7 @@ final class UAPP_Core {
             echo '<input type="hidden" name="action" value="uapp_create_seo_post"><input type="hidden" name="project_id" value="' . esc_attr($project_id) . '"><button class="button button-primary">Створити чернетку Запису з SEO-полями</button></form>';
         }
         echo '<p>Безкоштовний генератор формує матеріали за даними проєкту та README репозиторію. Платний AI API не потрібен. Реальні скриншоти інтерфейсу автоматично не підміняються рекламними макетами.</p>';
+        echo '<p><a href="' . esc_url(admin_url('admin.php?page=googlesitekit')) . '">Відкрити Site Kit by Google</a> — налаштування аналітики та Search Console.</p>';
     }
 
     private static function page_payments() {
@@ -441,7 +444,7 @@ final class UAPP_Core {
         self::save_meta($id,'materials',$materials);
         $seo=array(
             'title'=>sanitize_text_field($name.' — можливості та переваги | UAServer'),
-            'description'=>sanitize_text_field(mb_substr($name.'. '.wp_strip_all_tags($base?:'Інструмент для WordPress від UAServer.'),0,155)),
+            'description'=>sanitize_text_field(substr($name.'. '.wp_strip_all_tags($base?:'Інструмент для WordPress від UAServer.'),0,155)),
             'keywords'=>sanitize_text_field($name.', WordPress, плагін, UAServer')
         );
         self::save_meta($id,'seo',$seo);
@@ -521,6 +524,35 @@ final class UAPP_Core {
         return $version;
     }
 
+    public static function register_domain_route() {
+        register_rest_route('uapp/v1', '/license/domain-status', array(
+            'methods' => array('GET','POST'),
+            'permission_callback' => '__return_true',
+            'callback' => array(__CLASS__, 'domain_license_status')
+        ));
+    }
+
+    public static function domain_license_status($request) {
+        global $wpdb;
+        $service_id = absint($request->get_param('service'));
+        $domain = strtolower(preg_replace('/^www\\./i','',sanitize_text_field((string)$request->get_param('domain'))));
+        if (!$service_id || !preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$/i',$domain)) {
+            return new WP_REST_Response(array('valid'=>false,'message'=>'Service and valid domain are required.'),400);
+        }
+        $table = $wpdb->prefix . 'upb_licenses';
+        $row = $wpdb->get_row($wpdb->prepare("SELECT status,expires FROM {$table} WHERE service_id=%d AND email=%s AND status='active' AND (expires=0 OR expires>%d) ORDER BY updated_at DESC,id DESC LIMIT 1",$service_id,'domain:'.$domain,time()));
+        return new WP_REST_Response(array('valid'=>(bool)$row,'status'=>$row?$row->status:'not_found','expires'=>$row?(int)$row->expires:0,'method'=>'domain'),200);
+    }
+
+    public static function domain_premium_check($active,$user_id,$service_id) {
+        if ($active || !is_multisite() && !is_user_logged_in()) { return $active; }
+        global $wpdb;
+        $domain = strtolower(preg_replace('/^www\\./i','',(string)parse_url(home_url('/'),PHP_URL_HOST)));
+        if (!$domain || !self::table_exists('upb_licenses')) { return $active; }
+        $table = self::table('upb_licenses');
+        return (bool)$wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE service_id=%d AND email=%s AND status='active' AND (expires=0 OR expires>%d) LIMIT 1",absint($service_id),'domain:'.$domain,time()));
+    }
+
     public static function buy_shortcode($atts) {
         $atts=shortcode_atts(array('id'=>0),$atts,'ua_project_pro_buy');
         $service_id=absint($atts['id']); $s=self::settings();
@@ -558,7 +590,7 @@ final class UAPP_Core {
         $found=$wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s',$wpdb->esc_like($table)));
         if($found!==$table){wp_die('Таблиця ліцензій Pay Box відсутня.');}
         $term=(int)$s['konvert_term']; $expires=$term===9999?0:time()+$term*DAY_IN_SECONDS;
-        $email=is_email($identity)?sanitize_email($identity):'';
+        $email=is_email($identity)?sanitize_email($identity):'domain:'.strtolower($identity);
         $license_id='PK-'.strtoupper(wp_generate_password(18,false,false));
         $insert=$wpdb->insert($table,array('service_id'=>$service_id,'license_id'=>$license_id,'license_hash'=>'','email'=>$email,'status'=>'active','expires'=>$expires,'environment'=>'production','payment_amount'=>0,'payment_currency'=>'UAH','created_at'=>current_time('mysql'),'updated_at'=>current_time('mysql')));
         if(!$insert){wp_die('Не вдалося створити запис активації.');}
