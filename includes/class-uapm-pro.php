@@ -9,7 +9,7 @@ final class UAPM_PRO_Core {
         if (!self::table_exists(self::META_TABLE)) {
             self::activate();
         }
-        add_action('admin_menu', array(__CLASS__, 'menu'), 99);
+        // All project tools are rendered inside the existing UA Project Manager screens; no PRO menu is registered.
         add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('admin_post_uapp_save_project', array(__CLASS__, 'save_project'));
         add_action('admin_post_uapp_save_task', array(__CLASS__, 'save_task'));
@@ -21,7 +21,7 @@ final class UAPM_PRO_Core {
         add_shortcode('ua_project_pro_buy', array(__CLASS__, 'buy_shortcode'));
         add_action('rest_api_init', array(__CLASS__, 'register_domain_route'));
         add_filter('upb_user_is_premium', array(__CLASS__, 'domain_premium_check'), 10, 3);
-        add_action('admin_notices', array(__CLASS__, 'dependency_notice'));
+        // No separate PRO admin notice or navigation is shown.
     }
 
     public static function activate() {
@@ -54,7 +54,7 @@ final class UAPM_PRO_Core {
         }
     }
 
-    public static function assets() { wp_enqueue_style('uapp-admin', UAPM_URL . 'assets/css/pro-admin.css', array(), UAPM_VERSION); }
+    public static function assets($hook = '') { if (strpos((string) $hook, 'uapm') !== false) { wp_enqueue_style('uapp-admin', UAPM_URL . 'assets/css/pro-admin.css', array(), UAPM_VERSION); } }
 
     public static function action_links($links) {
         array_unshift($links, '<a href="' . esc_url(admin_url('admin.php?page=uapm-pro')) . '">Керування PRO</a>');
@@ -190,7 +190,7 @@ final class UAPM_PRO_Core {
         if ($project_id) {
             $p = self::project($project_id);
             if (!$p) { echo '<p>Проєкт не знайдено.</p>'; return; }
-            echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapm-pro&tab=projects')) . '">← Усі проєкти</a></p>';
+            echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapm-projects')) . '">← Усі проєкти</a></p>';
             echo '<h2>' . esc_html($p->name) . ' <small>' . esc_html(self::github_version($p->github_repository)) . '</small></h2>';
             echo '<p>' . esc_html($p->description) . '</p>';
             echo '<p><strong>GitHub:</strong> ' . ( $p->github_repository ? '<a target="_blank" rel="noopener" href="' . esc_url('https://github.com/' . $p->github_repository) . '">' . esc_html($p->github_repository) . '</a>' : 'Не вказано') . '</p>';
@@ -202,7 +202,7 @@ final class UAPM_PRO_Core {
                 echo '<input type="hidden" name="action" value="uapp_generate_material"><input type="hidden" name="project_id" value="' . esc_attr($project_id) . '"><input type="hidden" name="type" value="' . esc_attr($type) . '"><button class="button">' . esc_html($label) . '</button></form>';
             }
             echo '</div>';
-            echo '<p><a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-pro&tab=materials&project='.$project_id)) . '">Матеріали та SEO цього проєкту</a></p>';
+            echo '<p><a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-projects&edit_project='.$project_id)) . '">Матеріали та SEO цього проєкту</a></p>';
             self::project_form($p);
             return;
         }
@@ -213,7 +213,7 @@ final class UAPM_PRO_Core {
         if (!$projects) { echo '<p>Проєктів не знайдено. Переконайтеся, що базовий UA Project Manager встановлений і активний.</p>'; return; }
         echo '<table class="widefat striped"><thead><tr><th>Проєкт</th><th>Версія GitHub</th><th>Сайт</th><th>Статус</th></tr></thead><tbody>';
         foreach ($projects as $p) {
-            echo '<tr><td><a href="' . esc_url(admin_url('admin.php?page=uapm-pro&tab=projects&project='.$p->id)) . '"><strong>' . esc_html($p->name) . '</strong></a></td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($p->website_url ? '<a href="' . esc_url($p->website_url) . '" target="_blank" rel="noopener">Відкрити</a>' : '—') . '</td><td>' . esc_html($p->status) . '</td></tr>';
+            echo '<tr><td><a href="' . esc_url(admin_url('admin.php?page=uapm-projects&edit_project='.$p->id)) . '"><strong>' . esc_html($p->name) . '</strong></a></td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($p->website_url ? '<a href="' . esc_url($p->website_url) . '" target="_blank" rel="noopener">Відкрити</a>' : '—') . '</td><td>' . esc_html($p->status) . '</td></tr>';
         }
         echo '</tbody></table>';
     }
@@ -332,14 +332,33 @@ final class UAPM_PRO_Core {
             $service = self::paybox_service_for_project($p);
             $fs = $service && !empty($service['freemius_product_id']) && !empty($service['freemius_plan_id']) && !empty($service['freemius_secret_key']) ? 'ТАК' : 'Налаштувати';
             $konvert = $service && !empty($service['privat_konvert_enabled']) && !empty($service['privat_konvert_url']) && !empty($service['privat_konvert_payee']) && !empty($service['privat_konvert_details']) ? 'ТАК' : 'НІ';
-            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($fs==='ТАК'?'ТАК':'<a href="'.esc_url(admin_url('admin.php?page=uapm-pro&tab=payments')).'">Налаштувати в Pay Box</a>') . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'<a href="'.esc_url(self::meta($p->id,'wporg_url')).'" target="_blank" rel="noopener">ТАК</a>':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_email_attached')?'ТАК':'НІ') . '</td></tr>';
+            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($fs==='ТАК'?'ТАК':'<a href="'.esc_url(admin_url('admin.php?page=uapm-payments')).'">Налаштувати в Pay Box</a>') . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'<a href="'.esc_url(self::meta($p->id,'wporg_url')).'" target="_blank" rel="noopener">ТАК</a>':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_email_attached')?'ТАК':'НІ') . '</td></tr>';
         }
         echo '</tbody></table>';
     }
 
+    public static function render_project_panel($project) {
+        if (!is_object($project) || empty($project->id)) {
+            return;
+        }
+        $project_id = absint($project->id);
+        echo '<div class="uapm-card" style="margin-top:20px">';
+        echo '<h2>Матеріали та просування проєкту</h2>';
+        echo '<p>Тексти, рекламні матеріали, шаблон листа та SEO зберігаються в картці цього проєкту.</p>';
+        echo '<div style="display:flex;gap:8px;flex-wrap:wrap">';
+        foreach (array('description'=>'Опис продукту','site'=>'Опис для сайта','facebook'=>'Публікація для Facebook','logo'=>'Логотип','screenshots'=>'Рекламні зображення','email'=>'Email-кампанія') as $type=>$label) {
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+            wp_nonce_field('uapp_generate_' . $project_id);
+            echo '<input type="hidden" name="action" value="uapp_generate_material"><input type="hidden" name="project_id" value="' . esc_attr($project_id) . '"><input type="hidden" name="type" value="' . esc_attr($type) . '"><button class="button">' . esc_html($label) . '</button></form>';
+        }
+        echo '</div>';
+        self::page_materials($project_id);
+        echo '</div>';
+    }
+
     private static function page_materials($project_id) {
         $projects = self::projects();
-        echo '<h2>Матеріали та SEO</h2><form method="get"><input type="hidden" name="page" value="uapm-pro"><input type="hidden" name="tab" value="materials"><select name="project">';
+        echo '<h3>Матеріали, просування та SEO цього проєкту</h3><form method="get"><input type="hidden" name="page" value="uapm-projects"><select name="edit_project">';
         foreach ($projects as $p) { echo '<option value="' . esc_attr($p->id) . '" ' . selected($project_id,$p->id,false) . '>' . esc_html($p->name) . '</option>'; }
         echo '</select> <button class="button">Відкрити</button></form>';
         if (!$project_id || !self::project($project_id)) { return; }
@@ -438,7 +457,7 @@ final class UAPM_PRO_Core {
             $settings['language'] = sanitize_key(wp_unslash($_POST['language']));
         }
         update_option(self::OPTION, $settings, false);
-        wp_safe_redirect(admin_url('admin.php?page=uapm-pro&tab=settings&saved=1'));
+        wp_safe_redirect(admin_url('admin.php?page=uapm-settings&saved=1'));
         exit;
     }
 
@@ -503,7 +522,7 @@ final class UAPM_PRO_Core {
             'keywords'=>sanitize_text_field($name.', WordPress, плагін, UAServer')
         );
         self::save_meta($id,'seo',$seo);
-        wp_safe_redirect(admin_url('admin.php?page=uapm-pro&tab=materials&project='.$id.'&generated=1')); exit;
+        wp_safe_redirect(admin_url('admin.php?page=uapm-projects&edit_project='.$id.'&generated=1')); exit;
     }
 
     private static function create_svg_assets($project_id,$name,$type) {
