@@ -227,8 +227,10 @@ final class UAPP_Core {
         }
         echo '<h4>Додаткові поля звіту PRO</h4>';
         foreach (array('wporg_url'=>'Посилання WordPress.org','email_template_id'=>'ID шаблону email','mailing_attached'=>'Шаблон розсилки підключено','mailing_email_attached'=>'Email-розсилка підключена') as $mk=>$ml) { $mv=$p?self::meta($p->id,$mk,''):''; echo '<p><label>' . esc_html($ml) . ' <input class="regular-text" name="pro_meta['.esc_attr($mk).']" value="'.esc_attr($mv).'"'.(strpos($mk,'attached')!==false?' placeholder="1 або порожньо"':'').'></label></p>'; }
-        echo '<p><label>Тип <select name="project_type"><option value="wordpress">WordPress</option><option value="app">Додаток</option><option value="other">Інше</option></select></label> ';
-        echo '<label>Статус <select name="status"><option value="active">Активний</option><option value="development">Розробка</option><option value="archived">Архів</option></select></label></p>';
+        $project_type = $p->project_type ?? 'wordpress';
+        $project_status = $p->status ?? 'active';
+        echo '<p><label>Тип <select name="project_type"><option value="wordpress" ' . selected($project_type,'wordpress',false) . '>WordPress</option><option value="app" ' . selected($project_type,'app',false) . '>Додаток</option><option value="other" ' . selected($project_type,'other',false) . '>Інше</option></select></label> ';
+        echo '<label>Статус <select name="status"><option value="active" ' . selected($project_status,'active',false) . '>Активний</option><option value="development" ' . selected($project_status,'development',false) . '>Розробка</option><option value="archived" ' . selected($project_status,'archived',false) . '>Архів</option></select></label></p>';
         submit_button($new?'Створити проєкт':'Зберегти зміни');
         echo '</form>';
     }
