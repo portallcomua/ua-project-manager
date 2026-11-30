@@ -79,10 +79,11 @@ jobs:
           body: |
             UA Project Manager ${{ steps.meta.outputs.version }}
 
-            - Fixed Web Finder and contact-module menu callbacks so WordPress registers valid admin page routes.
-            - Normalized every UA Project Manager submenu link to the canonical admin.php?page=slug URL and preserved query arguments.
-            - Refreshed Web Finder asset versions so browsers load the corrected navigation script.
-            - Preserved existing plugin data, database tables, settings, projects, payments, Finder lists and contacts.
+            - Integrated the PRO project workspace into the original UA Project Manager menu.
+            - Reused existing projects, tasks, Pay Box services and email-template storage.
+            - Added editable project materials, repository-based content drafts and SEO-ready WordPress drafts.
+            - Kept existing database schema and records; added only the PRO metadata table when missing.
+            - Disabled legacy Privat Konvert activation before payment verification.
           files: |
             ua-project-manager-${{ steps.meta.outputs.version }}.zip
             ua-project-manager.zip

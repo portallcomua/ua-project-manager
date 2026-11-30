@@ -4,7 +4,7 @@
  * Plugin URI: https://uaserver.pp.ua/
  * Update URI: https://github.com/portallcomua/ua-project-manager
  * Description: Central management system for UA projects, plugins, releases, licenses, payments and integrations.
- * Version: 1.2.5
+ * Version: 1.2.6
  * Author: UA Tools
  * Author URI: https://uaserver.pp.ua/
  * Text Domain: ua-project-manager
@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.2.5');
+    define('UAPM_VERSION', '1.2.6');
 }
 
 if (!defined('UAPM_DB_VERSION')) {
@@ -147,6 +147,7 @@ final class UAPM_Plugin {
             'class-uapm-admin.php',
             'class-uapm-admin-sections.php',
             'class-uapm-portal.php',
+            'class-uapm-pro.php',
         );
 
         foreach ($files as $file) {
@@ -222,6 +223,7 @@ final class UAPM_Plugin {
             'UAPM_Project_Activity',
             'UAPM_Milestones',
             'UAPM_Admin',
+            'UAPM_PRO_Core',
         );
 
         foreach ($classes as $class) {
