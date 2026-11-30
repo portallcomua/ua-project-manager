@@ -169,7 +169,7 @@ function cmsf_engine_search($engine, $q, $ua, $page) {
     if (!$r['ok']) return ['error' => $r['error'] ?: 'Немає відповіді', 'blocked' => in_array($r['code'], [403, 429], true)];
     if (preg_match('/unusual traffic|captcha|verify you are human|access denied|anomaly-modal|are you a robot/i', substr($r['body'], 0, 50000))) return ['error' => 'джерело показало перевірку або блокування', 'blocked' => true];
     $domains = cmsf_extract_domains($r['body'], $engine);
-    if ($ua) $domains = array_values(array_filter($domains, 'cmsf_is_ua_domain'));
+    if ($ua) $domains = array_values(array_filter($domains, __NAMESPACE__ . '\\cmsf_is_ua_domain'));
     return ['domains' => $domains];
 }
 
@@ -209,7 +209,7 @@ function cmsf_zone_info($zone) {
 
 // Крок завантаження списку: 8 МБ за запит (Range), щоб вкладатися в ліміти хостингу
 function cmsf_zone_step($reset = false) {
-    @set_time_limit(120);
+    @set_time_limit(90);
     $dir = cmsf_zone_dir();
     $tmp = $dir . 'majestic.part';
     $chunkf = $dir . 'chunk.tmp';
@@ -218,9 +218,9 @@ function cmsf_zone_step($reset = false) {
         @unlink($tmp);
         $st = ['pos' => 0, 'total' => 0];
     }
-    $size = 8 * 1024 * 1024;
+    $size = 3 * 1024 * 1024;
     $r = wp_remote_get(CMSF_MAJESTIC_URL, [
-        'timeout' => 100, 'stream' => true, 'filename' => $chunkf,
+        'timeout' => 25, 'stream' => true, 'filename' => $chunkf,
         'headers' => ['Range' => 'bytes=' . $st['pos'] . '-' . ($st['pos'] + $size - 1)],
     ]);
     if (is_wp_error($r)) { @unlink($chunkf); return ['error' => 'Не вдалося завантажити список: ' . $r->get_error_message()]; }

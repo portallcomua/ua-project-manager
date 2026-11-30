@@ -6,11 +6,11 @@ if (!defined('ABSPATH')) {
 }
 
 // Keep the legacy public constants available to older add-ons.
-if (!defined('CMSF_VERSION')) define('CMSF_VERSION', '2.6.2');
+if (!defined('CMSF_VERSION')) define('CMSF_VERSION', '2.6.3');
 if (!defined('CMSF_DIR')) define('CMSF_DIR', __DIR__ . '/');
 if (!defined('CMSF_URL')) define('CMSF_URL', \UAPM_URL . 'includes/embedded/web-finder/');
 
-define(__NAMESPACE__ . '\\CMSF_VERSION', '2.6.2');
+define(__NAMESPACE__ . '\\CMSF_VERSION', '2.6.3');
 define(__NAMESPACE__ . '\\CMSF_DIR', __DIR__ . '/');
 define(__NAMESPACE__ . '\\CMSF_URL', \UAPM_URL . 'includes/embedded/web-finder/');
 
@@ -41,6 +41,18 @@ foreach ($files as $file) {
     require_once __DIR__ . '/' . $file;
 }
 
+function cmsf_tables_exist() {
+    global $wpdb;
+    foreach (array('lists', 'sites', 'templates', 'log') as $name) {
+        $table = $wpdb->prefix . 'cmsf_' . $name;
+        $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($found !== $table) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function cmsf_contacts_tables_exist() {
     global $wpdb;
 
@@ -56,15 +68,21 @@ function cmsf_contacts_tables_exist() {
 }
 
 function cmsf_contacts_maybe_install() {
+    global $wpdb;
     if (!function_exists(__NAMESPACE__ . '\\cmsf_contacts_install')) {
         return;
     }
 
     $installed_version = get_option('cmsf_contacts_db_version', '');
-    if ($installed_version !== '1.2' || !cmsf_contacts_tables_exist()) {
+    if ($installed_version !== '1.3' || !cmsf_contacts_tables_exist()) {
         cmsf_contacts_install();
+        $lists_table = $wpdb->prefix . 'cmsfc_lists';
+        $cols = $wpdb->get_col("SHOW COLUMNS FROM {$lists_table}", 0);
+        if (is_array($cols) && !in_array('project_ids', $cols, true)) {
+            $wpdb->query("ALTER TABLE {$lists_table} ADD COLUMN project_ids longtext NULL AFTER max_depth");
+        }
         if (cmsf_contacts_tables_exist()) {
-            update_option('cmsf_contacts_db_version', '1.2', false);
+            update_option('cmsf_contacts_db_version', '1.3', false);
         }
     }
 }
@@ -73,7 +91,7 @@ add_action('plugins_loaded', function () {
     cmsf_trial_started_at();
 
     // dbDelta updates the existing cmsf_* tables in place; it does not replace their rows.
-    if (get_option('cmsf_db_version') !== CMSF_VERSION) {
+    if (get_option('cmsf_db_version') !== CMSF_VERSION || !cmsf_tables_exist()) {
         cmsf_install();
     }
 

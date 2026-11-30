@@ -52,18 +52,19 @@ function cmsf_mail_headers($is_html) {
     ];
 
     $from = sanitize_email($settings['from_email']);
-
-    if ($from) {
-        $from_name = str_replace(
-            ['<', '>', "\r", "\n"],
-            '',
-            (string)$settings['from_name']
-        );
-
-        $headers[] = 'From: ' . $from_name . ' <' . $from . '>';
+    if (!is_email($from)) {
+        $from = 'support@uaserver.pp.ua';
     }
 
-    $reply_to = sanitize_email($settings['reply_to']);
+    $from_name = str_replace(
+        ['<', '>', "\r", "\n"],
+        '',
+        (string)($settings['from_name'] ?: (get_bloginfo('name') ?: 'UA Server'))
+    );
+
+    $headers[] = 'From: ' . $from_name . ' <' . $from . '>';
+
+    $reply_to = sanitize_email($settings['reply_to'] ?: $from);
 
     if ($reply_to) {
         $headers[] = 'Reply-To: ' . $reply_to;
@@ -101,6 +102,49 @@ function cmsf_mail_body($body, $is_html) {
  *
  * Результат записується до старої історії розсилок.
  */
+function cmsf_rate_limit_stats() {
+    $s = cmsf_settings();
+    $hour_key = wp_date('Y-m-d-H');
+    $day_key = wp_date('Y-m-d');
+    $usage = get_option('cmsf_mail_rate_usage', []);
+    if (!is_array($usage)) $usage = [];
+    $hour_count = ($usage['hour_key'] ?? '') === $hour_key ? (int)($usage['hour_count'] ?? 0) : 0;
+    $day_count = ($usage['day_key'] ?? '') === $day_key ? (int)($usage['day_count'] ?? 0) : 0;
+    return [
+        'hour_key' => $hour_key,
+        'hour_count' => $hour_count,
+        'hour_limit' => max(0, (int)($s['hourly_email_limit'] ?? 50)),
+        'day_key' => $day_key,
+        'day_count' => $day_count,
+        'day_limit' => max(0, (int)($s['daily_email_limit'] ?? 200)),
+    ];
+}
+
+function cmsf_rate_limit_check() {
+    $st = cmsf_rate_limit_stats();
+    if ($st['hour_limit'] > 0 && $st['hour_count'] >= $st['hour_limit']) {
+        return new \WP_Error('rate_limit_hour', sprintf('Досягнуто погодинний ліміт відправки (%d/%d). Спробуйте пізніше або змініть ліміт у Налаштуваннях Finder.', $st['hour_count'], $st['hour_limit']));
+    }
+    if ($st['day_limit'] > 0 && $st['day_count'] >= $st['day_limit']) {
+        return new \WP_Error('rate_limit_day', sprintf('Досягнуто денний ліміт відправки (%d/%d). Спробуйте завтра або змініть ліміт у Налаштуваннях Finder.', $st['day_count'], $st['day_limit']));
+    }
+    return true;
+}
+
+function cmsf_rate_limit_record($count = 1) {
+    $st = cmsf_rate_limit_stats();
+    update_option('cmsf_mail_rate_usage', [
+        'hour_key' => $st['hour_key'],
+        'hour_count' => $st['hour_count'] + max(1, (int)$count),
+        'day_key' => $st['day_key'],
+        'day_count' => $st['day_count'] + max(1, (int)$count),
+    ], false);
+}
+
+function cmsf_rate_limit_reset() {
+    delete_option('cmsf_mail_rate_usage');
+}
+
 function cmsf_send_site($site_id, $template_id) {
     global $wpdb, $cmsf_mail_error;
 
@@ -177,6 +221,15 @@ function cmsf_send_site($site_id, $template_id) {
 
     add_action('wp_mail_failed', $mail_error_callback);
 
+    $limit_check = cmsf_rate_limit_check();
+    if (is_wp_error($limit_check)) {
+        return [
+            'ok'      => false,
+            'skipped' => true,
+            'error'   => $limit_check->get_error_message(),
+        ];
+    }
+
     // Відправляємо лист через стандартний механізм WordPress і чинний SMTP.
     $ok = (bool)wp_mail(
         $recipients,
@@ -186,6 +239,10 @@ function cmsf_send_site($site_id, $template_id) {
     );
 
     remove_action('wp_mail_failed', $mail_error_callback);
+
+    if ($ok) {
+        cmsf_rate_limit_record(1);
+    }
 
     // Формуємо результат відправлення.
     $error = $ok

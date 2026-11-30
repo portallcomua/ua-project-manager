@@ -157,10 +157,14 @@ function cmsf_migrate_old() {
 
 function cmsf_defaults() {
     return [
-        'from_name' => get_bloginfo('name'),
-        'from_email' => get_option('admin_email'),
-        'reply_to' => '',
+        'from_name' => get_bloginfo('name') ?: 'UA Server',
+        'from_email' => 'support@uaserver.pp.ua',
+        'reply_to' => 'support@uaserver.pp.ua',
         'delay' => 3,
+        'hourly_email_limit' => 50,
+        'daily_email_limit' => 200,
+        'search_max_domains' => 500,
+        'crawl_max_pages_limit' => 100,
         'footer' => "--\nЯкщо ця пропозиція вам не цікава — просто дайте відповідь на цей лист, і ми більше не писатимемо.",
         'delimiter' => ';',
         'concurrency' => 3,
@@ -171,7 +175,16 @@ function cmsf_defaults() {
 }
 
 function cmsf_settings() {
-    return wp_parse_args(get_option('cmsf_settings', []), cmsf_defaults());
+    $saved = get_option('cmsf_settings', []);
+    if (!is_array($saved)) $saved = [];
+    $merged = wp_parse_args($saved, cmsf_defaults());
+    if (!is_email($merged['from_email'] ?? '')) {
+        $merged['from_email'] = 'support@uaserver.pp.ua';
+    }
+    if (($merged['reply_to'] ?? '') === '') {
+        $merged['reply_to'] = $merged['from_email'];
+    }
+    return $merged;
 }
 
 // ---------- Списки ----------

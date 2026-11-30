@@ -386,7 +386,8 @@ function cmsfc_extract_links($html, $page_url, $root_domain) {
 
     $dom = new \DOMDocument();
 
-    if (!$dom->loadHTML('<?xml encoding="UTF-8">' . $html)) {
+    $loaded = @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+    if (!$loaded) {
         libxml_clear_errors();
         return $links;
     }
@@ -401,7 +402,11 @@ function cmsfc_extract_links($html, $page_url, $root_domain) {
         }
 
         // Перетворюємо відносне посилання на абсолютне.
-        $absolute = WP_Http::make_absolute_url($href, $page_url);
+        if (class_exists('\WP_Http')) {
+            $absolute = \WP_Http::make_absolute_url($href, $page_url);
+        } else {
+            $absolute = preg_match('#^https?://#i', $href) ? $href : rtrim($page_url, '/') . '/' . ltrim($href, '/');
+        }
 
         if (!$absolute || !cmsfc_same_domain($absolute, $root_domain)) {
             continue;
@@ -431,12 +436,16 @@ function cmsfc_extract_links($html, $page_url, $root_domain) {
 function cmsfc_create_list($domain, $name, $max_pages, $max_depth, $project_ids = array()) {
     global $wpdb;
 
-    $domain = strtolower(trim($domain));
-    $domain = preg_replace('#^https?://#i', '', $domain);
-    $domain = preg_replace('#/.*$#', '', $domain);
-    $domain = cmsfc_normalize_host($domain);
+    if (function_exists(__NAMESPACE__ . '\\cmsf_norm_domain')) {
+        $domain = cmsf_norm_domain($domain);
+    } else {
+        $domain = strtolower(trim($domain));
+        $domain = preg_replace('#^https?://#i', '', $domain);
+        $domain = preg_replace('#/.*$#', '', $domain);
+        $domain = cmsfc_normalize_host($domain);
+    }
 
-    if (!$domain || !preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $domain)) {
+    if (!$domain || strpos($domain, '.') === false || !preg_match('/^[a-z0-9.-]+\.[a-z0-9-]{2,}$/i', $domain)) {
         return new \WP_Error('bad_domain', 'Вкажіть коректний домен.');
     }
 
@@ -474,7 +483,8 @@ function cmsfc_create_list($domain, $name, $max_pages, $max_depth, $project_ids 
     );
 
     if (!$wpdb->insert_id) {
-        return new \WP_Error('db_error', 'Не вдалося створити список.');
+        $db_err = $wpdb->last_error ? ' (' . $wpdb->last_error . ')' : '';
+        return new \WP_Error('db_error', 'Не вдалося створити список.' . $db_err);
     }
 
     return (int)$wpdb->insert_id;
@@ -516,9 +526,11 @@ function cmsfc_scan_step($list_id) {
     if (!is_array($visited)) $visited = [];
 
     $pages_processed = 0;
+    $attempts = 0;
+    $t0 = microtime(true);
 
-    // За один AJAX-запит обробляємо максимум три сторінки.
-    while ($queue && $pages_processed < 3) {
+    // За один AJAX-запит обробляємо максимум 3 сторінки / 3 спроби (до 16 сек), щоб уникати тайм-ауту.
+    while ($queue && $pages_processed < 3 && $attempts < 3 && (microtime(true) - $t0) < 16) {
         if ((int)$list['pages_done'] >= (int)$list['max_pages']) {
             $queue = [];
             break;
@@ -533,10 +545,20 @@ function cmsfc_scan_step($list_id) {
         }
 
         $visited[$url] = 1;
+        $attempts++;
 
         $html = cmsfc_fetch_page($url, $list['domain']);
+        if ($html === '' && $depth === 0 && stripos($url, 'https://') === 0) {
+            $http_url = preg_replace('#^https://#i', 'http://', $url);
+            $visited[$http_url] = 1;
+            $html = cmsfc_fetch_page($http_url, $list['domain']);
+            if ($html !== '') {
+                $url = $http_url;
+            }
+        }
 
         if ($html === '') {
+            $list['pages_done']++;
             continue;
         }
 
@@ -625,6 +647,13 @@ function cmsfc_ajax_guard() {
     if (!cmsf_can_manage()) {
         wp_send_json_error('Недостатньо прав.');
     }
+
+    set_error_handler(function ($severity) {
+        if (in_array($severity, [E_NOTICE, E_USER_NOTICE, E_WARNING, E_USER_WARNING, E_DEPRECATED, E_USER_DEPRECATED], true)) {
+            return true;
+        }
+        return false;
+    });
     $action = sanitize_key(wp_unslash($_REQUEST['action'] ?? ''));
     $action = preg_replace('/^uapm_/', '', $action);
     if (function_exists(__NAMESPACE__ . '\\cmsf_trial_blocks_action') && cmsf_trial_blocks_action($action)) {
@@ -638,32 +667,38 @@ function cmsfc_ajax_guard() {
 
 add_action('wp_ajax_uapm_cmsfc_start', function () {
     cmsfc_ajax_guard();
+    try {
+        $id = cmsfc_create_list(
+            sanitize_text_field(wp_unslash($_POST['domain'] ?? '')),
+            sanitize_text_field(wp_unslash($_POST['name'] ?? '')),
+            (int)($_POST['max_pages'] ?? 100),
+            (int)($_POST['max_depth'] ?? 3),
+            array_map('absint', (array) wp_unslash($_POST['project_ids'] ?? array()))
+        );
 
-    $id = cmsfc_create_list(
-        sanitize_text_field(wp_unslash($_POST['domain'] ?? '')),
-        sanitize_text_field(wp_unslash($_POST['name'] ?? '')),
-        (int)($_POST['max_pages'] ?? 100),
-        (int)($_POST['max_depth'] ?? 3),
-        array_map('absint', (array) wp_unslash($_POST['project_ids'] ?? array()))
-    );
+        if (is_wp_error($id)) {
+            wp_send_json_error($id->get_error_message());
+        }
 
-    if (is_wp_error($id)) {
-        wp_send_json_error($id->get_error_message());
+        wp_send_json_success(['list_id' => $id]);
+    } catch (\Throwable $e) {
+        wp_send_json_error('Помилка запуску збору: ' . $e->getMessage());
     }
-
-    wp_send_json_success(['list_id' => $id]);
 });
 
 add_action('wp_ajax_uapm_cmsfc_step', function () {
     cmsfc_ajax_guard();
+    try {
+        $result = cmsfc_scan_step((int)($_POST['list_id'] ?? 0));
 
-    $result = cmsfc_scan_step((int)($_POST['list_id'] ?? 0));
+        if (is_wp_error($result)) {
+            wp_send_json_error($result->get_error_message());
+        }
 
-    if (is_wp_error($result)) {
-        wp_send_json_error($result->get_error_message());
+        wp_send_json_success($result);
+    } catch (\Throwable $e) {
+        wp_send_json_error('Помилка кроку сканування: ' . $e->getMessage());
     }
-
-    wp_send_json_success($result);
 });
 
 add_action('wp_ajax_uapm_cmsfc_control', function () {
@@ -1129,15 +1164,36 @@ add_action('wp_ajax_uapm_cmsfc_campaign_step', function () {
             $body .= "\n\nВідписатися від розсилки:\n" . $unsubscribe;
         }
 
+        if (function_exists(__NAMESPACE__ . '\\cmsf_rate_limit_check')) {
+            $limit_check = cmsf_rate_limit_check();
+            if (is_wp_error($limit_check)) {
+                $wpdb->update(
+                    cmsfc_table('campaigns'),
+                    ['status' => 'paused', 'updated_at' => current_time('mysql')],
+                    ['id' => $campaign_id]
+                );
+                wp_send_json_error($limit_check->get_error_message());
+            }
+        }
         $headers = cmsf_mail_headers(!empty($template['is_html']));
-
-        $ok = wp_mail($email, $subject, $body, $headers);
+        $GLOBALS['cmsfc_last_mail_error'] = '';
+        $err_cb = function ($wp_error) {
+            if (is_wp_error($wp_error)) {
+                $GLOBALS['cmsfc_last_mail_error'] = $wp_error->get_error_message();
+            }
+        };
+        add_action('wp_mail_failed', $err_cb);
+        $ok = (bool)wp_mail($email, $subject, $body, $headers);
+        remove_action('wp_mail_failed', $err_cb);
+        if ($ok && function_exists(__NAMESPACE__ . '\\cmsf_rate_limit_record')) {
+            cmsf_rate_limit_record(1);
+        }
 
         $wpdb->update(
             cmsfc_table('recipients'),
             [
                 'status' => $ok ? 'sent' : 'failed',
-                'error' => $ok ? '' : 'Помилка wp_mail',
+                'error' => $ok ? '' : mb_substr($GLOBALS['cmsfc_last_mail_error'] ?: 'Помилка wp_mail', 0, 250),
                 'sent_at' => current_time('mysql')
             ],
             ['id' => (int)$recipient['id']]
@@ -1262,7 +1318,7 @@ function cmsfc_admin_page() {
 
                 <label>
                     Максимальна кількість сторінок
-                    <input type="number" id="cmsfc-max-pages" min="1" max="5000" value="100">
+                    <input type="number" id="cmsfc-max-pages" min="1" max="5000" value="<?php echo (int)(cmsf_settings()['crawl_max_pages_limit'] ?? 100); ?>">
                 </label>
 
                 <label>

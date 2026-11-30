@@ -414,11 +414,11 @@ function cmsf_inspect($domain, $params) {
     $type = cmsf_site_type($html, $rec['title'], $text, $cms);
 
     if (!cmsf_match_region((array)($params['regions'] ?? []), $country)) $reasons[] = 'країна: ' . $country['label'];
-    if (!cmsf_match_lang((array)($params['languages'] ?? []), $langs)) $reasons[] = 'мова: ' . ($langs ? implode('/', array_map('cmsf_lang_name', $langs)) : 'невідомо');
+    if (!cmsf_match_lang((array)($params['languages'] ?? []), $langs)) $reasons[] = 'мова: ' . ($langs ? implode('/', array_map(__NAMESPACE__ . '\\cmsf_lang_name', $langs)) : 'невідомо');
     if (!cmsf_match_type($params['site_type'] ?? 'any', $type)) $reasons[] = 'тип: ' . $type;
 
     $rec['country'] = $country['label'];
-    $rec['language'] = $langs ? implode(', ', array_map('cmsf_lang_name', $langs)) : 'Невідомо';
+    $rec['language'] = $langs ? implode(', ', array_map(__NAMESPACE__ . '\\cmsf_lang_name', $langs)) : 'Невідомо';
     $rec['site_type'] = $type;
     $rec['relevance'] = cmsf_relevance((array)($params['terms'] ?? []), $rec['title'] . ' ' . $text);
     if (!empty($params['require_terms']) && !empty($params['terms']) && $rec['relevance'] === 0) $reasons[] = 'немає збігу з категоріями/тегами';

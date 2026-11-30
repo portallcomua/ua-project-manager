@@ -72,6 +72,8 @@ function cmsf_project_picker() {
 function cmsf_page_search() {
     if (!cmsf_can_manage()) return;
     $platforms = array_combine(cmsf_platforms(), cmsf_platforms());
+    $s = cmsf_settings();
+    $def_limit = max(50, (int)($s['search_max_domains'] ?? 500));
     ?>
     <div class="wrap cmsf" data-page="search">
         <?php if (class_exists('\\UAPM_Admin')) { \UAPM_Admin::render_breadcrumb('Збір і розсилка', 'Пошук сайтів'); } ?>
@@ -101,7 +103,7 @@ function cmsf_page_search() {
                         <select name="site_type"><option value="any">Будь-який</option><option value="shop">Лише інтернет-магазини</option><option value="catalog">Лише каталоги / оголошення</option></select>
                     </label>
                     <label><span>Ліміт доменів для перевірки</span>
-                        <select name="limit"><option>100</option><option selected>500</option><option>1000</option><option>5000</option><option>20000</option></select>
+                        <select name="limit"><?php $opts = array_unique([100, 500, 1000, 5000, 20000, $def_limit]); sort($opts); foreach ($opts as $opt) { printf('<option value="%d"%s>%d</option>', $opt, selected($def_limit, $opt, false), $opt); } ?></select>
                     </label>
                     <label><span>Категорії (через кому)</span><input type="text" name="categories" placeholder="одяг, меблі, автозапчастини"></label>
                     <label><span>Теги / ключові слова</span><input type="text" name="tags" placeholder="опт, виробник"></label>
@@ -242,6 +244,7 @@ function cmsf_page_templates() {
 function cmsf_page_settings() {
     if (!cmsf_can_manage()) return;
     $s = cmsf_settings();
+    $usage = function_exists(__NAMESPACE__ . '\\cmsf_rate_limit_stats') ? cmsf_rate_limit_stats() : ['hour_count' => 0, 'hour_limit' => 50, 'day_count' => 0, 'day_limit' => 200];
     ?>
     <div class="wrap cmsf" data-page="settings">
         <?php if (class_exists('\\UAPM_Admin')) { \UAPM_Admin::render_breadcrumb('Збір і розсилка', 'Налаштування пошуку'); } ?>
@@ -251,10 +254,18 @@ function cmsf_page_settings() {
                 <h2>Відправка листів</h2>
                 <div class="cmsf-grid">
                     <label><span>Ім'я відправника</span><input type="text" name="from_name" value="<?php echo esc_attr($s['from_name']); ?>"></label>
-                    <label><span>Email відправника</span><input type="email" name="from_email" value="<?php echo esc_attr($s['from_email']); ?>"></label>
+                    <label><span>Email відправника (за замовчуванням support@uaserver.pp.ua)</span><input type="email" name="from_email" value="<?php echo esc_attr($s['from_email'] ?: 'support@uaserver.pp.ua'); ?>"></label>
                     <label><span>Reply-To (необов'язково)</span><input type="email" name="reply_to" value="<?php echo esc_attr($s['reply_to']); ?>"></label>
                     <label><span>Пауза між листами, сек.</span><input type="number" min="0" max="120" name="delay" value="<?php echo (int)$s['delay']; ?>"></label>
                     <label class="cmsf-wide"><span>Підпис / футер (додається до кожного листа)</span><textarea name="footer" rows="3"><?php echo esc_textarea($s['footer']); ?></textarea></label>
+                </div>
+                <h2>Ліміти пошуку, збору та розсилки</h2>
+                <p class="description" id="cmsf-limit-usage">За цю годину надіслано: <b><?php echo (int)$usage['hour_count']; ?></b> / <?php echo (int)$usage['hour_limit'] ?: '∞'; ?> · Сьогодні: <b><?php echo (int)$usage['day_count']; ?></b> / <?php echo (int)$usage['day_limit'] ?: '∞'; ?>. <button type="button" class="button button-small" id="cmsf-reset-limits">Скинути лічильники</button> <span id="cmsf-limits-msg" class="cmsf-msg"></span></p>
+                <div class="cmsf-grid">
+                    <label><span>Ліміт листів на годину (0 = без ліміту)</span><input type="number" min="0" max="10000" name="hourly_email_limit" value="<?php echo (int)$s['hourly_email_limit']; ?>"></label>
+                    <label><span>Ліміт листів на добу (0 = без ліміту)</span><input type="number" min="0" max="50000" name="daily_email_limit" value="<?php echo (int)$s['daily_email_limit']; ?>"></label>
+                    <label><span>Типовий ліміт доменів у пошуку</span><input type="number" min="50" max="50000" name="search_max_domains" value="<?php echo (int)$s['search_max_domains']; ?>"></label>
+                    <label><span>Типовий ліміт сторінок при зборі email</span><input type="number" min="1" max="5000" name="crawl_max_pages_limit" value="<?php echo (int)$s['crawl_max_pages_limit']; ?>"></label>
                 </div>
                 <h2>Перевірка сайтів</h2>
                 <div class="cmsf-grid">

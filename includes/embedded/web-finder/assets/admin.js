@@ -49,11 +49,14 @@
       else if (v !== undefined && v !== null) fd.append(k, v);
     });
     return fetch(C.ajax, { method: 'POST', body: fd, credentials: 'same-origin' })
-      .then(r => r.text())
-      .then(t => {
+      .then(async r => {
+        const t = await r.text();
         let j;
-        try { j = JSON.parse(t); } catch (e) { throw new Error('Сервер повернув не JSON (можливо, помилка PHP або тайм-аут)'); }
-        if (!j.success) throw new Error(typeof j.data === 'string' ? j.data : 'Помилка');
+        try { j = JSON.parse(t); } catch (e) {
+          const clean = t.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400);
+          throw new Error('Сервер повернув не JSON (HTTP ' + r.status + (clean ? ': ' + clean : '') + ')');
+        }
+        if (!r.ok || !j || !j.success) throw new Error(j && typeof j.data === 'string' ? j.data : ('HTTP ' + r.status));
         return j.data;
       });
   }
@@ -643,6 +646,10 @@
     $('#cmsf-settings-save').onclick = () => api('save_settings', data()).then(m => say($('#cmsf-settings-msg'), m)).catch(e => say($('#cmsf-settings-msg'), e.message, true));
     $('#cmsf-refresh-latest').onclick = () => { const m = $('#cmsf-latest-msg'); say(m, 'Запит…'); api('refresh_latest').then(c => say(m, 'Joomla: ' + (c.Joomla || 'не визначено') + ' · WordPress: ' + (c.WordPress || 'не визначено') + ' · Drupal: ' + (c.Drupal || 'не визначено'))).catch(e => say(m, e.message, true)); };
     $('#cmsf-test-send').onclick = () => { const m = $('#cmsf-test-msg'); say(m, 'Відправка…'); api('test_mail', { to: $('#cmsf-test-to').value }).then(t => say(m, t)).catch(e => say(m, e.message, true)); };
+    const resetBtn = $('#cmsf-reset-limits');
+    if (resetBtn) {
+      resetBtn.onclick = () => { const m = $('#cmsf-limits-msg'); say(m, 'Скидання…'); api('reset_mail_limits').then(t => { say(m, t); const u = $('#cmsf-limit-usage'); if (u) u.innerHTML = u.innerHTML.replace(/(За цю годину надіслано:\s*<b>)\d+(<\/b>)/, '$10$2').replace(/(Сьогодні:\s*<b>)\d+(<\/b>)/, '$10$2'); }).catch(e => say(m, e.message, true)); };
+    }
   }
 
   document.addEventListener('DOMContentLoaded', () => {

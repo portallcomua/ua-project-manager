@@ -144,9 +144,17 @@ class UAPM_Mailings {
         if (0 === strpos($source, 'cmsfc_list:')) {
             $list_id = absint(substr($source, 11));
             $contacts = $wpdb->prefix . 'cmsfc_contacts';
+            $blacklist = $wpdb->prefix . 'cmsfc_blacklist';
             if (!$list_id || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($contacts))) !== $contacts) return array();
+            $has_bl = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($blacklist))) === $blacklist;
+            if ($has_bl) {
+                return $wpdb->get_results($wpdb->prepare(
+                    "SELECT DISTINCT c.email, '' AS name FROM {$contacts} c LEFT JOIN {$blacklist} b ON b.email = c.email WHERE c.list_id=%d AND c.email <> '' AND b.id IS NULL ORDER BY c.email ASC",
+                    $list_id
+                ));
+            }
             return $wpdb->get_results($wpdb->prepare(
-                "SELECT DISTINCT email, COALESCE(name, '') AS name FROM {$contacts} WHERE list_id=%d AND email <> '' ORDER BY email ASC",
+                "SELECT DISTINCT email, '' AS name FROM {$contacts} WHERE list_id=%d AND email <> '' ORDER BY email ASC",
                 $list_id
             ));
         }
@@ -223,6 +231,13 @@ class UAPM_Mailings {
         $recipients = self::get_recipients(absint($mailing->project_id), isset($mailing->target_filter) ? $mailing->target_filter : 'customers');
         $sent = 0;
         $failed = 0;
+        $headers = function_exists('UAPM\\WebFinder\\cmsf_mail_headers')
+            ? UAPM\WebFinder\cmsf_mail_headers(true)
+            : array(
+                'Content-Type: text/html; charset=UTF-8',
+                'From: ' . str_replace(array('<', '>', "\r", "\n"), '', get_bloginfo('name') ?: 'UA Server') . ' <support@uaserver.pp.ua>',
+                'Reply-To: support@uaserver.pp.ua',
+            );
 
         foreach ($recipients as $recipient) {
             $email = sanitize_email($recipient->email);
@@ -230,6 +245,16 @@ class UAPM_Mailings {
             if (!is_email($email)) {
                 $failed++;
                 continue;
+            }
+            if (function_exists('UAPM\\WebFinder\\cmsf_contact_is_blocked') && UAPM\WebFinder\cmsf_contact_is_blocked($email)) {
+                $failed++;
+                continue;
+            }
+            if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_check')) {
+                $limit_check = UAPM\WebFinder\cmsf_rate_limit_check();
+                if (is_wp_error($limit_check)) {
+                    break;
+                }
             }
 
             $name = sanitize_text_field($recipient->name ?? '');
@@ -243,9 +268,12 @@ class UAPM_Mailings {
                 $email,
                 $mailing->subject,
                 wpautop($message),
-                array('Content-Type: text/html; charset=UTF-8')
+                $headers
             )) {
                 $sent++;
+                if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_record')) {
+                    UAPM\WebFinder\cmsf_rate_limit_record(1);
+                }
             } else {
                 $failed++;
             }

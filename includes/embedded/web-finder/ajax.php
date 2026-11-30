@@ -10,7 +10,19 @@ function cmsf_ajax($action, $fn) {
         if (function_exists(__NAMESPACE__ . '\\cmsf_trial_blocks_action') && cmsf_trial_blocks_action($action)) {
             wp_send_json_error('Пробний період завершився. Активуйте UA Web Finder Pro у розділі «Pro / Активація».');
         }
-        $fn();
+        $prev_handler = set_error_handler(function ($severity) {
+            if (in_array($severity, [E_NOTICE, E_USER_NOTICE, E_WARNING, E_USER_WARNING, E_DEPRECATED, E_USER_DEPRECATED], true)) {
+                return true;
+            }
+            return false;
+        });
+        try {
+            $fn();
+        } catch (\Throwable $e) {
+            if ($prev_handler !== null) restore_error_handler();
+            wp_send_json_error('Помилка PHP: ' . $e->getMessage());
+        }
+        if ($prev_handler !== null) restore_error_handler();
     });
 }
 
@@ -266,7 +278,7 @@ cmsf_ajax('plan', function () {
     wp_send_json_success([
         'queries' => $engines ? cmsf_make_queries($p) : [],
         'engines' => $engines,
-        'pages' => array_map('cmsf_engine_pages', array_combine($engines, $engines) ?: []),
+        'pages' => array_map(__NAMESPACE__ . '\\cmsf_engine_pages', array_combine($engines, $engines) ?: []),
         'ua' => $regions === ['ua'],
         'zone' => in_array('zone', $src, true) ? cmsf_regions_to_zones($regions) : [],
         'limit' => (int)($p['limit'] ?? 500),
@@ -348,7 +360,7 @@ cmsf_ajax('inspect', function () {
     try {
         $rec = cmsf_inspect($site['domain'], $l ? $l['params'] : []);
         unset($rec['domain']);
-        $rec = array_map('cmsf_clean_value', $rec);
+        $rec = array_map(__NAMESPACE__ . '\\cmsf_clean_value', $rec);
         $ok = $wpdb->update(cmsf_t('sites'), $rec, ['id' => $id]);
         if ($ok === false) {
             $err = $wpdb->last_error ?: 'не вдалося зберегти результат';
@@ -448,11 +460,23 @@ cmsf_ajax('test_mail', function () {
 
 // ============ НАЛАШТУВАННЯ ============
 cmsf_ajax('save_settings', function () {
+    $from_email = sanitize_email(cmsf_post('from_email'));
+    if (!is_email($from_email)) {
+        $from_email = 'support@uaserver.pp.ua';
+    }
+    $reply_to = sanitize_email(cmsf_post('reply_to'));
+    if (!is_email($reply_to)) {
+        $reply_to = $from_email;
+    }
     $s = [
-        'from_name' => sanitize_text_field(cmsf_post('from_name')),
-        'from_email' => sanitize_email(cmsf_post('from_email')),
-        'reply_to' => sanitize_email(cmsf_post('reply_to')),
+        'from_name' => sanitize_text_field(cmsf_post('from_name')) ?: (get_bloginfo('name') ?: 'UA Server'),
+        'from_email' => $from_email,
+        'reply_to' => $reply_to,
         'delay' => max(0, min(120, (int)cmsf_post('delay', 3))),
+        'hourly_email_limit' => max(0, min(10000, (int)cmsf_post('hourly_email_limit', 50))),
+        'daily_email_limit' => max(0, min(50000, (int)cmsf_post('daily_email_limit', 200))),
+        'search_max_domains' => max(50, min(50000, (int)cmsf_post('search_max_domains', 500))),
+        'crawl_max_pages_limit' => max(1, min(5000, (int)cmsf_post('crawl_max_pages_limit', 100))),
         'footer' => sanitize_textarea_field(cmsf_post('footer')),
         'delimiter' => cmsf_post('delimiter') === ',' ? ',' : ';',
         'concurrency' => max(1, min(8, (int)cmsf_post('concurrency', 3))),
@@ -462,6 +486,13 @@ cmsf_ajax('save_settings', function () {
     ];
     update_option('cmsf_settings', $s);
     wp_send_json_success('Збережено');
+});
+
+cmsf_ajax('reset_mail_limits', function () {
+    if (function_exists(__NAMESPACE__ . '\\cmsf_rate_limit_reset')) {
+        cmsf_rate_limit_reset();
+    }
+    wp_send_json_success('Лічильники відправки скинуто (0 за годину / 0 за добу).');
 });
 
 cmsf_ajax('refresh_latest', function () {
@@ -505,7 +536,7 @@ add_action('admin_post_uapm_cmsf_export', function () {
     fwrite($out, "\xEF\xBB\xBF");
     fputcsv($out, ['Сайт', 'CMS', 'Версія', 'Остання версія', 'Застаріла', 'Статус', 'Країна', 'Мова', 'Тип', 'Email', 'Усі email', 'Телефон', 'Нотатка', 'Надіслано', 'Результат відправки', 'Помилка', 'Кількість листів'], $d);
     foreach ($rows as $r) {
-        fputcsv($out, array_map('cmsf_csv_safe', [
+        fputcsv($out, array_map(__NAMESPACE__ . '\\cmsf_csv_safe', [
             $r['url'], $r['cms'], $r['version'], $r['latest'], $r['outdated'] ? 'так' : '', $r['http_status'], $r['country'], $r['language'], $r['site_type'],
             $r['email'], $r['emails'], $r['phone'], $r['note'],
             $r['sent_at'] ? mysql2date('d.m.Y H:i', $r['sent_at']) : '',

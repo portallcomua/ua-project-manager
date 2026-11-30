@@ -56,15 +56,41 @@ add_action('phpmailer_init', function ($phpmailer) {
     $phpmailer->Timeout    = 25;
     $phpmailer->SMTPDebug  = 0;
 
-    // Відправляємо саме з поштової скриньки Hyperhost.
-    $phpmailer->setFrom(
-        sanitize_email($s['username']),
-        get_bloginfo('name'),
-        false
-    );
-
-    $phpmailer->Sender = sanitize_email($s['username']);
+    // Відправляємо саме з поштової скриньки support@uaserver.pp.ua / Hyperhost.
+    $wf = function_exists(__NAMESPACE__ . '\\cmsf_settings') ? cmsf_settings() : [];
+    $from_email = sanitize_email($s['username'] ?: ($wf['from_email'] ?? 'support@uaserver.pp.ua'));
+    if (!is_email($from_email)) {
+        $from_email = 'support@uaserver.pp.ua';
+    }
+    $from_name = str_replace(['<', '>', "\r", "\n"], '', (string)($wf['from_name'] ?? (get_bloginfo('name') ?: 'UA Server')));
+    $phpmailer->setFrom($from_email, $from_name, false);
+    $phpmailer->Sender = $from_email;
+    $reply_to = sanitize_email($wf['reply_to'] ?? $from_email);
+    if (is_email($reply_to) && method_exists($phpmailer, 'getReplyToAddresses') && empty($phpmailer->getReplyToAddresses())) {
+        $phpmailer->addReplyTo($reply_to, $from_name);
+    }
 }, 9999);
+
+add_filter('wp_mail_from', function ($from) {
+    $s = cmsf_smtp_settings();
+    if (!empty($s['enabled']) && is_email($s['username'] ?? '')) {
+        return sanitize_email($s['username']);
+    }
+    if (stripos((string)$from, 'wordpress@') === 0) {
+        return 'support@uaserver.pp.ua';
+    }
+    return $from;
+}, 20);
+
+add_filter('wp_mail_from_name', function ($name) {
+    if (function_exists(__NAMESPACE__ . '\\cmsf_settings')) {
+        $wf = cmsf_settings();
+        if (!empty($wf['from_name'])) {
+            return (string)$wf['from_name'];
+        }
+    }
+    return $name;
+}, 20);
 
 /**
  * Save SMTP settings.
@@ -348,7 +374,12 @@ add_action('admin_footer', function () {
                 body: body.toString()
             });
 
-            return await response.json();
+            const raw = await response.text();
+            try {
+                return JSON.parse(raw);
+            } catch (err) {
+                return { success: false, data: 'HTTP ' + response.status + ': ' + raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) };
+            }
         }
 
         document.getElementById('cmsf-smtp-save').addEventListener('click', async function () {
