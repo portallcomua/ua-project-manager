@@ -7,6 +7,7 @@ final class UAPP_Core {
 
     public static function init() {
         add_action('admin_menu', array(__CLASS__, 'menu'), 99);
+        add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('admin_post_uapp_save_project', array(__CLASS__, 'save_project'));
         add_action('admin_post_uapp_save_task', array(__CLASS__, 'save_task'));
         add_action('admin_post_uapp_save_settings', array(__CLASS__, 'save_settings'));
@@ -15,6 +16,7 @@ final class UAPP_Core {
         add_action('admin_post_uapp_create_seo_post', array(__CLASS__, 'create_seo_post'));
         add_action('admin_post_uapp_konvert_activate', array(__CLASS__, 'konvert_activate'));
         add_shortcode('ua_project_pro_buy', array(__CLASS__, 'buy_shortcode'));
+        add_action('rest_api_init', array(__CLASS__, 'register_domain_route'));
         add_filter('update_plugins_github.com', array(__CLASS__, 'update_check'), 10, 4);
         add_filter('plugins_api', array(__CLASS__, 'plugin_info'), 20, 3);
         add_filter('plugin_action_links_' . UAPP_BASENAME, array(__CLASS__, 'action_links'));
@@ -51,7 +53,7 @@ final class UAPP_Core {
         }
     }
 
-    public static function action_links($links) {
+    public static function assets() { wp_enqueue_style('uapp-admin', UAPP_URL . 'assets/css/admin.css', array(), UAPPRO_VERSION); }\n\n    public static function action_links($links) {
         array_unshift($links, '<a href="' . esc_url(admin_url('admin.php?page=uapp')) . '">Керування PRO</a>');
         return $links;
     }
@@ -124,6 +126,7 @@ final class UAPP_Core {
 
     public static function page() {
         self::guard();
+        ob_start();
         $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'projects';
         $project_id = isset($_GET['project']) ? absint($_GET['project']) : 0;
         echo '<div class="wrap"><h1>UA Project Manager PRO <small>v' . esc_html(UAPPRO_VERSION) . '</small></h1>';
@@ -140,6 +143,26 @@ final class UAPP_Core {
         elseif ($tab === 'payments') { self::page_payments(); }
         else { self::page_settings(); }
         echo '</div>';
+        $html = ob_get_clean();
+        if (strpos(determine_locale(), 'uk') !== 0) {
+            $map = array(
+                'Проєкти'=>'Projects','Задачі'=>'Tasks','Звіти'=>'Reports','Матеріали та SEO'=>'Materials & SEO','Оплати'=>'Payments','Налаштування'=>'Settings',
+                'Усі проєкти'=>'All projects','Створити проєкт'=>'Create project','Новий проєкт'=>'New project','Редагувати проєкт'=>'Edit project',
+                'Назва проєкту'=>'Project name','Опис'=>'Description','GitHub репозиторій (owner/repo)'=>'GitHub repository (owner/repo)',
+                'Посилання на сторінку на сайті'=>'Website page URL','Документація'=>'Documentation','URL логотипа'=>'Logo URL',
+                'Зберегти зміни'=>'Save changes','Створити задачу'=>'Create task','Задачі за проєктами'=>'Tasks by project',
+                'Розгорніть проєкт, щоб переглянути задачі або створити нову.'=>'Expand a project to view tasks or create one.',
+                'Версія GitHub'=>'GitHub version','Freemius'=>'Freemius','Privat Konvert'=>'Privat Konvert',
+                'Сторінка сайта'=>'Website page','WordPress.org'=>'WordPress.org','Email шаблон'=>'Email template',
+                'Розсилка сайтів'=>'Website mailing','Email-розсилка'=>'Email mailing',
+                'Створити опис плагіна'=>'Generate plugin description','Створити опис для сайта'=>'Generate website description',
+                'Створити опис для Facebook'=>'Generate Facebook post','Створити логотип'=>'Generate logo',
+                'Створити рекламні зображення'=>'Generate promotional images','Створити емейл розсилку'=>'Generate email campaign',
+                'Створити чернетку Запису з SEO-полями'=>'Create SEO-ready post draft','Завантажити весь набір ZIP'=>'Download complete ZIP pack'
+            );
+            $html = strtr($html, $map);
+        }
+        echo $html;
     }
 
     private static function page_projects($project_id) {
@@ -153,7 +176,7 @@ final class UAPP_Core {
             echo '<p><strong>GitHub:</strong> ' . ( $p->github_repository ? '<a target="_blank" rel="noopener" href="' . esc_url('https://github.com/' . $p->github_repository) . '">' . esc_html($p->github_repository) . '</a>' : 'Не вказано') . '</p>';
             echo '<p><strong>Сторінка на сайті:</strong> ' . ( $p->website_url ? '<a target="_blank" rel="noopener" href="' . esc_url($p->website_url) . '">' . esc_html($p->website_url) . '</a>' : 'Не вказано') . '</p>';
             echo '<h3>Дії проєкту</h3><div style="display:flex;gap:8px;flex-wrap:wrap">';
-            foreach (array('description'=>'Створити опис плагіна','site'=>'Створити опис для сайта','facebook'=>'Створити опис для Facebook','logo'=>'Створити логотип','screenshots'=>'Створити рекламні зображення') as $type=>$label) {
+            foreach (array('description'=>'Створити опис плагіна','site'=>'Створити опис для сайта','facebook'=>'Створити опис для Facebook','logo'=>'Створити логотип','screenshots'=>'Створити рекламні зображення','email'=>'Створити емейл розсилку') as $type=>$label) {
                 echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
                 wp_nonce_field('uapp_generate_' . $project_id);
                 echo '<input type="hidden" name="action" value="uapp_generate_material"><input type="hidden" name="project_id" value="' . esc_attr($project_id) . '"><input type="hidden" name="type" value="' . esc_attr($type) . '"><button class="button">' . esc_html($label) . '</button></form>';
@@ -400,6 +423,17 @@ final class UAPP_Core {
             $materials[$type]=array('title'=>$type==='site'?'Повний опис для сайта':'Опис плагіна','content'=>$site);
         } elseif($type==='facebook') {
             $materials[$type]=array('title'=>'Публікація для Facebook','content'=>"🚀 {$name}\n\n".substr($site,0,650)."\n\nДізнайтеся більше: ".($p->website_url?:'посилання на сторінку продукту'));
+        } elseif($type==='email') {
+            $subject = 'Ознайомтеся з ' . $name;
+            $body = "Вітаємо!\n\nПредставляємо {$name}.\n\n{$site}\n\nДетальніше: " . ($p->website_url ?: 'перейдіть на сторінку проєкту') . "\n\nЗ повагою, команда UAServer";
+            $materials[$type]=array('title'=>'Email-розсилка','content'=>"Тема: {$subject}\n\n{$body}");
+            $templates = get_option('uapm_email_templates', array());
+            if (!is_array($templates)) { $templates=array(); }
+            $template_key = 'project_' . sanitize_key($p->slug);
+            $templates[$template_key] = array('subject'=>$subject,'body'=>$body);
+            update_option('uapm_email_templates',$templates,false);
+            self::save_meta($id,'email_template_id',$template_key);
+            self::save_meta($id,'mailing_email_attached',1);
         } elseif($type==='logo'||$type==='screenshots') {
             $files=self::create_svg_assets($id,$name,$type);
             $materials[$type]=array('title'=>$type==='logo'?'Логотип':'Рекламні макети (не скриншоти реального інтерфейсу)','url'=>$files);
