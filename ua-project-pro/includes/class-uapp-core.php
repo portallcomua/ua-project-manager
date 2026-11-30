@@ -233,7 +233,11 @@ final class UAPP_Core {
         }
         $projects = self::projects();
         $task_id = absint($_GET['task'] ?? 0);
-        if ($task_id) {\n            $task = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table('uapm_tasks') . ' WHERE id=%d', $task_id));\n            if ($task) { echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=tasks')) . '">← До списку задач</a></p><h2>' . esc_html($task->title) . '</h2><p><strong>Створено:</strong> ' . esc_html(mysql2date('d.m.Y H:i', $task->created_at)) . '</p><p><strong>Завершити до:</strong> ' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</p><p><strong>Статус:</strong> ' . esc_html($task->status) . '</p><div class="postbox"><div class="inside">' . wp_kses_post(wpautop($task->description)) . '</div></div>'; } else { echo '<p>Задачу не знайдено.</p>'; } return;\n        }\n        echo '<h2>Задачі за проєктами</h2><p>Розгорніть проєкт, щоб переглянути задачі або створити нову.</p>';
+        if ($task_id) {
+            $task = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table('uapm_tasks') . ' WHERE id=%d', $task_id));
+            if ($task) { echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=tasks')) . '">← До списку задач</a></p><h2>' . esc_html($task->title) . '</h2><p><strong>Створено:</strong> ' . esc_html(mysql2date('d.m.Y H:i', $task->created_at)) . '</p><p><strong>Завершити до:</strong> ' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</p><p><strong>Статус:</strong> ' . esc_html($task->status) . '</p><div class="postbox"><div class="inside">' . wp_kses_post(wpautop($task->description)) . '</div></div>'; } else { echo '<p>Задачу не знайдено.</p>'; } return;
+        }
+        echo '<h2>Задачі за проєктами</h2><p>Розгорніть проєкт, щоб переглянути задачі або створити нову.</p>';
         foreach ($projects as $p) {
             $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::table('uapm_tasks') . ' WHERE project_id=%d ORDER BY created_at DESC,id DESC', $p->id));
             echo '<details style="background:#fff;border:1px solid #ccd0d4;padding:12px;margin:10px 0"><summary><strong>' . esc_html($p->name) . '</strong> (' . count($rows) . ')</summary>';
@@ -273,7 +277,7 @@ final class UAPP_Core {
 
     private static function page_reports() {
         $projects = self::projects();
-        echo '<h2>Звіти по проєктах</h2><table class="widefat striped"><thead><tr><th>Проєкт</th><th>Версія GitHub</th><th>Freemius</th><th>Privat Konvert</th><th>Сторінка сайта</th><th>WordPress.org</th><th>Email шаблон</th><th>Розсилка</th></tr></thead><tbody>';
+        echo '<h2>Звіти по проєктах</h2><table class="widefat striped"><thead><tr><th>Проєкт</th><th>Версія GitHub</th><th>Freemius</th><th>Privat Konvert</th><th>Сторінка сайта</th><th>WordPress.org</th><th>Email шаблон</th><th>Розсилка сайтів</th><th>Email-розсилка</th></tr></thead><tbody>';
         foreach ($projects as $p) {
             $service = self::paybox_service_for_project($p);
             $fs = $service && !empty($service['freemius_product_id']) && !empty($service['freemius_plan_id']) && !empty($service['freemius_secret_key']) ? 'ТАК' : 'Налаштувати';
@@ -293,7 +297,7 @@ final class UAPP_Core {
         if (!is_array($materials)) { $materials=array(); }
         foreach ($materials as $key=>$item) {
             echo '<h3>' . esc_html($item['title'] ?? $key) . '</h3>';
-            if (!empty($item['url']) && is_array($item['url'])) { foreach ($item['url'] as $n=>$asset_url) { echo '<p><a class="button" href="' . esc_url($asset_url) . '" target="_blank" rel="noopener">Зображення ' . esc_html($n+1) . ' — завантажити</a></p>'; } } elseif (!empty($item['url'])) { echo '<p><a class="button" href="' . esc_url($item['url']) . '" target="_blank" rel="noopener">Завантажити / відкрити</a></p>'; }
+            if (!empty($item['url']) && is_array($item['url'])) { foreach ($item['url'] as $n=>$asset_url) { $label = (strpos($asset_url,'.zip')!==false) ? 'Завантажити весь набір ZIP' : 'Зображення ' . ($n+1) . ' — відкрити'; echo '<p><a class="button" href="' . esc_url($asset_url) . '" target="_blank" rel="noopener">' . esc_html($label) . '</a></p>'; } } elseif (!empty($item['url'])) { echo '<p><a class="button" href="' . esc_url($item['url']) . '" target="_blank" rel="noopener">Завантажити / відкрити</a></p>'; }
             elseif (!empty($item['content'])) { echo '<textarea class="large-text" rows="8" readonly>' . esc_textarea($item['content']) . '</textarea><button class="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)">Копіювати</button>'; }
         }
         $seo = self::meta($project_id,'seo',array());
