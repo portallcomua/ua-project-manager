@@ -2,7 +2,7 @@
 /**
  * Plugin Name: UA Project Manager PRO
  * Plugin URI: https://uaserver.pp.ua/
- * Update URI: https://github.com/portallcomua/ua-project-manager
+ * Update URI: https://uaserver.pp.ua/ua-project-pro
  * Description: Розширене керування проєктами, задачами, оплатами, SEO та рекламними матеріалами.
  * Version: 1.0.0
  * Author: UAServer
