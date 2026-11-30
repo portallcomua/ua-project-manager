@@ -402,7 +402,10 @@ final class UAPP_Core {
         $repo=trim((string)$p->github_repository);
         $readme='';
         if (preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~',$repo)) {
-            $response=wp_remote_get('https://raw.githubusercontent.com/'.$repo.'/HEAD/README.md',array('timeout'=>12,'redirection'=>3));
+            $repo_response = wp_remote_get('https://api.github.com/repos/'.$repo,array('timeout'=>10,'headers'=>array('Accept'=>'application/vnd.github+json','User-Agent'=>'UA-Project-Manager-PRO')));
+            $repo_data = (!is_wp_error($repo_response) && wp_remote_retrieve_response_code($repo_response)===200) ? json_decode(wp_remote_retrieve_body($repo_response),true) : array();
+            $default_branch = sanitize_text_field($repo_data['default_branch'] ?? 'main');
+            $response=wp_remote_get('https://raw.githubusercontent.com/'.$repo.'/'.rawurlencode($default_branch).'/README.md',array('timeout'=>12,'redirection'=>3));
             if(!is_wp_error($response)&&wp_remote_retrieve_response_code($response)===200){$readme=wp_strip_all_tags(wp_remote_retrieve_body($response));}
         }
         $base=trim(wp_strip_all_tags($p->description.' '.$readme));
