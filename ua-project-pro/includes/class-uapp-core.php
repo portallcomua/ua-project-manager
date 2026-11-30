@@ -162,7 +162,14 @@ final class UAPP_Core {
                 'Створити опис плагіна'=>'Generate plugin description','Створити опис для сайта'=>'Generate website description',
                 'Створити опис для Facebook'=>'Generate Facebook post','Створити логотип'=>'Generate logo',
                 'Створити рекламні зображення'=>'Generate promotional images','Створити емейл розсилку'=>'Generate email campaign',
-                'Створити чернетку Запису з SEO-полями'=>'Create SEO-ready post draft','Завантажити весь набір ZIP'=>'Download complete ZIP pack'
+                'Створити чернетку Запису з SEO-полями'=>'Create SEO-ready post draft','Завантажити весь набір ZIP'=>'Download complete ZIP pack',
+                'Керування PRO'=>'PRO dashboard','Створити опис плагіна'=>'Generate plugin description','Матеріали та SEO'=>'Materials & SEO',
+                'Дії проєкту'=>'Project actions','Тип'=>'Type','Статус'=>'Status','Активний'=>'Active','Розробка'=>'In development','Архів'=>'Archived',
+                'Створити проєкт'=>'Create project','Завершити до'=>'Due date','Створено'=>'Created','Email або домен'=>'Email or domain',
+                'Чий Крим?'=>'Which Crimea?','Український'=>'Ukrainian','Російський'=>'Russian','Кримський'=>'Crimean',
+                'Перейти до оплати'=>'Continue to payment','Отримувач'=>'Payee','Реквізити / інструкція'=>'Payment details / instructions',
+                'Увімкнути Privat Konvert'=>'Enable Privat Konvert','Налаштувати Privat Konvert для цієї послуги'=>'Configure Privat Konvert for this service',
+                'Безстроково'=>'Lifetime','1 місяць'=>'1 month','1 рік'=>'1 year','Налаштувати в Pay Box'=>'Configure in Pay Box'
             );
             $html = strtr($html, $map);
         }
@@ -309,7 +316,7 @@ final class UAPP_Core {
             $service = self::paybox_service_for_project($p);
             $fs = $service && !empty($service['freemius_product_id']) && !empty($service['freemius_plan_id']) && !empty($service['freemius_secret_key']) ? 'ТАК' : 'Налаштувати';
             $konvert = $service && !empty($service['privat_konvert_enabled']) && !empty($service['privat_konvert_details']) ? 'ТАК' : 'НІ';
-            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . esc_html($fs) . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_email_attached')?'ТАК':'НІ') . '</td></tr>';
+            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($fs==='ТАК'?'ТАК':'<a href="'.esc_url(admin_url('admin.php?page=uapp&tab=payments')).'">Налаштувати в Pay Box</a>') . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'<a href="'.esc_url(self::meta($p->id,'wporg_url')).'" target="_blank" rel="noopener">ТАК</a>':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_email_attached')?'ТАК':'НІ') . '</td></tr>';
         }
         echo '</tbody></table>';
     }
@@ -456,7 +463,12 @@ final class UAPP_Core {
         $p=self::project($id); if(!$p){wp_die('Проєкт не знайдено.');}
         $seo=self::meta($id,'seo',array()); $materials=self::meta($id,'materials',array());
         $body=$materials['site']['content'] ?? ($p->description?:$p->name);
-        $post_id=wp_insert_post(array('post_type'=>'post','post_status'=>'draft','post_title'=>$p->name,'post_content'=>wpautop(esc_html($body)),'tags_input'=>array('WordPress','плагіни','UAServer')),true);
+        $category = term_exists('Плагіни та інструменти','category');
+        if (!$category) { $category = wp_insert_term('Плагіни та інструменти','category'); }
+        $category_id = is_array($category) ? absint($category['term_id']) : (is_numeric($category) ? absint($category) : 0);
+        $post_args = array('post_type'=>'post','post_status'=>'draft','post_title'=>$p->name,'post_content'=>wpautop(esc_html($body)),'tags_input'=>array('WordPress','плагіни','UAServer'));
+        if ($category_id) { $post_args['post_category'] = array($category_id); }
+        $post_id=wp_insert_post($post_args,true);
         if(is_wp_error($post_id)){wp_die(esc_html($post_id->get_error_message()));}
         if(function_exists('update_post_meta')){
             update_post_meta($post_id,'_rank_math_title',$seo['title'] ?? $p->name);
