@@ -78,7 +78,7 @@ final class UAPP_Core {
             'uapp',
             array(__CLASS__, 'page'),
             'dashicons-portfolio',
-            58
+            4
         );
     }
 
@@ -612,7 +612,7 @@ final class UAPP_Core {
         $release=self::latest_pro_release(); if(!$release){return $update;}
         $version=ltrim($release['tag_name'],'vV');
         $version=preg_replace('/^pro-/','',$version);
-        if(!version_compare($version,$plugin_data['Version']??'0','>')){return false;}
+        if(!version_compare($version,$plugin_data['Version']??'0','>')){return $update;}
         $package='';
         foreach((array)($release['assets']??array()) as $asset){if(($asset['name']??'')==='ua-project-pro.zip'){$package=$asset['browser_download_url'];break;}}
         if(!$package){return $update;}
@@ -629,11 +629,61 @@ final class UAPP_Core {
     }
 
     private static function latest_pro_release() {
-        $cached=get_transient('uapp_latest_pro_release'); if($cached!==false){return $cached;}
-        $r=wp_remote_get('https://api.github.com/repos/'.UAPP_REPOSITORY.'/releases',array('timeout'=>12,'headers'=>array('Accept'=>'application/vnd.github+json','User-Agent'=>'UA-Project-Manager-PRO')));
-        if(is_wp_error($r)||wp_remote_retrieve_response_code($r)!==200){return false;}
-        $list=json_decode(wp_remote_retrieve_body($r),true); if(!is_array($list)){return false;}
-        foreach($list as $release){$tag=$release['tag_name']??'';if(strpos($tag,'pro-v')===0&&!empty($release['assets'])){set_transient('uapp_latest_pro_release',$release,15*MINUTE_IN_SECONDS);return $release;}}
+        $cached = get_transient('uapp_latest_pro_release');
+        if ($cached !== false) {
+            return $cached;
+        }
+
+        // Prefer GitHub API; fall back to the public Atom feed on shared-hosting API rate limits.
+        $api = wp_remote_get(
+            'https://api.github.com/repos/' . UAPP_REPOSITORY . '/releases',
+            array('timeout' => 12, 'headers' => array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-PRO'))
+        );
+
+        if (!is_wp_error($api) && wp_remote_retrieve_response_code($api) === 200) {
+            $list = json_decode(wp_remote_retrieve_body($api), true);
+            if (is_array($list)) {
+                foreach ($list as $release) {
+                    $tag = isset($release['tag_name']) ? $release['tag_name'] : '';
+                    if (strpos($tag, 'pro-v') === 0 && !empty($release['assets'])) {
+                        set_transient('uapp_latest_pro_release', $release, 5 * MINUTE_IN_SECONDS);
+                        return $release;
+                    }
+                }
+            }
+        }
+
+        $feed = wp_remote_get(
+            'https://github.com/' . UAPP_REPOSITORY . '/releases.atom',
+            array('timeout' => 12, 'headers' => array('User-Agent' => 'UA-Project-Manager-PRO'))
+        );
+        if (is_wp_error($feed) || wp_remote_retrieve_response_code($feed) !== 200) {
+            return false;
+        }
+
+        $xml = @simplexml_load_string(wp_remote_retrieve_body($feed));
+        if (!$xml || empty($xml->entry)) {
+            return false;
+        }
+
+        foreach ($xml->entry as $entry) {
+            $title = (string) $entry->title;
+            if (!preg_match('/(pro-v[0-9]+(?:\.[0-9]+){1,3})/i', $title, $matches)) {
+                continue;
+            }
+            $tag = $matches[1];
+            $release = array(
+                'tag_name' => $tag,
+                'html_url' => 'https://github.com/' . UAPP_REPOSITORY . '/releases/tag/' . rawurlencode($tag),
+                'body' => 'UA Project Manager PRO ' . preg_replace('/^pro-v/i', '', $tag),
+                'assets' => array(array(
+                    'name' => 'ua-project-pro.zip',
+                    'browser_download_url' => 'https://github.com/' . UAPP_REPOSITORY . '/releases/download/' . rawurlencode($tag) . '/ua-project-pro.zip',
+                )),
+            );
+            set_transient('uapp_latest_pro_release', $release, 5 * MINUTE_IN_SECONDS);
+            return $release;
+        }
         return false;
     }
 }
