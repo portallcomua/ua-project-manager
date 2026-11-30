@@ -191,6 +191,8 @@ final class UAPP_Core {
             else { echo '<input class="regular-text" type="text" name="' . esc_attr($key) . '" value="' . esc_attr($value) . '">'; }
             echo '</label></p>';
         }
+        echo '<h4>Додаткові поля звіту PRO</h4>';
+        foreach (array('wporg_url'=>'Посилання WordPress.org','email_template_id'=>'ID шаблону email','mailing_attached'=>'Шаблон розсилки підключено','mailing_email_attached'=>'Email-розсилка підключена') as $mk=>$ml) { $mv=$p?self::meta($p->id,$mk,''):''; echo '<p><label>' . esc_html($ml) . ' <input class="regular-text" name="pro_meta['.esc_attr($mk).']" value="'.esc_attr($mv).'"'.(strpos($mk,'attached')!==false?' placeholder="1 або порожньо"':'').'></label></p>'; }
         echo '<p><label>Тип <select name="project_type"><option value="wordpress">WordPress</option><option value="app">Додаток</option><option value="other">Інше</option></select></label> ';
         echo '<label>Статус <select name="status"><option value="active">Активний</option><option value="development">Розробка</option><option value="archived">Архів</option></select></label></p>';
         submit_button($new?'Створити проєкт':'Зберегти зміни');
@@ -212,6 +214,8 @@ final class UAPP_Core {
         $result = $id ? UAPM_Projects::update($id, $data) : UAPM_Projects::create($data);
         if (is_wp_error($result)) { wp_die(esc_html($result->get_error_message())); }
         $project_id = $id ? $id : absint($result);
+        $extra = isset($_POST['pro_meta']) && is_array($_POST['pro_meta']) ? wp_unslash($_POST['pro_meta']) : array();
+        foreach (array('wporg_url','email_template_id','mailing_attached','mailing_email_attached') as $mk) { if (isset($extra[$mk])) { $mv = $mk==='wporg_url' ? esc_url_raw($extra[$mk]) : sanitize_text_field($extra[$mk]); self::save_meta($project_id,$mk,$mv); } }
         if (!empty($data['github_repository'])) {
             $version = self::github_version($data['github_repository'], true);
             if ($version) {
@@ -228,19 +232,20 @@ final class UAPP_Core {
             echo '<p>Таблиця задач ще не створена. Активуйте базовий UA Project Manager, щоб використовувати спільні задачі.</p>'; return;
         }
         $projects = self::projects();
-        echo '<h2>Задачі за проєктами</h2><p>Розгорніть проєкт, щоб переглянути задачі або створити нову.</p>';
+        $task_id = absint($_GET['task'] ?? 0);
+        if ($task_id) {\n            $task = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table('uapm_tasks') . ' WHERE id=%d', $task_id));\n            if ($task) { echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=tasks')) . '">← До списку задач</a></p><h2>' . esc_html($task->title) . '</h2><p><strong>Створено:</strong> ' . esc_html(mysql2date('d.m.Y H:i', $task->created_at)) . '</p><p><strong>Завершити до:</strong> ' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</p><p><strong>Статус:</strong> ' . esc_html($task->status) . '</p><div class="postbox"><div class="inside">' . wp_kses_post(wpautop($task->description)) . '</div></div>'; } else { echo '<p>Задачу не знайдено.</p>'; } return;\n        }\n        echo '<h2>Задачі за проєктами</h2><p>Розгорніть проєкт, щоб переглянути задачі або створити нову.</p>';
         foreach ($projects as $p) {
             $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::table('uapm_tasks') . ' WHERE project_id=%d ORDER BY created_at DESC,id DESC', $p->id));
             echo '<details style="background:#fff;border:1px solid #ccd0d4;padding:12px;margin:10px 0"><summary><strong>' . esc_html($p->name) . '</strong> (' . count($rows) . ')</summary>';
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:12px 0">';
             wp_nonce_field('uapp_save_task');
             echo '<input type="hidden" name="action" value="uapp_save_task"><input type="hidden" name="project_id" value="' . esc_attr($p->id) . '">';
-            echo '<input required name="title" placeholder="Назва задачі" class="regular-text"> <input type="date" name="due_date"> <button class="button button-primary">Створити задачу</button></form>';
+            echo '<input required name="title" placeholder="Назва задачі" class="regular-text"> <input type="date" name="due_date"> <textarea name="description" rows="2" placeholder="Опис задачі (необов’язково)" class="large-text"></textarea> <button class="button button-primary">Створити задачу</button></form>';
             if (!$rows) { echo '<p>Задач поки немає.</p>'; }
             else {
                 echo '<table class="widefat striped"><thead><tr><th>Створено</th><th>Задача</th><th>Завершити до</th><th>Статус</th></tr></thead><tbody>';
                 foreach ($rows as $task) {
-                    echo '<tr><td>' . esc_html(mysql2date('d.m.Y', $task->created_at)) . '</td><td><strong>' . esc_html($task->title) . '</strong><br>' . wp_kses_post(wpautop($task->description)) . '</td><td>' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</td><td>' . esc_html($task->status) . '</td></tr>';
+                    echo '<tr><td>' . esc_html(mysql2date('d.m.Y', $task->created_at)) . '</td><td><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=tasks&task='.$task->id)) . '"><strong>' . esc_html($task->title) . '</strong></a></td><td>' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</td><td>' . esc_html($task->status) . '</td></tr>';
                 }
                 echo '</tbody></table>';
             }
@@ -258,7 +263,7 @@ final class UAPP_Core {
         $due = sanitize_text_field(wp_unslash($_POST['due_date'] ?? ''));
         $due = $due ? $due . ' 23:59:59' : null;
         $ok = $wpdb->insert(self::table('uapm_tasks'), array(
-            'project_id'=>$project_id,'title'=>$title,'description'=>'','status'=>'pending','priority'=>'normal',
+            'project_id'=>$project_id,'title'=>$title,'description'=>wp_kses_post(wp_unslash($_POST['description']??'')),'status'=>'pending','priority'=>'normal',
             'assigned_user_id'=>0,'created_by'=>get_current_user_id(),'due_date'=>$due,
             'created_at'=>current_time('mysql'),'updated_at'=>current_time('mysql')
         ), array('%d','%s','%s','%s','%s','%d','%d','%s','%s','%s'));
@@ -273,7 +278,7 @@ final class UAPP_Core {
             $service = self::paybox_service_for_project($p);
             $fs = $service && !empty($service['freemius_product_id']) && !empty($service['freemius_plan_id']) && !empty($service['freemius_secret_key']) ? 'ТАК' : 'Налаштувати';
             $konvert = $service && !empty($service['privat_konvert_enabled']) && !empty($service['privat_konvert_details']) ? 'ТАК' : 'НІ';
-            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . esc_html($fs) . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td></tr>';
+            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . esc_html($fs) . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_email_attached')?'ТАК':'НІ') . '</td></tr>';
         }
         echo '</tbody></table>';
     }
@@ -288,7 +293,7 @@ final class UAPP_Core {
         if (!is_array($materials)) { $materials=array(); }
         foreach ($materials as $key=>$item) {
             echo '<h3>' . esc_html($item['title'] ?? $key) . '</h3>';
-            if (!empty($item['url'])) { echo '<p><a class="button" href="' . esc_url($item['url']) . '" target="_blank" rel="noopener">Завантажити / відкрити</a></p>'; }
+            if (!empty($item['url']) && is_array($item['url'])) { foreach ($item['url'] as $n=>$asset_url) { echo '<p><a class="button" href="' . esc_url($asset_url) . '" target="_blank" rel="noopener">Зображення ' . esc_html($n+1) . ' — завантажити</a></p>'; } } elseif (!empty($item['url'])) { echo '<p><a class="button" href="' . esc_url($item['url']) . '" target="_blank" rel="noopener">Завантажити / відкрити</a></p>'; }
             elseif (!empty($item['content'])) { echo '<textarea class="large-text" rows="8" readonly>' . esc_textarea($item['content']) . '</textarea><button class="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)">Копіювати</button>'; }
         }
         $seo = self::meta($project_id,'seo',array());
@@ -418,6 +423,8 @@ final class UAPP_Core {
             $svg='<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900"><defs><linearGradient id="g" x1="0" x2="1"><stop stop-color="#102a56"/><stop offset="1" stop-color="#2878df"/></linearGradient></defs><rect width="1600" height="900" fill="url(#g)"/><circle cx="1320" cy="170" r="250" fill="#fff" opacity=".08"/><rect x="130" y="130" width="1340" height="640" rx="30" fill="#fff" opacity=".97"/><rect x="130" y="130" width="1340" height="90" rx="30" fill="#eaf0f8"/><circle cx="180" cy="175" r="12" fill="#e66"/><circle cx="220" cy="175" r="12" fill="#eb5"/><circle cx="260" cy="175" r="12" fill="#5b8"/><text x="210" y="330" font-family="Arial" font-size="64" font-weight="bold" fill="#102a56">'.esc_html($name).'</text><text x="210" y="420" font-family="Arial" font-size="34" fill="#35445d">Рекламний макет '.$i.' · демонстраційна композиція</text><rect x="210" y="500" width="500" height="110" rx="18" fill="#155eef"/><text x="460" y="570" font-family="Arial" font-size="38" text-anchor="middle" fill="#fff">Дізнатися більше</text><text x="210" y="700" font-family="Arial" font-size="24" fill="#6a7890">UA Project Manager PRO · рекламне зображення, не знімок реального інтерфейсу</text></svg>';
             $path=$dir.'/'.$safe.'-promo-'.$i.'.svg'; file_put_contents($path,$svg); $urls[]=trailingslashit($upload['baseurl']).'ua-project-pro/'.$project_id.'/'.rawurlencode(basename($path));
         }
+        $zip_path=$dir.'/'.$safe.'-promo-pack.zip';
+        if (class_exists('ZipArchive')) { $zip=new ZipArchive(); if($zip->open($zip_path,ZipArchive::CREATE|ZipArchive::OVERWRITE)===true){ foreach(glob($dir.'/'.$safe.'-promo-*.svg') as $file){$zip->addFile($file,basename($file));} $zip->close(); $urls[] = trailingslashit($upload['baseurl']).'ua-project-pro/'.$project_id.'/'.rawurlencode(basename($zip_path)); } }
         return $urls;
     }
 
