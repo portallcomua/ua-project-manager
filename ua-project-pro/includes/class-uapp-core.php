@@ -55,7 +55,9 @@ final class UAPP_Core {
         }
     }
 
-    public static function assets() { wp_enqueue_style('uapp-admin', UAPP_URL . 'assets/css/admin.css', array(), UAPPRO_VERSION); }\n\n    public static function action_links($links) {
+    public static function assets() { wp_enqueue_style('uapp-admin', UAPP_URL . 'assets/css/admin.css', array(), UAPPRO_VERSION); }
+
+    public static function action_links($links) {
         array_unshift($links, '<a href="' . esc_url(admin_url('admin.php?page=uapp')) . '">Керування PRO</a>');
         return $links;
     }
