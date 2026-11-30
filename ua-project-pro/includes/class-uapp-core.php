@@ -317,7 +317,7 @@ final class UAPP_Core {
         foreach ($projects as $p) {
             $service = self::paybox_service_for_project($p);
             $fs = $service && !empty($service['freemius_product_id']) && !empty($service['freemius_plan_id']) && !empty($service['freemius_secret_key']) ? 'ТАК' : 'Налаштувати';
-            $konvert = $service && !empty($service['privat_konvert_enabled']) && !empty($service['privat_konvert_details']) ? 'ТАК' : 'НІ';
+            $konvert = $service && !empty($service['privat_konvert_enabled']) && !empty($service['privat_konvert_url']) && !empty($service['privat_konvert_payee']) && !empty($service['privat_konvert_details']) ? 'ТАК' : 'НІ';
             echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($fs==='ТАК'?'ТАК':'<a href="'.esc_url(admin_url('admin.php?page=uapp&tab=payments')).'">Налаштувати в Pay Box</a>') . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'<a href="'.esc_url(self::meta($p->id,'wporg_url')).'" target="_blank" rel="noopener">ТАК</a>':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_email_attached')?'ТАК':'НІ') . '</td></tr>';
         }
         echo '</tbody></table>';
@@ -476,9 +476,9 @@ final class UAPP_Core {
         $post_id=wp_insert_post($post_args,true);
         if(is_wp_error($post_id)){wp_die(esc_html($post_id->get_error_message()));}
         if(function_exists('update_post_meta')){
-            update_post_meta($post_id,'_rank_math_title',$seo['title'] ?? $p->name);
-            update_post_meta($post_id,'_rank_math_description',$seo['description'] ?? '');
-            update_post_meta($post_id,'_rank_math_focus_keyword',$seo['keywords'] ?? '');
+            update_post_meta($post_id,'rank_math_title',$seo['title'] ?? $p->name);
+            update_post_meta($post_id,'rank_math_description',$seo['description'] ?? '');
+            update_post_meta($post_id,'rank_math_focus_keyword',$seo['keywords'] ?? '');
         }
         self::save_meta($id,'seo_post_id',$post_id);
         wp_safe_redirect(admin_url('post.php?post='.$post_id.'&action=edit')); exit;
@@ -498,7 +498,7 @@ final class UAPP_Core {
         if(!class_exists('UAPM\\PayBox\\UPB_Services')){wp_die('Pay Box не активний.');}
         $service=\UAPM\PayBox\UPB_Services::get($id); if(!$service){wp_die('Послугу не знайдено.');}
         $service['privat_konvert_enabled']=empty($_POST['privat_konvert_enabled'])?0:1;
-        $service['privat_konvert_url']=esc_url_raw(wp_unslash($_POST['privat_konvert_url']??''));
+        $service['privat_konvert_url']=esc_url_raw(wp_unslash($_POST['privat_konvert_url']??''),array('http','https'));
         $service['privat_konvert_payee']=sanitize_text_field(wp_unslash($_POST['privat_konvert_payee']??''));
         $service['privat_konvert_details']=sanitize_textarea_field(wp_unslash($_POST['privat_konvert_details']??''));
         $service['privat_konvert_comment']=($_POST['privat_konvert_comment']??'email')==='domain'?'domain':'email';
