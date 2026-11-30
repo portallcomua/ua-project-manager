@@ -58,7 +58,7 @@ final class UAPP_Core {
     public static function assets() { wp_enqueue_style('uapp-admin', UAPP_URL . 'assets/css/admin.css', array(), UAPPRO_VERSION); }
 
     public static function action_links($links) {
-        array_unshift($links, '<a href="' . esc_url(admin_url('admin.php?page=uapp')) . '">Керування PRO</a>');
+        array_unshift($links, '<a href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro')) . '">Керування PRO</a>');
         return $links;
     }
 
@@ -75,7 +75,7 @@ final class UAPP_Core {
             'UA Project Manager PRO',
             'UA Project Manager PRO',
             $capability,
-            'uapp',
+            'ua-project-manager-pro',
             array(__CLASS__, 'page'),
             'dashicons-portfolio',
             4
@@ -144,7 +144,7 @@ final class UAPP_Core {
         echo '<nav class="nav-tab-wrapper">';
         $tabs = array('projects'=>'Проєкти','tasks'=>'Задачі','reports'=>'Звіти','materials'=>'Матеріали та SEO','payments'=>'Оплати','settings'=>'Налаштування');
         foreach ($tabs as $key=>$label) {
-            echo '<a class="nav-tab ' . ($tab===$key?'nav-tab-active':'') . '" href="' . esc_url(admin_url('admin.php?page=uapp&tab='.$key)) . '">' . esc_html($label) . '</a>';
+            echo '<a class="nav-tab ' . ($tab===$key?'nav-tab-active':'') . '" href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab='.$key)) . '">' . esc_html($label) . '</a>';
         }
         echo '</nav>';
         if ($tab === 'projects') { self::page_projects($project_id); }
@@ -188,7 +188,7 @@ final class UAPP_Core {
         if ($project_id) {
             $p = self::project($project_id);
             if (!$p) { echo '<p>Проєкт не знайдено.</p>'; return; }
-            echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=projects')) . '">← Усі проєкти</a></p>';
+            echo '<p><a href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab=projects')) . '">← Усі проєкти</a></p>';
             echo '<h2>' . esc_html($p->name) . ' <small>' . esc_html(self::github_version($p->github_repository)) . '</small></h2>';
             echo '<p>' . esc_html($p->description) . '</p>';
             echo '<p><strong>GitHub:</strong> ' . ( $p->github_repository ? '<a target="_blank" rel="noopener" href="' . esc_url('https://github.com/' . $p->github_repository) . '">' . esc_html($p->github_repository) . '</a>' : 'Не вказано') . '</p>';
@@ -200,18 +200,18 @@ final class UAPP_Core {
                 echo '<input type="hidden" name="action" value="uapp_generate_material"><input type="hidden" name="project_id" value="' . esc_attr($project_id) . '"><input type="hidden" name="type" value="' . esc_attr($type) . '"><button class="button">' . esc_html($label) . '</button></form>';
             }
             echo '</div>';
-            echo '<p><a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapp&tab=materials&project='.$project_id)) . '">Матеріали та SEO цього проєкту</a></p>';
+            echo '<p><a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab=materials&project='.$project_id)) . '">Матеріали та SEO цього проєкту</a></p>';
             self::project_form($p);
             return;
         }
         echo '<p>Спільний список проєктів базового UA Project Manager. Нові записи зберігаються в загальній таблиці, PRO-дані — окремо.</p>';
-        echo '<p><a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapp&tab=projects&new=1')) . '">Створити проєкт</a></p>';
+        echo '<p><a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab=projects&new=1')) . '">Створити проєкт</a></p>';
         if (isset($_GET['new'])) { self::project_form(null); }
         $projects = self::projects();
         if (!$projects) { echo '<p>Проєктів не знайдено. Переконайтеся, що базовий UA Project Manager встановлений і активний.</p>'; return; }
         echo '<table class="widefat striped"><thead><tr><th>Проєкт</th><th>Версія GitHub</th><th>Сайт</th><th>Статус</th></tr></thead><tbody>';
         foreach ($projects as $p) {
-            echo '<tr><td><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=projects&project='.$p->id)) . '"><strong>' . esc_html($p->name) . '</strong></a></td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($p->website_url ? '<a href="' . esc_url($p->website_url) . '" target="_blank" rel="noopener">Відкрити</a>' : '—') . '</td><td>' . esc_html($p->status) . '</td></tr>';
+            echo '<tr><td><a href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab=projects&project='.$p->id)) . '"><strong>' . esc_html($p->name) . '</strong></a></td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($p->website_url ? '<a href="' . esc_url($p->website_url) . '" target="_blank" rel="noopener">Відкрити</a>' : '—') . '</td><td>' . esc_html($p->status) . '</td></tr>';
         }
         echo '</tbody></table>';
     }
@@ -266,7 +266,7 @@ final class UAPP_Core {
                 $wpdb->update(self::table('uapm_projects'), array('version'=>$version), array('id'=>$project_id), array('%s'), array('%d'));
             }
         }
-        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=projects&project='.$project_id.'&saved=1')); exit;
+        wp_safe_redirect(admin_url('admin.php?page=ua-project-manager-pro&tab=projects&project='.$project_id.'&saved=1')); exit;
     }
 
     private static function page_tasks() {
@@ -278,7 +278,7 @@ final class UAPP_Core {
         $task_id = absint($_GET['task'] ?? 0);
         if ($task_id) {
             $task = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table('uapm_tasks') . ' WHERE id=%d', $task_id));
-            if ($task) { echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=tasks')) . '">← До списку задач</a></p><h2>' . esc_html($task->title) . '</h2><p><strong>Створено:</strong> ' . esc_html(mysql2date('d.m.Y H:i', $task->created_at)) . '</p><p><strong>Завершити до:</strong> ' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</p><p><strong>Статус:</strong> ' . esc_html($task->status) . '</p><div class="postbox"><div class="inside">' . wp_kses_post(wpautop($task->description)) . '</div></div>'; } else { echo '<p>Задачу не знайдено.</p>'; } return;
+            if ($task) { echo '<p><a href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab=tasks')) . '">← До списку задач</a></p><h2>' . esc_html($task->title) . '</h2><p><strong>Створено:</strong> ' . esc_html(mysql2date('d.m.Y H:i', $task->created_at)) . '</p><p><strong>Завершити до:</strong> ' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</p><p><strong>Статус:</strong> ' . esc_html($task->status) . '</p><div class="postbox"><div class="inside">' . wp_kses_post(wpautop($task->description)) . '</div></div>'; } else { echo '<p>Задачу не знайдено.</p>'; } return;
         }
         echo '<h2>Задачі за проєктами</h2><p>Розгорніть проєкт, щоб переглянути задачі або створити нову.</p>';
         foreach ($projects as $p) {
@@ -292,7 +292,7 @@ final class UAPP_Core {
             else {
                 echo '<table class="widefat striped"><thead><tr><th>Створено</th><th>Задача</th><th>Завершити до</th><th>Статус</th></tr></thead><tbody>';
                 foreach ($rows as $task) {
-                    echo '<tr><td>' . esc_html(mysql2date('d.m.Y', $task->created_at)) . '</td><td><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=tasks&task='.$task->id)) . '"><strong>' . esc_html($task->title) . '</strong></a></td><td>' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</td><td>' . esc_html($task->status) . '</td></tr>';
+                    echo '<tr><td>' . esc_html(mysql2date('d.m.Y', $task->created_at)) . '</td><td><a href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab=tasks&task='.$task->id)) . '"><strong>' . esc_html($task->title) . '</strong></a></td><td>' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</td><td>' . esc_html($task->status) . '</td></tr>';
                 }
                 echo '</tbody></table>';
             }
@@ -315,7 +315,7 @@ final class UAPP_Core {
             'created_at'=>current_time('mysql'),'updated_at'=>current_time('mysql')
         ), array('%d','%s','%s','%s','%s','%d','%d','%s','%s','%s'));
         if (!$ok) { wp_die('Не вдалося створити задачу: ' . esc_html($wpdb->last_error)); }
-        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=tasks&created=1')); exit;
+        wp_safe_redirect(admin_url('admin.php?page=ua-project-manager-pro&tab=tasks&created=1')); exit;
     }
 
     private static function page_reports() {
@@ -325,14 +325,14 @@ final class UAPP_Core {
             $service = self::paybox_service_for_project($p);
             $fs = $service && !empty($service['freemius_product_id']) && !empty($service['freemius_plan_id']) && !empty($service['freemius_secret_key']) ? 'ТАК' : 'Налаштувати';
             $konvert = $service && !empty($service['privat_konvert_enabled']) && !empty($service['privat_konvert_url']) && !empty($service['privat_konvert_payee']) && !empty($service['privat_konvert_details']) ? 'ТАК' : 'НІ';
-            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($fs==='ТАК'?'ТАК':'<a href="'.esc_url(admin_url('admin.php?page=uapp&tab=payments')).'">Налаштувати в Pay Box</a>') . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'<a href="'.esc_url(self::meta($p->id,'wporg_url')).'" target="_blank" rel="noopener">ТАК</a>':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_email_attached')?'ТАК':'НІ') . '</td></tr>';
+            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($fs==='ТАК'?'ТАК':'<a href="'.esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab=payments')).'">Налаштувати в Pay Box</a>') . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'<a href="'.esc_url(self::meta($p->id,'wporg_url')).'" target="_blank" rel="noopener">ТАК</a>':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_email_attached')?'ТАК':'НІ') . '</td></tr>';
         }
         echo '</tbody></table>';
     }
 
     private static function page_materials($project_id) {
         $projects = self::projects();
-        echo '<h2>Матеріали та SEO</h2><form method="get"><input type="hidden" name="page" value="uapp"><input type="hidden" name="tab" value="materials"><select name="project">';
+        echo '<h2>Матеріали та SEO</h2><form method="get"><input type="hidden" name="page" value="ua-project-manager-pro"><input type="hidden" name="tab" value="materials"><select name="project">';
         foreach ($projects as $p) { echo '<option value="' . esc_attr($p->id) . '" ' . selected($project_id,$p->id,false) . '>' . esc_html($p->name) . '</option>'; }
         echo '</select> <button class="button">Відкрити</button></form>';
         if (!$project_id || !self::project($project_id)) { return; }
@@ -391,7 +391,7 @@ final class UAPP_Core {
         echo '<p>Матеріали автоматично створюються українською мовою. Для тестового етапу не потрібен платний AI API або API-ключ.</p>';
         echo '<p>Інтерфейс адмінки використовує українську для української локалі WordPress та англійські підписи для інших локалей.</p>';
         echo '<p>Privat Konvert налаштовується окремо для кожної послуги: відкрийте вкладку «Оплати» та заповніть URL, отримувача й реквізити. Порожні поля вимикають цей метод.</p>';
-        echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=uapp&tab=payments')) . '">Перейти до налаштувань оплат</a></p>';
+        echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=ua-project-manager-pro&tab=payments')) . '">Перейти до налаштувань оплат</a></p>';
         echo '<h3>Інтеграції SEO</h3>';
         echo '<p>Rank Math SEO: PRO заповнює SEO title, description та focus keyword у створюваній чернетці, якщо Rank Math встановлено.</p>';
         echo '<p>Site Kit by Google: <a href="' . esc_url(admin_url('admin.php?page=googlesitekit')) . '">відкрити Site Kit</a> для підключення Analytics і Search Console.</p>';
@@ -400,7 +400,7 @@ final class UAPP_Core {
     public static function save_settings() {
         self::guard(); check_admin_referer('uapp_save_settings');
         update_option(self::OPTION,array('language'=>'uk'),false);
-        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=settings&saved=1')); exit;
+        wp_safe_redirect(admin_url('admin.php?page=ua-project-manager-pro&tab=settings&saved=1')); exit;
     }
 
     public static function generate_material() {
@@ -449,7 +449,7 @@ final class UAPP_Core {
             'keywords'=>sanitize_text_field($name.', WordPress, плагін, UAServer')
         );
         self::save_meta($id,'seo',$seo);
-        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=materials&project='.$id.'&generated=1')); exit;
+        wp_safe_redirect(admin_url('admin.php?page=ua-project-manager-pro&tab=materials&project='.$id.'&generated=1')); exit;
     }
 
     private static function create_svg_assets($project_id,$name,$type) {
@@ -514,7 +514,7 @@ final class UAPP_Core {
         $term=(int)($_POST['privat_konvert_term']??9999); $service['privat_konvert_term']=in_array($term,array(30,365,9999),true)?$term:9999;
         $service['privat_konvert_block_russian']=empty($_POST['privat_konvert_block_russian'])?0:1;
         \UAPM\PayBox\UPB_Services::save($id,$service);
-        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=payments&saved=1')); exit;
+        wp_safe_redirect(admin_url('admin.php?page=ua-project-manager-pro&tab=payments&saved=1')); exit;
     }
 
     private static function github_version($repository,$refresh=false) {
