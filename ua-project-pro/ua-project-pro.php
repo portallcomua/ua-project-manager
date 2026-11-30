@@ -4,7 +4,7 @@
  * Plugin URI: https://uaserver.pp.ua/
  * Update URI: https://uaserver.pp.ua/ua-project-pro
  * Description: Розширене керування проєктами, задачами, оплатами, SEO та рекламними матеріалами.
- * Version: 1.0.1
+ * Version: 1.0.2
  * Author: UAServer
  * Author URI: https://uaserver.pp.ua/
  * Text Domain: ua-project-pro
@@ -14,7 +14,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-define('UAPPRO_VERSION', '1.0.1');
+define('UAPPRO_VERSION', '1.0.2');
 define('UAPP_FILE', __FILE__);
 define('UAPP_DIR', plugin_dir_path(__FILE__));
 define('UAPP_URL', plugin_dir_url(__FILE__));
