@@ -369,39 +369,19 @@ final class UAPP_Core {
     }
 
     private static function page_settings() {
-        $s = self::settings();
-        echo '<h2>Загальні налаштування PRO</h2><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-        wp_nonce_field('uapp_save_settings');
-        echo '<input type="hidden" name="action" value="uapp_save_settings">';
-        echo '<p><label>Мова матеріалів <select name="language"><option value="uk" selected>Українська</option></select></label></p>';
-        echo '<p><label>OpenAI API key (необов’язково, тестовий режим працює без нього)<br><input type="password" autocomplete="new-password" class="regular-text" name="openai_api_key" value="" placeholder="' . (!empty($s['openai_api_key'])?'Ключ збережено — введіть новий для заміни':'Не налаштовано') . '"></label></p>';
-        echo '<hr><h3>Privat Konvert для Pay Box</h3><p>Якщо поля не заповнені, Privat Konvert не використовується.</p>';
-        echo '<p><label><input type="checkbox" name="konvert_enabled" value="1" ' . checked($s['konvert_enabled'],1,false) . '> Дозволити Privat Konvert</label></p>';
-        echo '<p><label>Отримувач <input class="regular-text" name="konvert_payee" value="' . esc_attr($s['konvert_payee']) . '"></label></p>';
-        echo '<p><label>Реквізити / інструкція до переказу<br><textarea class="large-text" rows="3" name="konvert_details">' . esc_textarea($s['konvert_details']) . '</textarea></label></p>';
-        echo '<p><label>Що має вказати покупець у коментарі <select name="konvert_comment"><option value="email" ' . selected($s['konvert_comment'],'email',false) . '>Email</option><option value="domain" ' . selected($s['konvert_comment'],'domain',false) . '>Домен</option></select></label></p>';
-        echo '<p><label>Термін дії <select name="konvert_term"><option value="9999" ' . selected($s['konvert_term'],9999,false) . '>Безстроково</option><option value="365" ' . selected($s['konvert_term'],365,false) . '>1 рік</option><option value="30" ' . selected($s['konvert_term'],30,false) . '>1 місяць</option></select></label></p>';
-        echo '<p><label>Ідентифікація покупця <select name="konvert_identity"><option value="email" ' . selected($s['konvert_identity'],'email',false) . '>Email</option><option value="domain" ' . selected($s['konvert_identity'],'domain',false) . '>Домен</option></select></label></p>';
-        echo '<p><label><input type="checkbox" name="konvert_block_russian" value="1" ' . checked($s['konvert_block_russian'],1,false) . '> Блокувати оплату при виборі російської / кримської належності</label></p>';
-        submit_button('Зберегти налаштування');
-        echo '</form><p>OpenAI API оплачується окремо від підписки ChatGPT. Для тестування залиште поле порожнім. API key: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">отримати ключ</a>.</p>';
+        echo '<h2>Налаштування PRO</h2>';
+        echo '<p>Матеріали автоматично створюються українською мовою. Для тестового етапу не потрібен платний AI API або API-ключ.</p>';
+        echo '<p>Інтерфейс адмінки використовує українську для української локалі WordPress та англійські підписи для інших локалей.</p>';
+        echo '<p>Privat Konvert налаштовується окремо для кожної послуги: відкрийте вкладку «Оплати» та заповніть URL, отримувача й реквізити. Порожні поля вимикають цей метод.</p>';
+        echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=uapp&tab=payments')) . '">Перейти до налаштувань оплат</a></p>';
+        echo '<h3>Інтеграції SEO</h3>';
+        echo '<p>Rank Math SEO: PRO заповнює SEO title, description та focus keyword у створюваній чернетці, якщо Rank Math встановлено.</p>';
+        echo '<p>Site Kit by Google: <a href="' . esc_url(admin_url('admin.php?page=googlesitekit')) . '">відкрити Site Kit</a> для підключення Analytics і Search Console.</p>';
     }
 
     public static function save_settings() {
         self::guard(); check_admin_referer('uapp_save_settings');
-        $old = self::settings();
-        $key = trim((string)wp_unslash($_POST['openai_api_key'] ?? ''));
-        $s = array(
-            'language'=>'uk','openai_api_key'=>$key!==''?sanitize_text_field($key):$old['openai_api_key'],
-            'konvert_enabled'=>empty($_POST['konvert_enabled'])?0:1,
-            'konvert_payee'=>sanitize_text_field(wp_unslash($_POST['konvert_payee'] ?? '')),
-            'konvert_details'=>sanitize_textarea_field(wp_unslash($_POST['konvert_details'] ?? '')),
-            'konvert_comment'=>($_POST['konvert_comment'] ?? 'email')==='domain'?'domain':'email',
-            'konvert_term'=>in_array((int)($_POST['konvert_term'] ?? 9999),array(30,365,9999),true)?(int)$_POST['konvert_term']:9999,
-            'konvert_identity'=>($_POST['konvert_identity'] ?? 'email')==='domain'?'domain':'email',
-            'konvert_block_russian'=>empty($_POST['konvert_block_russian'])?0:1
-        );
-        update_option(self::OPTION,$s,false);
+        update_option(self::OPTION,array('language'=>'uk'),false);
         wp_safe_redirect(admin_url('admin.php?page=uapp&tab=settings&saved=1')); exit;
     }
 
@@ -504,6 +484,7 @@ final class UAPP_Core {
         $service['privat_konvert_details']=sanitize_textarea_field(wp_unslash($_POST['privat_konvert_details']??''));
         $service['privat_konvert_comment']=($_POST['privat_konvert_comment']??'email')==='domain'?'domain':'email';
         $service['privat_konvert_identity']=($_POST['privat_konvert_identity']??'email')==='domain'?'domain':'email';
+        $service['privat_konvert_comment']=$service['privat_konvert_identity'];
         $term=(int)($_POST['privat_konvert_term']??9999); $service['privat_konvert_term']=in_array($term,array(30,365,9999),true)?$term:9999;
         $service['privat_konvert_block_russian']=empty($_POST['privat_konvert_block_russian'])?0:1;
         \UAPM\PayBox\UPB_Services::save($id,$service);
@@ -545,7 +526,7 @@ final class UAPP_Core {
     }
 
     public static function domain_premium_check($active,$user_id,$service_id) {
-        if ($active || !is_multisite() && !is_user_logged_in()) { return $active; }
+        if ($active) { return $active; }
         global $wpdb;
         $domain = strtolower(preg_replace('/^www\\./i','',(string)parse_url(home_url('/'),PHP_URL_HOST)));
         if (!$domain || !self::table_exists('upb_licenses')) { return $active; }
