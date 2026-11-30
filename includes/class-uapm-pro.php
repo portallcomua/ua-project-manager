@@ -618,7 +618,7 @@ final class UAPM_PRO_Core {
         $atts = shortcode_atts(array('id' => 0), $atts, 'ua_project_pro_buy');
         $service_id = absint($atts['id']);
         if (!class_exists('UAPM\\PayBox\\UPB_Services')) { return ''; }
-        $service = \\UAPM\\PayBox\\UPB_Services::get($service_id);
+        $service = \UAPM\PayBox\UPB_Services::get($service_id);
         if (!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) ||
             empty($service['privat_konvert_url']) || empty($service['privat_konvert_payee']) ||
             empty($service['privat_konvert_details'])) { return ''; }
