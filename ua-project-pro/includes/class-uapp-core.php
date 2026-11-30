@@ -68,12 +68,18 @@ final class UAPP_Core {
     }
 
     public static function menu() {
-        $parent = class_exists('UAPM_Admin') ? 'uapm' : 'options-general.php';
+        // A separate top-level menu avoids the base manager's accordion/reordering
+        // logic hiding the PRO entry inside a collapsed submenu group.
         $capability = current_user_can('uapm_manage_projects') ? 'uapm_manage_projects' : 'manage_options';
-        add_submenu_page($parent, 'UA Project Manager PRO', 'Project Manager PRO', $capability, 'uapp', array(__CLASS__, 'page'));
-        if ($parent === 'options-general.php') {
-            add_options_page('UA Project Manager PRO', 'Project Manager PRO', $capability, 'uapp', array(__CLASS__, 'page'));
-        }
+        add_menu_page(
+            'UA Project Manager PRO',
+            'UA Project Manager PRO',
+            $capability,
+            'uapp',
+            array(__CLASS__, 'page'),
+            'dashicons-portfolio',
+            58
+        );
     }
 
     private static function guard() {
