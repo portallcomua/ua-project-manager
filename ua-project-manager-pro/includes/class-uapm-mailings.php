@@ -1,0 +1,385 @@
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class UAPM_Mailings {
+
+    public static function init() {
+        if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
+            self::install_schema();
+        }
+        add_action('admin_menu', array(__CLASS__, 'register_menu'), 60);
+        add_action('admin_post_uapm_send_mailing', array(__CLASS__, 'send_mailing'));
+        add_action('admin_post_uapm_save_mailing', array(__CLASS__, 'save_mailing'));
+    }
+
+    public static function register_menu() {
+        add_submenu_page(
+            'uapm',
+            'Розсилки проєктів',
+            'Розсилки проєктів',
+            'uapm_manage_projects',
+            'uapm-mailings',
+            array(__CLASS__, 'render_page')
+        );
+    }
+
+    private static function table_name() {
+        global $wpdb;
+        return $wpdb->prefix . 'uapm_mailings';
+    }
+
+    public static function install_schema() {
+        global $wpdb;
+
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+        $table = self::table_name();
+        $charset = $wpdb->get_charset_collate();
+
+        $sql = "CREATE TABLE {$table} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            name varchar(255) NOT NULL,
+            subject varchar(255) NOT NULL,
+            message longtext NOT NULL,
+            project_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            target_filter varchar(120) NOT NULL DEFAULT 'customers',
+            status varchar(30) NOT NULL DEFAULT 'draft',
+            recipient_count int(10) unsigned NOT NULL DEFAULT 0,
+            sent_count int(10) unsigned NOT NULL DEFAULT 0,
+            failed_count int(10) unsigned NOT NULL DEFAULT 0,
+            created_by bigint(20) unsigned NOT NULL DEFAULT 0,
+            created_at datetime NOT NULL,
+            sent_at datetime NULL,
+            PRIMARY KEY  (id),
+            KEY project_id (project_id),
+            KEY status (status),
+            KEY created_at (created_at)
+        ) {$charset};";
+
+        dbDelta($sql);
+        $cols = $wpdb->get_col("SHOW COLUMNS FROM {$table}", 0);
+        if (is_array($cols) && !in_array('target_filter', $cols, true)) {
+            $wpdb->query("ALTER TABLE {$table} ADD COLUMN target_filter varchar(120) NOT NULL DEFAULT 'customers' AFTER project_id");
+        }
+    }
+
+    public static function create($data) {
+        global $wpdb;
+
+        $name = sanitize_text_field($data['name'] ?? '');
+        $subject = sanitize_text_field($data['subject'] ?? '');
+        $message = wp_kses_post($data['message'] ?? '');
+
+        if (!$name || !$subject || !$message) {
+            return new WP_Error('uapm_invalid_mailing', 'Заповніть назву, тему та текст розсилки.');
+        }
+
+        $result = $wpdb->insert(self::table_name(), array(
+            'name' => $name,
+            'subject' => $subject,
+            'message' => $message,
+            'project_id' => absint($data['project_id'] ?? 0),
+            'target_filter' => sanitize_text_field($data['target_filter'] ?? 'customers'),
+            'status' => 'draft',
+            'created_by' => get_current_user_id(),
+            'created_at' => current_time('mysql'),
+        ));
+
+        return $result ? (int) $wpdb->insert_id : new WP_Error('uapm_mailing_error', 'Не вдалося створити розсилку.');
+    }
+
+    public static function get($id) {
+        global $wpdb;
+
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM " . self::table_name() . " WHERE id = %d",
+            absint($id)
+        ));
+    }
+
+    public static function get_all($limit = 50) {
+        global $wpdb;
+
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM " . self::table_name() . " ORDER BY created_at DESC LIMIT %d",
+            min(200, max(1, absint($limit)))
+        ));
+    }
+
+    public static function get_recipients($project_id = 0, $source = 'customers') {
+        global $wpdb;
+        $project_id = absint($project_id);
+        $source = sanitize_text_field((string) $source);
+        if ($source === '') $source = 'customers';
+
+        if ($source === 'paybox_pro') {
+            $licenses = $wpdb->prefix . 'upb_licenses';
+            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($licenses))) !== $licenses) return array();
+            $map = get_option('uapm_paybox_project_map', array());
+            $sid = ($project_id && is_array($map) && !empty($map[$project_id])) ? absint($map[$project_id]) : 0;
+            if ($project_id && !$sid) return array();
+            if ($sid) {
+                return $wpdb->get_results($wpdb->prepare(
+                    "SELECT DISTINCT email, '' AS name FROM {$licenses} WHERE service_id=%d AND email <> '' AND status='active' ORDER BY email ASC",
+                    $sid
+                ));
+            }
+            return $wpdb->get_results("SELECT DISTINCT email, '' AS name FROM {$licenses} WHERE email <> '' AND status='active' ORDER BY email ASC");
+        }
+
+        if ($source === 'click_counter') {
+            $emails_table = $wpdb->prefix . 'uacc_emails';
+            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($emails_table))) !== $emails_table) return array();
+            if ($project_id) {
+                return $wpdb->get_results($wpdb->prepare(
+                    "SELECT DISTINCT e.email, '' AS name FROM {$emails_table} e INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = e.button_id AND pm.meta_key = '_uacc_project_id' AND pm.meta_value = %s WHERE e.email <> '' ORDER BY e.email ASC",
+                    (string) $project_id
+                ));
+            }
+            return $wpdb->get_results("SELECT DISTINCT email, '' AS name FROM {$emails_table} WHERE email <> '' ORDER BY email ASC");
+        }
+
+        if (0 === strpos($source, 'cmsfc_list:')) {
+            $list_id = absint(substr($source, 11));
+            $contacts = $wpdb->prefix . 'cmsfc_contacts';
+            $blacklist = $wpdb->prefix . 'cmsfc_blacklist';
+            if (!$list_id || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($contacts))) !== $contacts) return array();
+            $has_bl = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($blacklist))) === $blacklist;
+            if ($has_bl) {
+                return $wpdb->get_results($wpdb->prepare(
+                    "SELECT DISTINCT c.email, '' AS name FROM {$contacts} c LEFT JOIN {$blacklist} b ON b.email = c.email WHERE c.list_id=%d AND c.email <> '' AND b.id IS NULL ORDER BY c.email ASC",
+                    $list_id
+                ));
+            }
+            return $wpdb->get_results($wpdb->prepare(
+                "SELECT DISTINCT email, '' AS name FROM {$contacts} WHERE list_id=%d AND email <> '' ORDER BY email ASC",
+                $list_id
+            ));
+        }
+
+        $customers = $wpdb->prefix . 'uapm_customers';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($customers))) !== $customers) {
+            return array();
+        }
+        if ($project_id) {
+            $payments = $wpdb->prefix . 'uapm_payments';
+            return $wpdb->get_results($wpdb->prepare(
+                "SELECT DISTINCT c.email, c.name
+                 FROM {$customers} c
+                 WHERE c.email <> ''
+                 AND c.mailing_consent = 1
+                 AND EXISTS (
+                    SELECT 1 FROM {$payments} p
+                    WHERE p.project_id = %d
+                    AND p.customer_email = c.email
+                 )
+                 ORDER BY c.email ASC",
+                $project_id
+            ));
+        }
+        return $wpdb->get_results(
+            "SELECT DISTINCT email, name
+             FROM {$customers}
+             WHERE email <> '' AND mailing_consent = 1
+             ORDER BY email ASC"
+        );
+    }
+
+    public static function save_mailing() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+
+        check_admin_referer('uapm_save_mailing');
+
+        $id = self::create(array(
+            'name' => wp_unslash($_POST['name'] ?? ''),
+            'subject' => wp_unslash($_POST['subject'] ?? ''),
+            'message' => wp_unslash($_POST['message'] ?? ''),
+            'project_id' => absint($_POST['project_id'] ?? 0),
+            'target_filter' => sanitize_text_field(wp_unslash($_POST['recipient_source'] ?? 'customers')),
+        ));
+
+        $url = admin_url('admin.php?page=uapm-mailings');
+
+        if (is_wp_error($id)) {
+            $url = add_query_arg('uapm_error', rawurlencode($id->get_error_message()), $url);
+        } else {
+            $url = add_query_arg('uapm_saved', '1', $url);
+        }
+
+        wp_safe_redirect($url);
+        exit;
+    }
+
+    public static function send_mailing() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+
+        check_admin_referer('uapm_send_mailing');
+
+        $id = absint($_POST['mailing_id'] ?? 0);
+        $mailing = self::get($id);
+
+        if (!$mailing || $mailing->status === 'sent') {
+            wp_die('Розсилку не знайдено або її вже відправлено.');
+        }
+
+        $recipients = self::get_recipients(absint($mailing->project_id), isset($mailing->target_filter) ? $mailing->target_filter : 'customers');
+        $sent = 0;
+        $failed = 0;
+        $headers = function_exists('UAPM\\WebFinder\\cmsf_mail_headers')
+            ? UAPM\WebFinder\cmsf_mail_headers(true)
+            : array(
+                'Content-Type: text/html; charset=UTF-8',
+                'From: ' . str_replace(array('<', '>', "\r", "\n"), '', get_bloginfo('name') ?: 'UA Server') . ' <support@uaserver.pp.ua>',
+                'Reply-To: support@uaserver.pp.ua',
+            );
+
+        foreach ($recipients as $recipient) {
+            $email = sanitize_email($recipient->email);
+
+            if (!is_email($email)) {
+                $failed++;
+                continue;
+            }
+            if (function_exists('UAPM\\WebFinder\\cmsf_contact_is_blocked') && UAPM\WebFinder\cmsf_contact_is_blocked($email)) {
+                $failed++;
+                continue;
+            }
+            if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_check')) {
+                $limit_check = UAPM\WebFinder\cmsf_rate_limit_check();
+                if (is_wp_error($limit_check)) {
+                    break;
+                }
+            }
+
+            $name = sanitize_text_field($recipient->name ?? '');
+            $message = str_replace(
+                array('{{name}}', '{{email}}'),
+                array(esc_html($name), esc_html($email)),
+                $mailing->message
+            );
+
+            if (wp_mail(
+                $email,
+                $mailing->subject,
+                wpautop($message),
+                $headers
+            )) {
+                $sent++;
+                if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_record')) {
+                    UAPM\WebFinder\cmsf_rate_limit_record(1);
+                }
+            } else {
+                $failed++;
+            }
+        }
+
+        global $wpdb;
+
+        $wpdb->update(self::table_name(), array(
+            'status' => 'sent',
+            'recipient_count' => count($recipients),
+            'sent_count' => $sent,
+            'failed_count' => $failed,
+            'sent_at' => current_time('mysql'),
+        ), array('id' => $id));
+
+        wp_safe_redirect(add_query_arg(array(
+            'page' => 'uapm-mailings',
+            'uapm_sent' => $sent,
+            'uapm_failed' => $failed,
+        ), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function render_page() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+
+        $mailings = self::get_all();
+
+        echo '<div class="wrap uapm-admin">';
+        if (class_exists('UAPM_Admin')) { UAPM_Admin::render_breadcrumb('Збір і розсилка', 'Розсилки проєктів'); }
+        echo '<h1>Розсилки проєктів</h1>';
+
+        if (isset($_GET['uapm_sent'])) {
+            echo '<div class="notice notice-success"><p>Відправлено: ' . absint($_GET['uapm_sent']) . '; помилок: ' . absint($_GET['uapm_failed'] ?? 0) . '.</p></div>';
+        }
+
+        if (isset($_GET['uapm_error'])) {
+            echo '<div class="notice notice-error"><p>' . esc_html(wp_unslash($_GET['uapm_error'])) . '</p></div>';
+        }
+
+        echo '<h2>Створити розсилку</h2>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="uapm_save_mailing">';
+        wp_nonce_field('uapm_save_mailing');
+
+        echo '<table class="form-table">';
+        echo '<tr><th><label for="uapm-mailing-name">Назва</label></th><td><input required class="regular-text" id="uapm-mailing-name" name="name"></td></tr>';
+        echo '<tr><th><label for="uapm-mailing-subject">Тема листа</label></th><td><input required class="regular-text" id="uapm-mailing-subject" name="subject"></td></tr>';
+        $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
+        global $wpdb;
+        $cmsfc_lists_table = $wpdb->prefix . 'cmsfc_lists';
+        $cmsfc_lists = ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($cmsfc_lists_table))) === $cmsfc_lists_table)
+            ? $wpdb->get_results("SELECT id, name FROM {$cmsfc_lists_table} ORDER BY id DESC LIMIT 100")
+            : array();
+        echo '<tr><th><label for="uapm-mailing-project">Проєкт</label></th><td><select id="uapm-mailing-project" name="project_id"><option value="0">— Усі проєкти —</option>';
+        foreach ((array) $projects as $proj) {
+            echo '<option value="' . (int) $proj->id . '">' . esc_html($proj->name) . '</option>';
+        }
+        echo '</select></td></tr>';
+        echo '<tr><th><label for="uapm-mailing-source">База отримувачів</label></th><td><select id="uapm-mailing-source" name="recipient_source">';
+        echo '<option value="customers">Клієнти (з розсилковою згодою)</option>';
+        echo '<option value="paybox_pro">Покупці PRO (Pay Box / Freemius)</option>';
+        echo '<option value="click_counter">Підписники кнопок завантаження (Click Counter)</option>';
+        foreach ((array) $cmsfc_lists as $lst) {
+            echo '<option value="cmsfc_list:' . (int) $lst->id . '">Список контактів Finder: ' . esc_html($lst->name) . '</option>';
+        }
+        echo '</select></td></tr>';
+        echo '<tr><th><label for="uapm-mailing-message">Текст</label></th><td><textarea required class="large-text" rows="10" id="uapm-mailing-message" name="message"></textarea><p class="description">Мітки: {{name}}, {{email}}.</p></td></tr>';
+        echo '</table>';
+
+        submit_button('Зберегти чернетку');
+        echo '</form>';
+
+        echo '<h2>Історія розсилок</h2>';
+        echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Надіслано</th><th>Помилки</th><th>Дія</th></tr></thead><tbody>';
+
+        if ($mailings) {
+            foreach ($mailings as $mailing) {
+                echo '<tr>';
+                echo '<td>' . esc_html($mailing->name) . '</td>';
+                echo '<td>' . esc_html($mailing->subject) . '</td>';
+                echo '<td>' . esc_html($mailing->status) . '</td>';
+                echo '<td>' . absint($mailing->recipient_count) . '</td>';
+                echo '<td>' . absint($mailing->sent_count) . '</td>';
+                echo '<td>' . absint($mailing->failed_count) . '</td>';
+                echo '<td>';
+
+                if ($mailing->status !== 'sent') {
+                    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+                    echo '<input type="hidden" name="action" value="uapm_send_mailing">';
+                    echo '<input type="hidden" name="mailing_id" value="' . absint($mailing->id) . '">';
+                    wp_nonce_field('uapm_send_mailing');
+                    submit_button('Відправити', 'secondary small', 'submit', false);
+                    echo '</form>';
+                } else {
+                    echo 'Завершено';
+                }
+
+                echo '</td></tr>';
+            }
+        } else {
+            echo '<tr><td colspan="7">Розсилок поки немає.</td></tr>';
+        }
+
+        echo '</tbody></table></div>';
+    }
+}
