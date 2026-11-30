@@ -10,6 +10,7 @@ final class UAPP_Core {
         add_action('admin_post_uapp_save_project', array(__CLASS__, 'save_project'));
         add_action('admin_post_uapp_save_task', array(__CLASS__, 'save_task'));
         add_action('admin_post_uapp_save_settings', array(__CLASS__, 'save_settings'));
+        add_action('admin_post_uapp_save_service_payment', array(__CLASS__, 'save_service_payment'));
         add_action('admin_post_uapp_generate_material', array(__CLASS__, 'generate_material'));
         add_action('admin_post_uapp_create_seo_post', array(__CLASS__, 'create_seo_post'));
         add_action('admin_post_uapp_konvert_activate', array(__CLASS__, 'konvert_activate'));
@@ -301,15 +302,33 @@ final class UAPP_Core {
     }
 
     private static function page_payments() {
-        if (!class_exists('UAPM\\\\PayBox\\\\UPB_Services')) {
+        if (!class_exists('UAPM\\PayBox\\UPB_Services')) {
             echo '<p>Вбудований Pay Box базового менеджера не активний. Активуйте UA Project Manager для спільних послуг і Freemius.</p>'; return;
         }
         $services = \UAPM\PayBox\UPB_Services::all();
         echo '<h2>Спільні послуги Pay Box</h2><p>Ці записи є спільними з базовим UA Project Manager. PRO не створює окрему копію послуг.</p>';
-        echo '<table class="widefat striped"><thead><tr><th>Послуга</th><th>Freemius Product</th><th>Plan</th><th>Privat Konvert</th><th>Стан</th></tr></thead><tbody>';
+        echo '<table class="widefat striped"><thead><tr><th>Послуга</th><th>Freemius Product</th><th>Plan / ціна</th><th>Privat Konvert</th><th>Стан</th></tr></thead><tbody>';
         foreach ($services as $id=>$s) {
             $ready = !empty($s['privat_konvert_enabled']) && !empty($s['privat_konvert_details']);
-            echo '<tr><td>' . esc_html($s['name'] ?? ('#'.$id)) . '</td><td>' . esc_html($s['freemius_product_id'] ?? '') . '</td><td>' . esc_html($s['freemius_plan_id'] ?? '') . '</td><td>' . ($ready?'Налаштований':'Не налаштований') . '</td><td>' . (!empty($s['enabled'])?'Активна':'Вимкнена') . '</td></tr>';
+            $pricing = '';
+            if (class_exists('UAPM\\PayBox\\UPB_Freemius')) {
+                $price = \\UAPM\\PayBox\\UPB_Freemius::service_pricing($s);
+                if (!empty($price['usd_price'])) { $pricing = number_format_i18n((float)$price['usd_price'], 2) . ' USD / ' . number_format_i18n((float)$price['uah_price'], 2) . ' UAH'; }
+            }
+            echo '<tr><td>' . esc_html($s['name'] ?? ('#'.$id)) . '</td><td>' . esc_html($s['freemius_product_id'] ?? '') . '</td><td>' . esc_html(($s['freemius_plan_id'] ?? '') . ($pricing ? ' · '.$pricing : '')) . '</td><td>' . ($ready?'Налаштований':'Не налаштований') . '</td><td>' . (!empty($s['enabled'])?'Активна':'Вимкнена') . '</td></tr>';
+            echo '<tr><td colspan="5"><details><summary>Налаштувати Privat Konvert для цієї послуги</summary><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+            wp_nonce_field('uapp_service_payment_'.$id);
+            echo '<input type="hidden" name="action" value="uapp_save_service_payment"><input type="hidden" name="service_id" value="'.esc_attr($id).'">';
+            echo '<p><label><input type="checkbox" name="privat_konvert_enabled" value="1" '.checked(!empty($s['privat_konvert_enabled']),true,false).'> Увімкнути Privat Konvert</label></p>';
+            echo '<p><label>Сторінка оплати / URL переказу <input class="large-text" type="url" name="privat_konvert_url" value="'.esc_attr($s['privat_konvert_url']??'').'"></label></p>';
+            echo '<p><label>Отримувач <input class="regular-text" name="privat_konvert_payee" value="'.esc_attr($s['privat_konvert_payee']??'').'"></label></p>';
+            echo '<p><label>Реквізити / інструкція <textarea class="large-text" rows="2" name="privat_konvert_details">'.esc_textarea($s['privat_konvert_details']??'').'</textarea></label></p>';
+            echo '<p><label>Коментар до платежу <select name="privat_konvert_comment"><option value="email" '.selected(($s['privat_konvert_comment']??'email'),'email',false).'>Email</option><option value="domain" '.selected(($s['privat_konvert_comment']??'email'),'domain',false).'>Домен</option></select></label> ';
+            echo '<label>Ідентифікація <select name="privat_konvert_identity"><option value="email" '.selected(($s['privat_konvert_identity']??'email'),'email',false).'>Email</option><option value="domain" '.selected(($s['privat_konvert_identity']??'email'),'domain',false).'>Домен</option></select></label></p>';
+            echo '<p><label>Термін <select name="privat_konvert_term"><option value="9999" '.selected((int)($s['privat_konvert_term']??9999),9999,false).'>Безстроково</option><option value="30" '.selected((int)($s['privat_konvert_term']??9999),30,false).'>1 місяць</option><option value="365" '.selected((int)($s['privat_konvert_term']??9999),365,false).'>1 рік</option></select></label> ';
+            echo '<label><input type="checkbox" name="privat_konvert_block_russian" value="1" '.checked(!empty($s['privat_konvert_block_russian']),true,false).'> Блокувати російський / кримський вибір</label></p>';
+            submit_button('Зберегти параметри послуги','secondary');
+            echo '</form></details></td></tr>';
         }
         echo '</tbody></table><p>Налаштування Privat Konvert зберігаються в додаткових полях тієї самої послуги; якщо реквізити не заповнені, цей спосіб оплати не показується.</p>';
     }
@@ -371,7 +390,7 @@ final class UAPP_Core {
         if($type==='description'||$type==='site'){
             $materials[$type]=array('title'=>$type==='site'?'Повний опис для сайта':'Опис плагіна','content'=>$site);
         } elseif($type==='facebook') {
-            $materials[$type]=array('title'=>'Публікація для Facebook','content'=>"🚀 {$name}\\n\\n".mb_substr($site,0,650)."\\n\\nДізнайтеся більше: ".($p->website_url?:'посилання на сторінку продукту'));
+            $materials[$type]=array('title'=>'Публікація для Facebook','content'=>"🚀 {$name}\\n\\n".substr($site,0,650)."\\n\\nДізнайтеся більше: ".($p->website_url?:'посилання на сторінку продукту'));
         } elseif($type==='logo'||$type==='screenshots') {
             $files=self::create_svg_assets($id,$name,$type);
             $materials[$type]=array('title'=>$type==='logo'?'Логотип':'Рекламні макети (не скриншоти реального інтерфейсу)','url'=>$files);
@@ -391,7 +410,7 @@ final class UAPP_Core {
         if(!wp_mkdir_p($dir)){return '';}
         $safe=sanitize_file_name($name);
         if($type==='logo'){
-            $svg='<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><rect x="80" y="80" width="864" height="864" rx="190" fill="#155eef"/><path d="M280 700V324h100l264 244V324h100v376H644L380 456v244z" fill="#fff"/><text x="512" y="860" font-family="Arial" font-size="42" text-anchor="middle" fill="#fff">'.esc_html(mb_substr($name,0,22)).'</text></svg>';
+            $svg='<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><rect x="80" y="80" width="864" height="864" rx="190" fill="#155eef"/><path d="M280 700V324h100l264 244V324h100v376H644L380 456v244z" fill="#fff"/><text x="512" y="860" font-family="Arial" font-size="42" text-anchor="middle" fill="#fff">'.esc_html(substr($name,0,22)).'</text></svg>';
             $path=$dir.'/'.$safe.'-logo.svg'; file_put_contents($path,$svg); return trailingslashit($upload['baseurl']).'ua-project-pro/'.$project_id.'/'.rawurlencode(basename($path));
         }
         $urls=array();
@@ -419,7 +438,7 @@ final class UAPP_Core {
     }
 
     private static function paybox_service_for_project($p) {
-        if(!class_exists('UAPM\\\\PayBox\\\\UPB_Services')){return null;}
+        if(!class_exists('UAPM\\PayBox\\UPB_Services')){return null;}
         $services=\UAPM\PayBox\UPB_Services::all();
         $slug=sanitize_title($p->project_key?:$p->slug);
         foreach($services as $s){if(($s['service_type']??'license')==='license'&&($s['slug']??'')===$slug){return $s;}}
@@ -427,7 +446,7 @@ final class UAPP_Core {
         return null;
     }
 
-    private static function github_version($repository,$refresh=false) {
+    public static function save_service_payment() {\n        self::guard(); $id=absint($_POST['service_id']??0); check_admin_referer('uapp_service_payment_'.$id);\n        if(!class_exists('UAPM\\PayBox\\UPB_Services')){wp_die('Pay Box не активний.');}\n        $service=\\UAPM\\PayBox\\UPB_Services::get($id); if(!$service){wp_die('Послугу не знайдено.');}\n        $service['privat_konvert_enabled']=empty($_POST['privat_konvert_enabled'])?0:1;\n        $service['privat_konvert_url']=esc_url_raw(wp_unslash($_POST['privat_konvert_url']??''));\n        $service['privat_konvert_payee']=sanitize_text_field(wp_unslash($_POST['privat_konvert_payee']??''));\n        $service['privat_konvert_details']=sanitize_textarea_field(wp_unslash($_POST['privat_konvert_details']??''));\n        $service['privat_konvert_comment']=($_POST['privat_konvert_comment']??'email')==='domain'?'domain':'email';\n        $service['privat_konvert_identity']=($_POST['privat_konvert_identity']??'email')==='domain'?'domain':'email';\n        $term=(int)($_POST['privat_konvert_term']??9999); $service['privat_konvert_term']=in_array($term,array(30,365,9999),true)?$term:9999;\n        $service['privat_konvert_block_russian']=empty($_POST['privat_konvert_block_russian'])?0:1;\n        \\UAPM\\PayBox\\UPB_Services::save($id,$service);\n        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=payments&saved=1')); exit;\n    }\n\n    private static function github_version($repository,$refresh=false) {
         $repository=trim((string)$repository);
         if(!preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~',$repository)){return '—';}
         $key='uapp_gh_'.md5($repository);
@@ -444,7 +463,7 @@ final class UAPP_Core {
     public static function buy_shortcode($atts) {
         $atts=shortcode_atts(array('id'=>0),$atts,'ua_project_pro_buy');
         $service_id=absint($atts['id']); $s=self::settings();
-        if(!$s['konvert_enabled']||!$s['konvert_payee']||!$s['konvert_details']){return '';}
+        $service = class_exists('UAPM\\PayBox\\UPB_Services') ? \\UAPM\\PayBox\\UPB_Services::get($service_id) : null;\n        if(!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || empty($service['privat_konvert_url']) || empty($service['privat_konvert_payee']) || empty($service['privat_konvert_details'])){return '';}\n        $s = array('konvert_payee'=>$service['privat_konvert_payee'],'konvert_details'=>$service['privat_konvert_details'],'konvert_comment'=>$service['privat_konvert_comment']??'email','konvert_identity'=>$service['privat_konvert_identity']??'email','konvert_term'=>(int)($service['privat_konvert_term']??9999),'konvert_block_russian'=>!empty($service['privat_konvert_block_russian']));
         ob_start(); ?>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="uapp-konvert-form">
             <?php wp_nonce_field('uapp_konvert_'.$service_id); ?>
@@ -461,13 +480,13 @@ final class UAPP_Core {
     public static function konvert_activate() {
         $service_id=absint($_POST['service_id']??0); check_admin_referer('uapp_konvert_'.$service_id);
         $s=self::settings();
-        if(!$s['konvert_enabled']||!$s['konvert_payee']||!$s['konvert_details']){wp_die('Privat Konvert не налаштований.');}
+        $service = class_exists('UAPM\\PayBox\\UPB_Services') ? \\UAPM\\PayBox\\UPB_Services::get($service_id) : null;\n        if(!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || empty($service['privat_konvert_url']) || empty($service['privat_konvert_payee']) || empty($service['privat_konvert_details'])){wp_die('Privat Konvert не налаштований для цієї послуги.');}\n        $s = array('konvert_comment'=>$service['privat_konvert_comment']??'email','konvert_identity'=>$service['privat_konvert_identity']??'email','konvert_term'=>(int)($service['privat_konvert_term']??9999),'konvert_block_russian'=>!empty($service['privat_konvert_block_russian']));
         $position=sanitize_key($_POST['position']??'');
         if($s['konvert_block_russian']&&in_array($position,array('russian','crimean'),true)){wp_die('<h1 style="color:#b00">...за русскім кораблем!</h1><p>Оплата недоступна.</p>');}
         $identity=sanitize_text_field(wp_unslash($_POST['identity']??''));
         if($s['konvert_identity']==='email'&&!is_email($identity)){wp_die('Вкажіть коректний email.');}
         if($s['konvert_identity']==='domain'&&!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$/i',$identity)){wp_die('Вкажіть коректний домен.');}
-        if(!class_exists('UAPM\\\\PayBox\\\\UPB_Services')){wp_die('Pay Box не активний.');}
+        if(!class_exists('UAPM\\PayBox\\UPB_Services')){wp_die('Pay Box не активний.');}
         $services=\UAPM\PayBox\UPB_Services::all(); $service=\UAPM\PayBox\UPB_Services::get($service_id);
         if(!$service||empty($service['enabled'])){wp_die('Послугу Pay Box не знайдено або вимкнено.');}
         global $wpdb; $table=$wpdb->prefix.'upb_licenses';
