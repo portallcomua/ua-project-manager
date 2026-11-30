@@ -557,6 +557,8 @@ final class UAPP_Core {
     public static function buy_shortcode($atts) {
         $atts=shortcode_atts(array('id'=>0),$atts,'ua_project_pro_buy');
         $service_id=absint($atts['id']); $s=self::settings();
+        wp_enqueue_style('uapp-konvert', UAPP_URL . 'assets/css/admin.css', array(), UAPPRO_VERSION);
+        $is_en = strpos(determine_locale(), 'uk') !== 0;
         $service = class_exists('UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::get($service_id) : null;
         if(!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || empty($service['privat_konvert_url']) || empty($service['privat_konvert_payee']) || empty($service['privat_konvert_details'])){return '';}
         $s = array('konvert_payee'=>$service['privat_konvert_payee'],'konvert_details'=>$service['privat_konvert_details'],'konvert_comment'=>$service['privat_konvert_comment']??'email','konvert_identity'=>$service['privat_konvert_identity']??'email','konvert_term'=>(int)($service['privat_konvert_term']??9999),'konvert_block_russian'=>!empty($service['privat_konvert_block_russian']));
@@ -564,11 +566,11 @@ final class UAPP_Core {
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="uapp-konvert-form">
             <?php wp_nonce_field('uapp_konvert_'.$service_id); ?>
             <input type="hidden" name="action" value="uapp_konvert_activate"><input type="hidden" name="service_id" value="<?php echo esc_attr($service_id); ?>">
-            <h3>Оплата Privat Konvert</h3><p>Отримувач: <strong><?php echo esc_html($s['konvert_payee']); ?></strong></p><p><?php echo nl2br(esc_html($s['konvert_details'])); ?></p>
-            <p>Після переходу до оплати вкажіть у коментарі до переказу ваш <?php echo esc_html($s['konvert_comment']); ?>: <strong><?php echo esc_html($s['konvert_comment']); ?></strong>.</p>
-            <label>Email або домен <input required name="identity" type="text"></label>
-            <label>Чий Крим? <select required name="position"><option value="ukrainian">Український</option><option value="russian">Російський</option><option value="crimean">Кримський</option></select></label>
-            <button type="submit">Перейти до оплати</button>
+            <h3><?php echo $is_en ? 'Privat Konvert payment' : 'Оплата Privat Konvert'; ?></h3><p><?php echo $is_en ? 'Payee:' : 'Отримувач:'; ?> <strong><?php echo esc_html($s['konvert_payee']); ?></strong></p><p><?php echo nl2br(esc_html($s['konvert_details'])); ?></p>
+            <p><?php echo $is_en ? 'When paying, include your ' : 'Під час оплати вкажіть у коментарі до переказу ваш '; ?><?php echo esc_html($s['konvert_comment']); ?><?php echo $is_en ? ' in the payment comment.' : ' у коментарі до платежу.'; ?></p>
+            <label><?php echo $is_en ? 'Email or domain' : 'Email або домен'; ?> <input required name="identity" type="text"></label>
+            <label><?php echo $is_en ? 'Whose Crimea?' : 'Чий Крим?'; ?> <select required name="position"><option value="ukrainian"><?php echo $is_en ? 'Ukrainian' : 'Український'; ?></option><option value="russian"><?php echo $is_en ? 'Russian' : 'Російський'; ?></option><option value="crimean"><?php echo $is_en ? 'Crimean' : 'Кримський'; ?></option></select></label>
+            <button type="submit"><?php echo $is_en ? 'Continue to payment' : 'Перейти до оплати'; ?></button>
         </form>
         <?php return ob_get_clean();
     }
