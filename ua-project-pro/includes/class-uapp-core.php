@@ -18,7 +18,7 @@ final class UAPP_Core {
         add_action('admin_post_nopriv_uapp_konvert_activate', array(__CLASS__, 'konvert_activate'));
         add_shortcode('ua_project_pro_buy', array(__CLASS__, 'buy_shortcode'));
         add_action('rest_api_init', array(__CLASS__, 'register_domain_route'));
-        add_filter('update_plugins_github.com', array(__CLASS__, 'update_check'), 10, 4);
+        add_filter('update_plugins_uaserver.pp.ua', array(__CLASS__, 'update_check'), 10, 4);
         add_filter('plugins_api', array(__CLASS__, 'plugin_info'), 20, 3);
         add_filter('plugin_action_links_' . UAPP_BASENAME, array(__CLASS__, 'action_links'));
         add_filter('upb_user_is_premium', array(__CLASS__, 'domain_premium_check'), 10, 3);
@@ -582,7 +582,7 @@ final class UAPP_Core {
     }
 
     public static function update_check($update,$plugin_data,$plugin_file,$locales) {
-        if(empty($plugin_data['UpdateURI'])||strpos($plugin_data['UpdateURI'],'github.com/portallcomua/ua-project-manager')===false){return $update;}
+        if($plugin_file !== UAPP_BASENAME){return $update;}
         $release=self::latest_pro_release(); if(!$release){return $update;}
         $version=ltrim($release['tag_name'],'vV');
         $version=preg_replace('/^pro-/','',$version);
