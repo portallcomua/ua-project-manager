@@ -1,0 +1,514 @@
+<?php
+if (!defined('ABSPATH')) { exit; }
+
+final class UAPP_Core {
+    const META_TABLE = 'uapm_pro_meta';
+    const OPTION = 'uapp_settings';
+
+    public static function init() {
+        add_action('admin_menu', array(__CLASS__, 'menu'), 99);
+        add_action('admin_post_uapp_save_project', array(__CLASS__, 'save_project'));
+        add_action('admin_post_uapp_save_task', array(__CLASS__, 'save_task'));
+        add_action('admin_post_uapp_save_settings', array(__CLASS__, 'save_settings'));
+        add_action('admin_post_uapp_generate_material', array(__CLASS__, 'generate_material'));
+        add_action('admin_post_uapp_create_seo_post', array(__CLASS__, 'create_seo_post'));
+        add_action('admin_post_uapp_konvert_activate', array(__CLASS__, 'konvert_activate'));
+        add_shortcode('ua_project_pro_buy', array(__CLASS__, 'buy_shortcode'));
+        add_filter('update_plugins_github.com', array(__CLASS__, 'update_check'), 10, 4);
+        add_filter('plugins_api', array(__CLASS__, 'plugin_info'), 20, 3);
+        add_filter('plugin_action_links_' . UAPP_BASENAME, array(__CLASS__, 'action_links'));
+        add_action('admin_notices', array(__CLASS__, 'dependency_notice'));
+    }
+
+    public static function activate() {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $table = $wpdb->prefix . self::META_TABLE;
+        $charset = $wpdb->get_charset_collate();
+        dbDelta("CREATE TABLE {$table} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            project_id bigint(20) unsigned NOT NULL,
+            meta_key varchar(100) NOT NULL,
+            meta_value longtext NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY project_meta (project_id,meta_key),
+            KEY project_id (project_id)
+        ) {$charset};");
+        if (!get_option(self::OPTION)) {
+            add_option(self::OPTION, array(
+                'language' => 'uk',
+                'openai_api_key' => '',
+                'konvert_enabled' => 0,
+                'konvert_payee' => '',
+                'konvert_details' => '',
+                'konvert_comment' => 'email',
+                'konvert_term' => 9999,
+                'konvert_identity' => 'email',
+                'konvert_block_russian' => 1,
+            ), '', false);
+        }
+    }
+
+    public static function action_links($links) {
+        array_unshift($links, '<a href="' . esc_url(admin_url('admin.php?page=uapp')) . '">Керування PRO</a>');
+        return $links;
+    }
+
+    public static function dependency_notice() {
+        if (!current_user_can('manage_options') || class_exists('UAPM_Projects')) { return; }
+        echo '<div class="notice notice-warning"><p><strong>UA Project Manager PRO:</strong> базовий UA Project Manager не активний. PRO може зчитувати наявні таблиці, але створення/синхронізація проєктів і Pay Box потребують базового плагіна.</p></div>';
+    }
+
+    public static function menu() {
+        $parent = class_exists('UAPM_Admin') ? 'uapm' : 'options-general.php';
+        add_submenu_page($parent, 'UA Project Manager PRO', 'Project Manager PRO', 'manage_options', 'uapp', array(__CLASS__, 'page'));
+        if ($parent === 'options-general.php') {
+            add_options_page('UA Project Manager PRO', 'Project Manager PRO', 'manage_options', 'uapp', array(__CLASS__, 'page'));
+        }
+    }
+
+    private static function guard() {
+        if (!current_user_can('manage_options')) { wp_die('Недостатньо прав доступу.'); }
+    }
+
+    private static function table($name) {
+        global $wpdb;
+        return $wpdb->prefix . $name;
+    }
+
+    private static function table_exists($name) {
+        global $wpdb;
+        $table = self::table($name);
+        return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table;
+    }
+
+    private static function projects() {
+        global $wpdb;
+        if (!self::table_exists('uapm_projects')) { return array(); }
+        return $wpdb->get_results('SELECT * FROM ' . self::table('uapm_projects') . " ORDER BY name ASC, id ASC");
+    }
+
+    private static function project($id) {
+        global $wpdb;
+        if (!self::table_exists('uapm_projects')) { return null; }
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table('uapm_projects') . ' WHERE id=%d', absint($id)));
+    }
+
+    private static function meta($project_id, $key, $default = '') {
+        global $wpdb;
+        if (!self::table_exists(self::META_TABLE)) { return $default; }
+        $value = $wpdb->get_var($wpdb->prepare('SELECT meta_value FROM ' . self::table(self::META_TABLE) . ' WHERE project_id=%d AND meta_key=%s', absint($project_id), $key));
+        return null === $value ? $default : maybe_unserialize($value);
+    }
+
+    private static function save_meta($project_id, $key, $value) {
+        global $wpdb;
+        $table = self::table(self::META_TABLE);
+        $wpdb->replace($table, array(
+            'project_id' => absint($project_id),
+            'meta_key' => sanitize_key($key),
+            'meta_value' => maybe_serialize($value),
+            'updated_at' => current_time('mysql'),
+        ), array('%d','%s','%s','%s'));
+    }
+
+    private static function settings() {
+        return wp_parse_args(get_option(self::OPTION, array()), array(
+            'language'=>'uk','openai_api_key'=>'','konvert_enabled'=>0,'konvert_payee'=>'',
+            'konvert_details'=>'','konvert_comment'=>'email','konvert_term'=>9999,
+            'konvert_identity'=>'email','konvert_block_russian'=>1,
+        ));
+    }
+
+    public static function page() {
+        self::guard();
+        $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'projects';
+        $project_id = isset($_GET['project']) ? absint($_GET['project']) : 0;
+        echo '<div class="wrap"><h1>UA Project Manager PRO <small>v' . esc_html(UAPPRO_VERSION) . '</small></h1>';
+        echo '<nav class="nav-tab-wrapper">';
+        $tabs = array('projects'=>'Проєкти','tasks'=>'Задачі','reports'=>'Звіти','materials'=>'Матеріали та SEO','payments'=>'Оплати','settings'=>'Налаштування');
+        foreach ($tabs as $key=>$label) {
+            echo '<a class="nav-tab ' . ($tab===$key?'nav-tab-active':'') . '" href="' . esc_url(admin_url('admin.php?page=uapp&tab='.$key)) . '">' . esc_html($label) . '</a>';
+        }
+        echo '</nav>';
+        if ($tab === 'projects') { self::page_projects($project_id); }
+        elseif ($tab === 'tasks') { self::page_tasks(); }
+        elseif ($tab === 'reports') { self::page_reports(); }
+        elseif ($tab === 'materials') { self::page_materials($project_id); }
+        elseif ($tab === 'payments') { self::page_payments(); }
+        else { self::page_settings(); }
+        echo '</div>';
+    }
+
+    private static function page_projects($project_id) {
+        global $wpdb;
+        if ($project_id) {
+            $p = self::project($project_id);
+            if (!$p) { echo '<p>Проєкт не знайдено.</p>'; return; }
+            echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=projects')) . '">← Усі проєкти</a></p>';
+            echo '<h2>' . esc_html($p->name) . ' <small>' . esc_html(self::github_version($p->github_repository)) . '</small></h2>';
+            echo '<p>' . esc_html($p->description) . '</p>';
+            echo '<p><strong>GitHub:</strong> ' . ( $p->github_repository ? '<a target="_blank" rel="noopener" href="' . esc_url('https://github.com/' . $p->github_repository) . '">' . esc_html($p->github_repository) . '</a>' : 'Не вказано') . '</p>';
+            echo '<p><strong>Сторінка на сайті:</strong> ' . ( $p->website_url ? '<a target="_blank" rel="noopener" href="' . esc_url($p->website_url) . '">' . esc_html($p->website_url) . '</a>' : 'Не вказано') . '</p>';
+            echo '<h3>Дії проєкту</h3><div style="display:flex;gap:8px;flex-wrap:wrap">';
+            foreach (array('description'=>'Створити опис плагіна','site'=>'Створити опис для сайта','facebook'=>'Створити опис для Facebook','logo'=>'Створити логотип','screenshots'=>'Створити рекламні зображення') as $type=>$label) {
+                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+                wp_nonce_field('uapp_generate_' . $project_id);
+                echo '<input type="hidden" name="action" value="uapp_generate_material"><input type="hidden" name="project_id" value="' . esc_attr($project_id) . '"><input type="hidden" name="type" value="' . esc_attr($type) . '"><button class="button">' . esc_html($label) . '</button></form>';
+            }
+            echo '</div>';
+            echo '<p><a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapp&tab=materials&project='.$project_id)) . '">Матеріали та SEO цього проєкту</a></p>';
+            self::project_form($p);
+            return;
+        }
+        echo '<p>Спільний список проєктів базового UA Project Manager. Нові записи зберігаються в загальній таблиці, PRO-дані — окремо.</p>';
+        echo '<p><a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapp&tab=projects&new=1')) . '">Створити проєкт</a></p>';
+        if (isset($_GET['new'])) { self::project_form(null); }
+        $projects = self::projects();
+        if (!$projects) { echo '<p>Проєктів не знайдено. Переконайтеся, що базовий UA Project Manager встановлений і активний.</p>'; return; }
+        echo '<table class="widefat striped"><thead><tr><th>Проєкт</th><th>Версія GitHub</th><th>Сайт</th><th>Статус</th></tr></thead><tbody>';
+        foreach ($projects as $p) {
+            echo '<tr><td><a href="' . esc_url(admin_url('admin.php?page=uapp&tab=projects&project='.$p->id)) . '"><strong>' . esc_html($p->name) . '</strong></a></td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . ($p->website_url ? '<a href="' . esc_url($p->website_url) . '" target="_blank" rel="noopener">Відкрити</a>' : '—') . '</td><td>' . esc_html($p->status) . '</td></tr>';
+        }
+        echo '</tbody></table>';
+    }
+
+    private static function project_form($p) {
+        $new = !$p;
+        echo '<h3>' . ($new?'Новий проєкт':'Редагувати проєкт') . '</h3><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field('uapp_save_project');
+        echo '<input type="hidden" name="action" value="uapp_save_project"><input type="hidden" name="project_id" value="' . esc_attr($p?$p->id:0) . '">';
+        $fields = array(
+            'name'=>'Назва проєкту','slug'=>'Slug','description'=>'Опис','github_repository'=>'GitHub репозиторій (owner/repo)',
+            'website_url'=>'Посилання на сторінку на сайті','documentation_url'=>'Документація','logo_url'=>'URL логотипа'
+        );
+        foreach ($fields as $key=>$label) {
+            $value = $p && isset($p->$key) ? $p->$key : '';
+            echo '<p><label><strong>' . esc_html($label) . '</strong><br>';
+            if ($key==='description') { echo '<textarea class="large-text" rows="4" name="' . esc_attr($key) . '">' . esc_textarea($value) . '</textarea>'; }
+            else { echo '<input class="regular-text" type="text" name="' . esc_attr($key) . '" value="' . esc_attr($value) . '">'; }
+            echo '</label></p>';
+        }
+        echo '<p><label>Тип <select name="project_type"><option value="wordpress">WordPress</option><option value="app">Додаток</option><option value="other">Інше</option></select></label> ';
+        echo '<label>Статус <select name="status"><option value="active">Активний</option><option value="development">Розробка</option><option value="archived">Архів</option></select></label></p>';
+        submit_button($new?'Створити проєкт':'Зберегти зміни');
+        echo '</form>';
+    }
+
+    public static function save_project() {
+        self::guard(); check_admin_referer('uapp_save_project');
+        if (!class_exists('UAPM_Projects')) { wp_die('Для спільного керування проєктами активуйте UA Project Manager.'); }
+        $id = absint($_POST['project_id'] ?? 0);
+        $data = array();
+        foreach (array('name','slug','description','github_repository','website_url','documentation_url','logo_url','project_type','status') as $key) {
+            $data[$key] = isset($_POST[$key]) ? wp_unslash($_POST[$key]) : '';
+        }
+        $data['author'] = 'UAServer';
+        $data['version'] = $id && self::project($id) ? self::project($id)->version : '1.0.0';
+        $data['github_branch'] = 'main';
+        $data['project_key'] = sanitize_title($data['slug'] ? $data['slug'] : $data['name']);
+        $result = $id ? UAPM_Projects::update($id, $data) : UAPM_Projects::create($data);
+        if (is_wp_error($result)) { wp_die(esc_html($result->get_error_message())); }
+        $project_id = $id ? $id : absint($result);
+        if (!empty($data['github_repository'])) {
+            $version = self::github_version($data['github_repository'], true);
+            if ($version) {
+                global $wpdb;
+                $wpdb->update(self::table('uapm_projects'), array('version'=>$version), array('id'=>$project_id), array('%s'), array('%d'));
+            }
+        }
+        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=projects&project='.$project_id.'&saved=1')); exit;
+    }
+
+    private static function page_tasks() {
+        global $wpdb;
+        if (!self::table_exists('uapm_tasks')) {
+            echo '<p>Таблиця задач ще не створена. Активуйте базовий UA Project Manager, щоб використовувати спільні задачі.</p>'; return;
+        }
+        $projects = self::projects();
+        echo '<h2>Задачі за проєктами</h2><p>Розгорніть проєкт, щоб переглянути задачі або створити нову.</p>';
+        foreach ($projects as $p) {
+            $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::table('uapm_tasks') . ' WHERE project_id=%d ORDER BY created_at DESC,id DESC', $p->id));
+            echo '<details style="background:#fff;border:1px solid #ccd0d4;padding:12px;margin:10px 0"><summary><strong>' . esc_html($p->name) . '</strong> (' . count($rows) . ')</summary>';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:12px 0">';
+            wp_nonce_field('uapp_save_task');
+            echo '<input type="hidden" name="action" value="uapp_save_task"><input type="hidden" name="project_id" value="' . esc_attr($p->id) . '">';
+            echo '<input required name="title" placeholder="Назва задачі" class="regular-text"> <input type="date" name="due_date"> <button class="button button-primary">Створити задачу</button></form>';
+            if (!$rows) { echo '<p>Задач поки немає.</p>'; }
+            else {
+                echo '<table class="widefat striped"><thead><tr><th>Створено</th><th>Задача</th><th>Завершити до</th><th>Статус</th></tr></thead><tbody>';
+                foreach ($rows as $task) {
+                    echo '<tr><td>' . esc_html(mysql2date('d.m.Y', $task->created_at)) . '</td><td><strong>' . esc_html($task->title) . '</strong><br>' . wp_kses_post(wpautop($task->description)) . '</td><td>' . esc_html($task->due_date ? mysql2date('d.m.Y', $task->due_date) : '—') . '</td><td>' . esc_html($task->status) . '</td></tr>';
+                }
+                echo '</tbody></table>';
+            }
+            echo '</details>';
+        }
+    }
+
+    public static function save_task() {
+        self::guard(); check_admin_referer('uapp_save_task');
+        global $wpdb;
+        if (!self::table_exists('uapm_tasks')) { wp_die('Таблиця задач недоступна.'); }
+        $project_id = absint($_POST['project_id'] ?? 0);
+        $title = sanitize_text_field(wp_unslash($_POST['title'] ?? ''));
+        if (!$title || !self::project($project_id)) { wp_die('Вкажіть назву задачі та коректний проєкт.'); }
+        $due = sanitize_text_field(wp_unslash($_POST['due_date'] ?? ''));
+        $due = $due ? $due . ' 23:59:59' : null;
+        $ok = $wpdb->insert(self::table('uapm_tasks'), array(
+            'project_id'=>$project_id,'title'=>$title,'description'=>'','status'=>'pending','priority'=>'normal',
+            'assigned_user_id'=>0,'created_by'=>get_current_user_id(),'due_date'=>$due,
+            'created_at'=>current_time('mysql'),'updated_at'=>current_time('mysql')
+        ), array('%d','%s','%s','%s','%s','%d','%d','%s','%s','%s'));
+        if (!$ok) { wp_die('Не вдалося створити задачу: ' . esc_html($wpdb->last_error)); }
+        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=tasks&created=1')); exit;
+    }
+
+    private static function page_reports() {
+        $projects = self::projects();
+        echo '<h2>Звіти по проєктах</h2><table class="widefat striped"><thead><tr><th>Проєкт</th><th>Версія GitHub</th><th>Freemius</th><th>Privat Konvert</th><th>Сторінка сайта</th><th>WordPress.org</th><th>Email шаблон</th><th>Розсилка</th></tr></thead><tbody>';
+        foreach ($projects as $p) {
+            $service = self::paybox_service_for_project($p);
+            $fs = $service && !empty($service['freemius_product_id']) && !empty($service['freemius_plan_id']) && !empty($service['freemius_secret_key']) ? 'ТАК' : 'Налаштувати';
+            $konvert = $service && !empty($service['privat_konvert_enabled']) && !empty($service['privat_konvert_details']) ? 'ТАК' : 'НІ';
+            echo '<tr><td>' . esc_html($p->name) . '</td><td>' . esc_html(self::github_version($p->github_repository)) . '</td><td>' . esc_html($fs) . '</td><td>' . esc_html($konvert) . '</td><td>' . ($p->website_url?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'wporg_url')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'email_template_id')?'ТАК':'НІ') . '</td><td>' . (self::meta($p->id,'mailing_attached')?'ТАК':'НІ') . '</td></tr>';
+        }
+        echo '</tbody></table>';
+    }
+
+    private static function page_materials($project_id) {
+        $projects = self::projects();
+        echo '<h2>Матеріали та SEO</h2><form method="get"><input type="hidden" name="page" value="uapp"><input type="hidden" name="tab" value="materials"><select name="project">';
+        foreach ($projects as $p) { echo '<option value="' . esc_attr($p->id) . '" ' . selected($project_id,$p->id,false) . '>' . esc_html($p->name) . '</option>'; }
+        echo '</select> <button class="button">Відкрити</button></form>';
+        if (!$project_id || !self::project($project_id)) { return; }
+        $materials = self::meta($project_id,'materials',array());
+        if (!is_array($materials)) { $materials=array(); }
+        foreach ($materials as $key=>$item) {
+            echo '<h3>' . esc_html($item['title'] ?? $key) . '</h3>';
+            if (!empty($item['url'])) { echo '<p><a class="button" href="' . esc_url($item['url']) . '" target="_blank" rel="noopener">Завантажити / відкрити</a></p>'; }
+            elseif (!empty($item['content'])) { echo '<textarea class="large-text" rows="8" readonly>' . esc_textarea($item['content']) . '</textarea><button class="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)">Копіювати</button>'; }
+        }
+        $seo = self::meta($project_id,'seo',array());
+        if ($seo) {
+            echo '<h3>SEO-поля</h3><p><strong>SEO title:</strong> ' . esc_html($seo['title'] ?? '') . '</p><p><strong>Meta description:</strong> ' . esc_html($seo['description'] ?? '') . '</p><p><strong>Ключові фрази:</strong> ' . esc_html($seo['keywords'] ?? '') . '</p>';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+            wp_nonce_field('uapp_create_seo_post_' . $project_id);
+            echo '<input type="hidden" name="action" value="uapp_create_seo_post"><input type="hidden" name="project_id" value="' . esc_attr($project_id) . '"><button class="button button-primary">Створити чернетку Запису з SEO-полями</button></form>';
+        }
+        echo '<p>Безкоштовний генератор формує матеріали за даними проєкту та README репозиторію. Платний AI API не потрібен. Реальні скриншоти інтерфейсу автоматично не підміняються рекламними макетами.</p>';
+    }
+
+    private static function page_payments() {
+        if (!class_exists('UAPM\\\\PayBox\\\\UPB_Services')) {
+            echo '<p>Вбудований Pay Box базового менеджера не активний. Активуйте UA Project Manager для спільних послуг і Freemius.</p>'; return;
+        }
+        $services = \UAPM\PayBox\UPB_Services::all();
+        echo '<h2>Спільні послуги Pay Box</h2><p>Ці записи є спільними з базовим UA Project Manager. PRO не створює окрему копію послуг.</p>';
+        echo '<table class="widefat striped"><thead><tr><th>Послуга</th><th>Freemius Product</th><th>Plan</th><th>Privat Konvert</th><th>Стан</th></tr></thead><tbody>';
+        foreach ($services as $id=>$s) {
+            $ready = !empty($s['privat_konvert_enabled']) && !empty($s['privat_konvert_details']);
+            echo '<tr><td>' . esc_html($s['name'] ?? ('#'.$id)) . '</td><td>' . esc_html($s['freemius_product_id'] ?? '') . '</td><td>' . esc_html($s['freemius_plan_id'] ?? '') . '</td><td>' . ($ready?'Налаштований':'Не налаштований') . '</td><td>' . (!empty($s['enabled'])?'Активна':'Вимкнена') . '</td></tr>';
+        }
+        echo '</tbody></table><p>Налаштування Privat Konvert зберігаються в додаткових полях тієї самої послуги; якщо реквізити не заповнені, цей спосіб оплати не показується.</p>';
+    }
+
+    private static function page_settings() {
+        $s = self::settings();
+        echo '<h2>Загальні налаштування PRO</h2><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field('uapp_save_settings');
+        echo '<input type="hidden" name="action" value="uapp_save_settings">';
+        echo '<p><label>Мова матеріалів <select name="language"><option value="uk" selected>Українська</option></select></label></p>';
+        echo '<p><label>OpenAI API key (необов’язково, тестовий режим працює без нього)<br><input type="password" autocomplete="new-password" class="regular-text" name="openai_api_key" value="" placeholder="' . (!empty($s['openai_api_key'])?'Ключ збережено — введіть новий для заміни':'Не налаштовано') . '"></label></p>';
+        echo '<hr><h3>Privat Konvert для Pay Box</h3><p>Якщо поля не заповнені, Privat Konvert не використовується.</p>';
+        echo '<p><label><input type="checkbox" name="konvert_enabled" value="1" ' . checked($s['konvert_enabled'],1,false) . '> Дозволити Privat Konvert</label></p>';
+        echo '<p><label>Отримувач <input class="regular-text" name="konvert_payee" value="' . esc_attr($s['konvert_payee']) . '"></label></p>';
+        echo '<p><label>Реквізити / інструкція до переказу<br><textarea class="large-text" rows="3" name="konvert_details">' . esc_textarea($s['konvert_details']) . '</textarea></label></p>';
+        echo '<p><label>Що має вказати покупець у коментарі <select name="konvert_comment"><option value="email" ' . selected($s['konvert_comment'],'email',false) . '>Email</option><option value="domain" ' . selected($s['konvert_comment'],'domain',false) . '>Домен</option></select></label></p>';
+        echo '<p><label>Термін дії <select name="konvert_term"><option value="9999" ' . selected($s['konvert_term'],9999,false) . '>Безстроково</option><option value="365" ' . selected($s['konvert_term'],365,false) . '>1 рік</option><option value="30" ' . selected($s['konvert_term'],30,false) . '>1 місяць</option></select></label></p>';
+        echo '<p><label>Ідентифікація покупця <select name="konvert_identity"><option value="email" ' . selected($s['konvert_identity'],'email',false) . '>Email</option><option value="domain" ' . selected($s['konvert_identity'],'domain',false) . '>Домен</option></select></label></p>';
+        echo '<p><label><input type="checkbox" name="konvert_block_russian" value="1" ' . checked($s['konvert_block_russian'],1,false) . '> Блокувати оплату при виборі російської / кримської належності</label></p>';
+        submit_button('Зберегти налаштування');
+        echo '</form><p>OpenAI API оплачується окремо від підписки ChatGPT. Для тестування залиште поле порожнім. API key: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">отримати ключ</a>.</p>';
+    }
+
+    public static function save_settings() {
+        self::guard(); check_admin_referer('uapp_save_settings');
+        $old = self::settings();
+        $key = trim((string)wp_unslash($_POST['openai_api_key'] ?? ''));
+        $s = array(
+            'language'=>'uk','openai_api_key'=>$key!==''?sanitize_text_field($key):$old['openai_api_key'],
+            'konvert_enabled'=>empty($_POST['konvert_enabled'])?0:1,
+            'konvert_payee'=>sanitize_text_field(wp_unslash($_POST['konvert_payee'] ?? '')),
+            'konvert_details'=>sanitize_textarea_field(wp_unslash($_POST['konvert_details'] ?? '')),
+            'konvert_comment'=>($_POST['konvert_comment'] ?? 'email')==='domain'?'domain':'email',
+            'konvert_term'=>in_array((int)($_POST['konvert_term'] ?? 9999),array(30,365,9999),true)?(int)$_POST['konvert_term']:9999,
+            'konvert_identity'=>($_POST['konvert_identity'] ?? 'email')==='domain'?'domain':'email',
+            'konvert_block_russian'=>empty($_POST['konvert_block_russian'])?0:1
+        );
+        update_option(self::OPTION,$s,false);
+        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=settings&saved=1')); exit;
+    }
+
+    public static function generate_material() {
+        self::guard();
+        $id=absint($_POST['project_id'] ?? 0); check_admin_referer('uapp_generate_'.$id);
+        $p=self::project($id); if(!$p){wp_die('Проєкт не знайдено.');}
+        $type=sanitize_key($_POST['type'] ?? 'description');
+        $repo=trim((string)$p->github_repository);
+        $readme='';
+        if (preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~',$repo)) {
+            $response=wp_remote_get('https://raw.githubusercontent.com/'.$repo.'/HEAD/README.md',array('timeout'=>12,'redirection'=>3));
+            if(!is_wp_error($response)&&wp_remote_retrieve_response_code($response)===200){$readme=wp_strip_all_tags(wp_remote_retrieve_body($response));}
+        }
+        $base=trim(wp_strip_all_tags($p->description.' '.$readme));
+        $base=preg_replace('/\\s+/u',' ',$base);
+        if(strlen($base)>5000){$base=substr($base,0,5000);}
+        $name=$p->name;
+        $materials=self::meta($id,'materials',array()); if(!is_array($materials)){$materials=array();}
+        $site="{$name} — інструмент для ефективної роботи у WordPress. ".($base?:'Рішення для автоматизації робочих процесів, спрощення керування та підвищення продуктивності.')."\\n\\nОсновні можливості та переваги:\\n• Зрозумілий робочий процес і централізоване керування.\\n• Економія часу на повторюваних операціях.\\n• Гнучке налаштування під потреби сайту.\\n• Інтеграція в екосистему WordPress.";
+        if($type==='description'||$type==='site'){
+            $materials[$type]=array('title'=>$type==='site'?'Повний опис для сайта':'Опис плагіна','content'=>$site);
+        } elseif($type==='facebook') {
+            $materials[$type]=array('title'=>'Публікація для Facebook','content'=>"🚀 {$name}\\n\\n".mb_substr($site,0,650)."\\n\\nДізнайтеся більше: ".($p->website_url?:'посилання на сторінку продукту'));
+        } elseif($type==='logo'||$type==='screenshots') {
+            $files=self::create_svg_assets($id,$name,$type);
+            $materials[$type]=array('title'=>$type==='logo'?'Логотип':'Рекламні макети (не скриншоти реального інтерфейсу)','url'=>$files);
+        } else { $materials[$type]=array('title'=>$name,'content'=>$site); }
+        self::save_meta($id,'materials',$materials);
+        $seo=array(
+            'title'=>sanitize_text_field($name.' — можливості та переваги | UAServer'),
+            'description'=>sanitize_text_field(mb_substr($name.'. '.wp_strip_all_tags($base?:'Інструмент для WordPress від UAServer.'),0,155)),
+            'keywords'=>sanitize_text_field($name.', WordPress, плагін, UAServer')
+        );
+        self::save_meta($id,'seo',$seo);
+        wp_safe_redirect(admin_url('admin.php?page=uapp&tab=materials&project='.$id.'&generated=1')); exit;
+    }
+
+    private static function create_svg_assets($project_id,$name,$type) {
+        $upload=wp_upload_dir(); $dir=trailingslashit($upload['basedir']).'ua-project-pro/'.$project_id;
+        if(!wp_mkdir_p($dir)){return '';}
+        $safe=sanitize_file_name($name);
+        if($type==='logo'){
+            $svg='<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><rect x="80" y="80" width="864" height="864" rx="190" fill="#155eef"/><path d="M280 700V324h100l264 244V324h100v376H644L380 456v244z" fill="#fff"/><text x="512" y="860" font-family="Arial" font-size="42" text-anchor="middle" fill="#fff">'.esc_html(mb_substr($name,0,22)).'</text></svg>';
+            $path=$dir.'/'.$safe.'-logo.svg'; file_put_contents($path,$svg); return trailingslashit($upload['baseurl']).'ua-project-pro/'.$project_id.'/'.rawurlencode(basename($path));
+        }
+        $urls=array();
+        for($i=1;$i<=6;$i++){
+            $svg='<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900"><defs><linearGradient id="g" x1="0" x2="1"><stop stop-color="#102a56"/><stop offset="1" stop-color="#2878df"/></linearGradient></defs><rect width="1600" height="900" fill="url(#g)"/><circle cx="1320" cy="170" r="250" fill="#fff" opacity=".08"/><rect x="130" y="130" width="1340" height="640" rx="30" fill="#fff" opacity=".97"/><rect x="130" y="130" width="1340" height="90" rx="30" fill="#eaf0f8"/><circle cx="180" cy="175" r="12" fill="#e66"/><circle cx="220" cy="175" r="12" fill="#eb5"/><circle cx="260" cy="175" r="12" fill="#5b8"/><text x="210" y="330" font-family="Arial" font-size="64" font-weight="bold" fill="#102a56">'.esc_html($name).'</text><text x="210" y="420" font-family="Arial" font-size="34" fill="#35445d">Рекламний макет '.$i.' · демонстраційна композиція</text><rect x="210" y="500" width="500" height="110" rx="18" fill="#155eef"/><text x="460" y="570" font-family="Arial" font-size="38" text-anchor="middle" fill="#fff">Дізнатися більше</text><text x="210" y="700" font-family="Arial" font-size="24" fill="#6a7890">UA Project Manager PRO · рекламне зображення, не знімок реального інтерфейсу</text></svg>';
+            $path=$dir.'/'.$safe.'-promo-'.$i.'.svg'; file_put_contents($path,$svg); $urls[]=trailingslashit($upload['baseurl']).'ua-project-pro/'.$project_id.'/'.rawurlencode(basename($path));
+        }
+        return $urls;
+    }
+
+    public static function create_seo_post() {
+        self::guard(); $id=absint($_POST['project_id'] ?? 0); check_admin_referer('uapp_create_seo_post_'.$id);
+        $p=self::project($id); if(!$p){wp_die('Проєкт не знайдено.');}
+        $seo=self::meta($id,'seo',array()); $materials=self::meta($id,'materials',array());
+        $body=$materials['site']['content'] ?? ($p->description?:$p->name);
+        $post_id=wp_insert_post(array('post_type'=>'post','post_status'=>'draft','post_title'=>$p->name,'post_content'=>wpautop(esc_html($body)),'tags_input'=>array('WordPress','плагіни','UAServer')),true);
+        if(is_wp_error($post_id)){wp_die(esc_html($post_id->get_error_message()));}
+        if(function_exists('update_post_meta')){
+            update_post_meta($post_id,'_rank_math_title',$seo['title'] ?? $p->name);
+            update_post_meta($post_id,'_rank_math_description',$seo['description'] ?? '');
+            update_post_meta($post_id,'_rank_math_focus_keyword',$seo['keywords'] ?? '');
+        }
+        self::save_meta($id,'seo_post_id',$post_id);
+        wp_safe_redirect(admin_url('post.php?post='.$post_id.'&action=edit')); exit;
+    }
+
+    private static function paybox_service_for_project($p) {
+        if(!class_exists('UAPM\\\\PayBox\\\\UPB_Services')){return null;}
+        $services=\UAPM\PayBox\UPB_Services::all();
+        $slug=sanitize_title($p->project_key?:$p->slug);
+        foreach($services as $s){if(($s['service_type']??'license')==='license'&&($s['slug']??'')===$slug){return $s;}}
+        foreach($services as $s){if(($s['service_type']??'license')==='license'&&($s['name']??'')===$p->name){return $s;}}
+        return null;
+    }
+
+    private static function github_version($repository,$refresh=false) {
+        $repository=trim((string)$repository);
+        if(!preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~',$repository)){return '—';}
+        $key='uapp_gh_'.md5($repository);
+        if(!$refresh){$cached=get_transient($key);if($cached){return $cached;}}
+        $r=wp_remote_get('https://api.github.com/repos/'.$repository.'/releases/latest',array('timeout'=>10,'headers'=>array('Accept'=>'application/vnd.github+json','User-Agent'=>'UA-Project-Manager-PRO')));
+        if(is_wp_error($r)||wp_remote_retrieve_response_code($r)!==200){return 'Не вдалося перевірити';}
+        $data=json_decode(wp_remote_retrieve_body($r),true);
+        $version=sanitize_text_field($data['tag_name']??'');
+        if(!$version){return 'Релізів немає';}
+        set_transient($key,$version,30*MINUTE_IN_SECONDS);
+        return $version;
+    }
+
+    public static function buy_shortcode($atts) {
+        $atts=shortcode_atts(array('id'=>0),$atts,'ua_project_pro_buy');
+        $service_id=absint($atts['id']); $s=self::settings();
+        if(!$s['konvert_enabled']||!$s['konvert_payee']||!$s['konvert_details']){return '';}
+        ob_start(); ?>
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="uapp-konvert-form">
+            <?php wp_nonce_field('uapp_konvert_'.$service_id); ?>
+            <input type="hidden" name="action" value="uapp_konvert_activate"><input type="hidden" name="service_id" value="<?php echo esc_attr($service_id); ?>">
+            <h3>Оплата Privat Konvert</h3><p>Отримувач: <strong><?php echo esc_html($s['konvert_payee']); ?></strong></p><p><?php echo nl2br(esc_html($s['konvert_details'])); ?></p>
+            <p>Після переходу до оплати вкажіть у коментарі до переказу ваш <?php echo esc_html($s['konvert_comment']); ?>: <strong><?php echo esc_html($s['konvert_comment']); ?></strong>.</p>
+            <label>Email або домен <input required name="identity" type="text"></label>
+            <label>Чий Крим? <select required name="position"><option value="ukrainian">Український</option><option value="russian">Російський</option><option value="crimean">Кримський</option></select></label>
+            <button type="submit">Перейти до оплати</button>
+        </form>
+        <?php return ob_get_clean();
+    }
+
+    public static function konvert_activate() {
+        $service_id=absint($_POST['service_id']??0); check_admin_referer('uapp_konvert_'.$service_id);
+        $s=self::settings();
+        if(!$s['konvert_enabled']||!$s['konvert_payee']||!$s['konvert_details']){wp_die('Privat Konvert не налаштований.');}
+        $position=sanitize_key($_POST['position']??'');
+        if($s['konvert_block_russian']&&in_array($position,array('russian','crimean'),true)){wp_die('<h1 style="color:#b00">...за русскім кораблем!</h1><p>Оплата недоступна.</p>');}
+        $identity=sanitize_text_field(wp_unslash($_POST['identity']??''));
+        if($s['konvert_identity']==='email'&&!is_email($identity)){wp_die('Вкажіть коректний email.');}
+        if($s['konvert_identity']==='domain'&&!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$/i',$identity)){wp_die('Вкажіть коректний домен.');}
+        if(!class_exists('UAPM\\\\PayBox\\\\UPB_Services')){wp_die('Pay Box не активний.');}
+        $services=\UAPM\PayBox\UPB_Services::all(); $service=\UAPM\PayBox\UPB_Services::get($service_id);
+        if(!$service||empty($service['enabled'])){wp_die('Послугу Pay Box не знайдено або вимкнено.');}
+        global $wpdb; $table=$wpdb->prefix.'upb_licenses';
+        $found=$wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s',$wpdb->esc_like($table)));
+        if($found!==$table){wp_die('Таблиця ліцензій Pay Box відсутня.');}
+        $term=(int)$s['konvert_term']; $expires=$term===9999?0:time()+$term*DAY_IN_SECONDS;
+        $email=is_email($identity)?sanitize_email($identity):'';
+        $license_id='PK-'.strtoupper(wp_generate_password(18,false,false));
+        $insert=$wpdb->insert($table,array('service_id'=>$service_id,'license_id'=>$license_id,'license_hash'=>'','email'=>$email,'status'=>'active','expires'=>$expires,'environment'=>'production','payment_amount'=>0,'payment_currency'=>'UAH','created_at'=>current_time('mysql'),'updated_at'=>current_time('mysql')));
+        if(!$insert){wp_die('Не вдалося створити запис активації.');}
+        $redirect=add_query_arg(array('uapp_konvert'=>'ready','license'=>rawurlencode($license_id)),home_url('/'));
+        wp_safe_redirect($redirect); exit;
+    }
+
+    public static function update_check($update,$plugin_data,$plugin_file,$locales) {
+        if(empty($plugin_data['UpdateURI'])||strpos($plugin_data['UpdateURI'],'github.com/portallcomua/ua-project-manager')===false){return $update;}
+        $release=self::latest_pro_release(); if(!$release){return $update;}
+        $version=ltrim($release['tag_name'],'vV');
+        $version=preg_replace('/^pro-/','',$version);
+        if(!version_compare($version,$plugin_data['Version']??'0','>')){return false;}
+        $package='';
+        foreach((array)($release['assets']??array()) as $asset){if(($asset['name']??'')==='ua-project-pro.zip'){$package=$asset['browser_download_url'];break;}}
+        if(!$package){return $update;}
+        return (object)array('id'=>'https://github.com/'.UAPP_REPOSITORY,'slug'=>'ua-project-pro','plugin'=>$plugin_file,'new_version'=>$version,'url'=>$release['html_url'],'package'=>$package,'tested'=>'','requires'=>'6.0','requires_php'=>'7.4');
+    }
+
+    public static function plugin_info($result,$action,$args) {
+        if($action!=='plugin_information'||empty($args->slug)||$args->slug!=='ua-project-pro'){return $result;}
+        $r=self::latest_pro_release(); if(!$r){return $result;}
+        $v=preg_replace('/^pro-/','',ltrim($r['tag_name'],'vV'));
+        $url=''; foreach((array)($r['assets']??array()) as $a){if(($a['name']??'')==='ua-project-pro.zip'){$url=$a['browser_download_url'];}}
+        if(!$url){return $result;}
+        return (object)array('name'=>'UA Project Manager PRO','slug'=>'ua-project-pro','version'=>$v,'author'=>'UAServer','homepage'=>'https://github.com/'.UAPP_REPOSITORY,'download_link'=>$url,'requires'=>'6.0','requires_php'=>'7.4','sections'=>array('description'=>'Розширений менеджер проєктів UAServer.','changelog'=>wp_kses_post($r['body']??'')));
+    }
+
+    private static function latest_pro_release() {
+        $cached=get_transient('uapp_latest_pro_release'); if($cached!==false){return $cached;}
+        $r=wp_remote_get('https://api.github.com/repos/'.UAPP_REPOSITORY.'/releases',array('timeout'=>12,'headers'=>array('Accept'=>'application/vnd.github+json','User-Agent'=>'UA-Project-Manager-PRO')));
+        if(is_wp_error($r)||wp_remote_retrieve_response_code($r)!==200){return false;}
+        $list=json_decode(wp_remote_retrieve_body($r),true); if(!is_array($list)){return false;}
+        foreach($list as $release){$tag=$release['tag_name']??'';if(strpos($tag,'pro-v')===0&&!empty($release['assets'])){set_transient('uapp_latest_pro_release',$release,15*MINUTE_IN_SECONDS);return $release;}}
+        return false;
+    }
+}
