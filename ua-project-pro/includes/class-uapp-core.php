@@ -69,14 +69,15 @@ final class UAPP_Core {
 
     public static function menu() {
         $parent = class_exists('UAPM_Admin') ? 'uapm' : 'options-general.php';
-        add_submenu_page($parent, 'UA Project Manager PRO', 'Project Manager PRO', 'manage_options', 'uapp', array(__CLASS__, 'page'));
+        $capability = current_user_can('uapm_manage_projects') ? 'uapm_manage_projects' : 'manage_options';
+        add_submenu_page($parent, 'UA Project Manager PRO', 'Project Manager PRO', $capability, 'uapp', array(__CLASS__, 'page'));
         if ($parent === 'options-general.php') {
-            add_options_page('UA Project Manager PRO', 'Project Manager PRO', 'manage_options', 'uapp', array(__CLASS__, 'page'));
+            add_options_page('UA Project Manager PRO', 'Project Manager PRO', $capability, 'uapp', array(__CLASS__, 'page'));
         }
     }
 
     private static function guard() {
-        if (!current_user_can('manage_options')) { wp_die('Недостатньо прав доступу.'); }
+        if (!current_user_can('manage_options') && !current_user_can('uapm_manage_projects')) { wp_die('Недостатньо прав доступу.'); }
     }
 
     private static function table($name) {
