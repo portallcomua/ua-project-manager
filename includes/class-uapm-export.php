@@ -196,7 +196,7 @@ class UAPM_Export {
             $service = array();
             $service_id = isset($map[$project->id]) ? absint($map[$project->id]) : 0;
             if ($service_id && class_exists('UAPM\\PayBox\\UPB_Services')) {
-                $service = (array) UAPM\\PayBox\\UPB_Services::get($service_id);
+                $service = (array) \UAPM\PayBox\UPB_Services::get($service_id);
             }
             $values = array(
                 'id' => $project->id ?? '',
