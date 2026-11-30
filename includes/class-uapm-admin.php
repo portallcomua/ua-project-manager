@@ -920,15 +920,23 @@ final class UAPM_Admin {
             echo '<div class="notice notice-error"><p>' . esc_html__('Проєкт не знайдено.', 'ua-project-manager') . '</p></div>';
         }
 
-        self::render_project_form($project);
+        if ($edit_id) {
+            self::render_project_form($project);
+        } else {
+            echo '<p><button type="button" class="button button-primary" id="uapm-show-project-form">Створити проєкт</button></p>';
+            echo '<div id="uapm-new-project-form" style="display:none">';
+            self::render_project_form(null);
+            echo '</div>';
+            echo '<script>(function(){var b=document.getElementById("uapm-show-project-form"),w=document.getElementById("uapm-new-project-form");if(b&&w)b.addEventListener("click",function(){w.style.display="block";b.style.display="none";w.scrollIntoView({behavior:"smooth",block:"start"});});})();</script>';
+        }
 
         $search = isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';
 
         $projects = UAPM_Projects::get_all(array(
             'search' => $search,
             'limit' => 200,
-            'orderby' => 'created_at',
-            'order' => 'DESC',
+            'orderby' => 'name',
+            'order' => 'ASC',
         ));
 
         echo '<h2 class="uapm-section-title">' . esc_html__('Список проєктів', 'ua-project-manager') . '</h2>';
@@ -965,7 +973,7 @@ final class UAPM_Admin {
         self::field('project[name]', __('Назва проєкту', 'ua-project-manager'), $value('name'), 'text', true);
         self::field('project[slug]', __('Системна назва (slug)', 'ua-project-manager'), $value('slug'));
         self::field('project[version]', __('Версія', 'ua-project-manager'), $value('version', '1.0.0'));
-        self::field('project[author]', __('Автор', 'ua-project-manager'), $value('author'));
+        self::field('project[author]', __('Автор', 'ua-project-manager'), $value('author', 'UAServer'));
 
         echo '<div class="uapm-field">';
         echo '<label for="uapm-project-type">' . esc_html__('Тип проєкту', 'ua-project-manager') . '</label>';
@@ -1013,7 +1021,7 @@ final class UAPM_Admin {
         self::field('project[website_url]', __('Посилання на сайт', 'ua-project-manager'), $value('website_url'), 'url');
         self::field('project[documentation_url]', __('Посилання на документацію', 'ua-project-manager'), $value('documentation_url'), 'url');
         self::field('project[github_repository]', __('Репозиторій GitHub (власник/репозиторій або повне посилання)', 'ua-project-manager'), $value('github_repository'));
-        self::field('project[github_branch]', __('Гілка GitHub', 'ua-project-manager'), $value('github_branch', 'main'));
+        // GitHub branch is managed internally; keep stored legacy values untouched.
         echo '<div class="uapm-field"><label for="uapm-logo-url">Логотип проєкту</label>';
         echo '<input type="url" id="uapm-logo-url" name="project[logo_url]" value="' . esc_attr($value('logo_url')) . '" placeholder="URL логотипа або виберіть файл з медіатеки" style="max-width:520px"> ';
         echo '<button type="button" class="button uapm-select-logo">Завантажити / вибрати з медіатеки</button> ';
