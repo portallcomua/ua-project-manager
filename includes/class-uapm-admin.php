@@ -1294,7 +1294,7 @@ final class UAPM_Admin {
             return;
         }
         $project_id = absint($project->id);
-        $buttons = \\UAPM\\ClickCounter\\UACC_Embedded::get_project_buttons($project_id);
+        $buttons = \UAPM\ClickCounter\UACC_Embedded::get_project_buttons($project_id);
         $back_url = admin_url('admin.php?page=uapm-projects&edit_project=' . $project_id);
 
         echo '<div class="uapm-form" style="margin-top:20px">';
@@ -1420,7 +1420,7 @@ final class UAPM_Admin {
                 }
             }
             if (class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
-                $cc = \\UAPM\\ClickCounter\\UACC_Embedded::project_summary_counts($project->id);
+                $cc = \UAPM\ClickCounter\UACC_Embedded::project_summary_counts($project->id);
                 if ($cc['buttons'] > 0) {
                     echo '<small>⬇️ ' . esc_html(self::t('Кнопок', 'Buttons')) . ': <strong>' . (int) $cc['buttons'] . '</strong> · ' . esc_html(self::t('Кліків', 'Clicks')) . ': <strong>' . (int) $cc['clicks'] . '</strong> · Email: <strong>' . (int) $cc['emails'] . '</strong></small>';
                 }
