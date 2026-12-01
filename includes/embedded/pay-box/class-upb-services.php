@@ -70,6 +70,7 @@ class UPB_Services {
 			$has_pk = ! empty( $in['privat_konvert_enabled'] );
 			$mode = ( $has_fs && $has_pk ) ? 'both' : ( $has_pk ? 'privat' : 'freemius' );
 		}
+		$identity_mode = ( isset( $in['privat_konvert_identity'] ) && 'domain' === $in['privat_konvert_identity'] ) ? 'domain' : 'email';
 		return array(
 			'service_type'                 => in_array( sanitize_key( $in['service_type'] ?? 'license' ), array( 'license', 'advertising' ), true ) ? sanitize_key( $in['service_type'] ?? 'license' ) : 'license',
 			'slug'                         => sanitize_title( isset( $in['slug'] ) ? $in['slug'] : '' ),
