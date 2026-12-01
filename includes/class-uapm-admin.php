@@ -379,6 +379,11 @@ final class UAPM_Admin {
                 continue;
             }
             $slug = (string) $item[2];
+            if (strpos($slug, 'admin.php?page=') === 0) {
+                $query = array();
+                parse_str((string) wp_parse_url($slug, PHP_URL_QUERY), $query);
+                $slug = isset($query['page']) ? sanitize_key($query['page']) : $slug;
+            }
             if ($slug === 'uapm') {
                 $home = $item;
             } else {
@@ -412,10 +417,10 @@ final class UAPM_Admin {
             'uapm-ad-blocks' => 'Рекламні блоки',
             'uapm-browzira' => 'Browzira Header/Footer',
             'uapm-ad-reports' => 'Звіти реклами',
-            'uacc' => 'Click Counter: Кнопки та статистика',
-            'uacc_new' => 'Click Counter: Створити кнопку',
-            'uacc_edit' => 'Click Counter: Редагувати кнопку',
-            'uacc_newsletter' => 'Click Counter: Розсилка',
+            'uacc' => 'Кнопки завантаження',
+            'uacc_new' => 'Створити кнопку',
+            'uacc_edit' => 'Редагувати кнопку',
+            'uacc_newsletter' => 'Розсилка кнопок',
             'uapm-payments' => 'Платежі',
             'uapm-licenses' => 'Ліцензії',
             'uapm-paybox-services' => 'Послуги Pay Box',
@@ -612,7 +617,13 @@ final class UAPM_Admin {
         if (!empty($submenu['uapm']) && is_array($submenu['uapm'])) {
             foreach ($submenu['uapm'] as $menu_item) {
                 if (!empty($menu_item[2])) {
-                    $available[(string) $menu_item[2]] = true;
+                    $menu_slug = (string) $menu_item[2];
+                    if (strpos($menu_slug, 'admin.php?page=') === 0) {
+                        $query = array();
+                        parse_str((string) wp_parse_url($menu_slug, PHP_URL_QUERY), $query);
+                        $menu_slug = isset($query['page']) ? sanitize_key($query['page']) : $menu_slug;
+                    }
+                    $available[$menu_slug] = true;
                 }
             }
         }
@@ -1279,11 +1290,11 @@ final class UAPM_Admin {
     }
 
     private static function render_project_click_counter_card($project) {
-        if (!class_exists('UACC_Embedded')) {
+        if (!class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
             return;
         }
         $project_id = absint($project->id);
-        $buttons = UACC_Embedded::get_project_buttons($project_id);
+        $buttons = \\UAPM\\ClickCounter\\UACC_Embedded::get_project_buttons($project_id);
         $back_url = admin_url('admin.php?page=uapm-projects&edit_project=' . $project_id);
 
         echo '<div class="uapm-form" style="margin-top:20px">';
