@@ -408,8 +408,8 @@ final class UAPM_PRO_Core {
             echo '<p><label>Сторінка оплати / URL переказу <input class="large-text" type="url" name="privat_konvert_url" value="'.esc_attr($s['privat_konvert_url']??'').'"></label></p>';
             echo '<p><label>Отримувач <input class="regular-text" name="privat_konvert_payee" value="'.esc_attr($s['privat_konvert_payee']??'').'"></label></p>';
             echo '<p><label>Реквізити / інструкція <textarea class="large-text" rows="2" name="privat_konvert_details">'.esc_textarea($s['privat_konvert_details']??'').'</textarea></label></p>';
-            echo '<p><label>Коментар до платежу <select name="privat_konvert_comment"><option value="email" '.selected(($s['privat_konvert_comment']??'email'),'email',false).'>Email</option><option value="domain" '.selected(($s['privat_konvert_comment']??'email'),'domain',false).'>Домен</option></select></label> ';
-            echo '<label>Ідентифікація <select name="privat_konvert_identity"><option value="email" '.selected(($s['privat_konvert_identity']??'email'),'email',false).'>Email</option><option value="domain" '.selected(($s['privat_konvert_identity']??'email'),'domain',false).'>Домен</option></select></label></p>';
+            echo '<p><label>Що покупець має вказати в коментарі <select name="privat_konvert_identity"><option value="email" '.selected(($s['privat_konvert_identity']??'email'),'email',false).'>Email</option><option value="domain" '.selected(($s['privat_konvert_identity']??'email'),'domain',false).'>Домен</option></select></label></p>';
+            echo '<p class="description">До вибраного email або домену автоматично додається назва послуги. Покупець копіює весь текст однією кнопкою.</p>';
             echo '<p><label>Термін <select name="privat_konvert_term"><option value="9999" '.selected((int)($s['privat_konvert_term']??9999),9999,false).'>Безстроково</option><option value="30" '.selected((int)($s['privat_konvert_term']??9999),30,false).'>1 місяць</option><option value="365" '.selected((int)($s['privat_konvert_term']??9999),365,false).'>1 рік</option></select></label> ';
             echo '<label><input type="checkbox" name="privat_konvert_block_russian" value="1" '.checked(!empty($s['privat_konvert_block_russian']),true,false).'> Блокувати російський / кримський вибір</label></p>';
             submit_button('Зберегти параметри послуги','secondary');
@@ -583,7 +583,7 @@ final class UAPM_PRO_Core {
         $service['privat_konvert_details']=sanitize_textarea_field(wp_unslash($_POST['privat_konvert_details']??''));
         $service['privat_konvert_comment']=($_POST['privat_konvert_comment']??'email')==='domain'?'domain':'email';
         $service['privat_konvert_identity']=($_POST['privat_konvert_identity']??'email')==='domain'?'domain':'email';
-        $service['privat_konvert_comment'] = (($_POST['privat_konvert_comment'] ?? 'email') === 'domain') ? 'domain' : 'email';
+        $service['privat_konvert_comment'] = $service['privat_konvert_identity'];
         $term=(int)($_POST['privat_konvert_term']??9999); $service['privat_konvert_term']=in_array($term,array(30,365,9999),true)?$term:9999;
         $service['privat_konvert_block_russian']=empty($_POST['privat_konvert_block_russian'])?0:1;
         \UAPM\PayBox\UPB_Services::save($id,$service);
