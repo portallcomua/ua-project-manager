@@ -5,10 +5,11 @@
 	var modal, els = {}, currentService = null;
 
 	function paymentComment() {
-		var identity = (els.pkIdentity && els.pkIdentity.value || '').trim();
+		var domain = (els.pkIdentity && els.pkIdentity.value || '').trim();
 		if (currentService && currentService.privatIdentity === 'domain') {
-			identity = identity.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split(/[/?#]/)[0].split(':')[0].trim().toLowerCase();
+			domain = domain.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split(/[/?#]/)[0].split(':')[0].trim().toLowerCase();
 		}
+		var identity = currentService && currentService.privatComment === 'domain' ? domain : ((D.userEmail || '').trim() || domain);
 		var serviceName = currentService && currentService.name || '';
 		return identity ? identity + ' — ' + serviceName : '';
 	}
@@ -52,7 +53,7 @@
 			els.pkDetails.textContent = service.privatDetails || '';
 			els.pkTerm.textContent = service.privatTermLabel || '';
 			els.pkIdLabel.textContent = service.privatIdentity === 'domain'
-				? 'Домен вашого сайту (вкажіть у коментарі до платежу):'
+				? 'Домен сайту, до якого прив’язується ліцензія:'
 				: 'Ваш email (вкажіть у коментарі до платежу):';
 			els.pkIdentity.value = service.privatIdentity === 'domain' ? (D.siteDomain || '') : (D.userEmail || '');
 			updatePaymentComment();
