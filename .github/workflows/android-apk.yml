@@ -7,8 +7,10 @@ on:
       - next-1.1.0-shared-sync-advertising
       - test-1.1.1-integrated
       - main
+      - android-offline-projects
     paths:
       - "android/**"
+      - "includes/class-uapm-rest-api.php"
       - ".github/workflows/android-apk.yml"
 
 permissions:
