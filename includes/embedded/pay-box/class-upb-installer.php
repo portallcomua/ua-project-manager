@@ -57,7 +57,8 @@ class UPB_Installer {
 			UNIQUE KEY service_license (service_id,license_id),
 			KEY license_hash (license_hash),
 			KEY status (status),
-			KEY service_email (service_id,email)
+			KEY service_email (service_id,email),
+			KEY service_domain (service_id,domain)
 		) {$charset};";
 		dbDelta( $sql );
 	}
