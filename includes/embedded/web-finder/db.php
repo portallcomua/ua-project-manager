@@ -263,16 +263,56 @@ function cmsf_note_save($site_id, $value) {
     return $note;
 }
 
-// Додає домени в чергу списку. Повертає кількість нових.
-function cmsf_add_queued($list_id, $domains) {
+function cmsf_update_list_params($list_id, $patch) {
     global $wpdb;
+    $list = cmsf_list_get((int)$list_id);
+    if (!$list) return false;
+    $params = is_array($list['params']) ? $list['params'] : [];
+    foreach ((array)$patch as $k => $v) {
+        if ($k === 'zone_cursors' && is_array($v)) {
+            $existing = isset($params['zone_cursors']) && is_array($params['zone_cursors']) ? $params['zone_cursors'] : [];
+            $params['zone_cursors'] = array_merge($existing, $v);
+        } else {
+            $params[$k] = $v;
+        }
+    }
+    $wpdb->update(cmsf_t('lists'), ['params' => wp_json_encode($params), 'updated_at' => cmsf_now()], ['id' => (int)$list_id]);
+    return $params;
+}
+
+// Додає домени в чергу списку без дублів та повертає статистику додавання.
+function cmsf_add_queued_stats($list_id, $domains) {
+    global $wpdb;
+    $list_id = (int)$list_id;
     $t = cmsf_t('sites');
-    $values = [];
-    foreach (array_unique($domains) as $d) {
+    $normalized = [];
+    foreach ((array)$domains as $d) {
         $d = cmsf_norm_domain($d);
         if (!$d || strpos($d, '.') === false) continue;
-        // Один домен може входити до кількох списків. У межах поточного
-        // списку повтори відсікає UNIQUE KEY (list_id, domain) та INSERT IGNORE.
+        $normalized[$d] = $d;
+    }
+    if (!$normalized) {
+        return ['added' => 0, 'skipped_existing' => 0, 'total_unique' => 0];
+    }
+    $unique_domains = array_values($normalized);
+    $existing_map = [];
+    foreach (array_chunk($unique_domains, 300) as $chunk) {
+        $marks = implode(',', array_fill(0, count($chunk), '%s'));
+        $found = $wpdb->get_col($wpdb->prepare(
+            "SELECT domain FROM $t WHERE list_id=%d AND domain IN ($marks)",
+            array_merge([$list_id], $chunk)
+        ));
+        foreach ((array)$found as $fd) {
+            $existing_map[$fd] = true;
+        }
+    }
+    $values = [];
+    $skipped_existing = 0;
+    foreach ($unique_domains as $d) {
+        if (isset($existing_map[$d])) {
+            $skipped_existing++;
+            continue;
+        }
         $values[] = $wpdb->prepare("(%d,%s,%s,'queued')", $list_id, $d, 'https://' . $d);
     }
     $added = 0;
@@ -281,7 +321,13 @@ function cmsf_add_queued($list_id, $domains) {
         $added += (int)$wpdb->rows_affected;
     }
     $wpdb->update(cmsf_t('lists'), ['updated_at' => cmsf_now()], ['id' => $list_id]);
-    return $added;
+    return ['added' => $added, 'skipped_existing' => $skipped_existing, 'total_unique' => count($unique_domains)];
+}
+
+// Додає домени в чергу списку. Повертає кількість нових.
+function cmsf_add_queued($list_id, $domains) {
+    $res = cmsf_add_queued_stats($list_id, $domains);
+    return (int)$res['added'];
 }
 
 // ---------- Шаблони ----------

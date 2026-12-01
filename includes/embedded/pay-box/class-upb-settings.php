@@ -9,9 +9,14 @@ class UPB_Settings {
 
 	public static function defaults() {
 		return array(
-			'warn_days'       => 10,
-			'load_everywhere' => 0,
-			'delete_data'     => 0,
+			'warn_days'              => 10,
+			'load_everywhere'        => 0,
+			'delete_data'            => 0,
+			'privat_default_url'     => '',
+			'privat_default_payee'   => '',
+			'privat_default_details' => 'Вкажіть у коментарі до переказу ваш email або домен сайту.',
+			'privat_block_message'   => 'Оплата відхилена: доступ не надається особам, які заперечують територіальну цілісність України.',
+			'privat_block_audio_url' => '',
 		);
 	}
 

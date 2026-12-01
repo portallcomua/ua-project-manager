@@ -144,6 +144,22 @@ cmsf_ajax('list_create', function () {
     wp_send_json_success(['list_id' => cmsf_list_create($name, $params)]);
 });
 
+cmsf_ajax('list_append_prep', function () {
+    $list_id = (int)cmsf_post('list_id');
+    $l = cmsf_list_get($list_id);
+    if (!$l) wp_send_json_error('Цільовий список не знайдено');
+    $patch = cmsf_params_from_post();
+    $existing_cursors = isset($l['params']['zone_cursors']) && is_array($l['params']['zone_cursors']) ? $l['params']['zone_cursors'] : [];
+    $patch['zone_cursors'] = $existing_cursors;
+    $params = cmsf_update_list_params($list_id, $patch);
+    wp_send_json_success([
+        'list_id' => $list_id,
+        'name' => $l['name'],
+        'zone_cursors' => (array)($params['zone_cursors'] ?? []),
+        'stats' => cmsf_list_stats($list_id),
+    ]);
+});
+
 cmsf_ajax('lists', function () {
     $out = [];
     foreach (cmsf_lists_all() as $l) {
@@ -290,8 +306,9 @@ cmsf_ajax('search', function () {
     $id = (int)cmsf_post('list_id');
     $engine = sanitize_key(cmsf_post('engine'));
     $res = cmsf_engine_search($engine, sanitize_text_field(cmsf_post('query')), !empty($_POST['ua']), (int)cmsf_post('page', 0));
-    if (isset($res['error'])) wp_send_json_success(['error' => $res['error'], 'blocked' => !empty($res['blocked']), 'found' => 0, 'added' => 0]);
-    wp_send_json_success(['found' => count($res['domains']), 'added' => cmsf_add_queued($id, $res['domains'])]);
+    if (isset($res['error'])) wp_send_json_success(['error' => $res['error'], 'blocked' => !empty($res['blocked']), 'found' => 0, 'added' => 0, 'skipped' => 0]);
+    $st = cmsf_add_queued_stats($id, $res['domains']);
+    wp_send_json_success(['found' => count($res['domains']), 'added' => $st['added'], 'skipped' => $st['skipped_existing']]);
 });
 
 cmsf_ajax('zone_info', function () {
@@ -307,16 +324,23 @@ cmsf_ajax('zone_step', function () {
 });
 
 cmsf_ajax('zone_take', function () {
+    $list_id = (int)cmsf_post('list_id');
     $zone = sanitize_key(cmsf_post('zone'));
     $n = max(1, min(1000, (int)cmsf_post('n', 500)));
-    $r = cmsf_zone_take($zone, (int)cmsf_post('pos', 0), $n);
+    $pos = (int)cmsf_post('pos', 0);
+    $r = cmsf_zone_take($zone, $pos, $n);
     if ($r === null) wp_send_json_error('Список зони ще не завантажено');
-    wp_send_json_success(['taken' => count($r['domains']), 'added' => cmsf_add_queued((int)cmsf_post('list_id'), $r['domains']), 'pos' => $r['pos'], 'eof' => $r['eof']]);
+    $st = cmsf_add_queued_stats($list_id, $r['domains']);
+    if ($list_id > 0 && function_exists(__NAMESPACE__ . '\\cmsf_update_list_params')) {
+        cmsf_update_list_params($list_id, ['zone_cursors' => [$zone => (int)$r['pos']]]);
+    }
+    wp_send_json_success(['taken' => count($r['domains']), 'added' => $st['added'], 'skipped' => $st['skipped_existing'], 'pos' => $r['pos'], 'eof' => $r['eof']]);
 });
 
 cmsf_ajax('add_domains', function () {
     $raw = preg_split('/[\s,;]+/', (string)cmsf_post('text'), -1, PREG_SPLIT_NO_EMPTY);
-    wp_send_json_success(['added' => cmsf_add_queued((int)cmsf_post('list_id'), array_slice($raw, 0, 50000)), 'total' => count($raw)]);
+    $st = cmsf_add_queued_stats((int)cmsf_post('list_id'), array_slice($raw, 0, 50000));
+    wp_send_json_success(['added' => $st['added'], 'skipped' => $st['skipped_existing'], 'total' => count($raw)]);
 });
 
 // ============ ПЕРЕВІРКА ============

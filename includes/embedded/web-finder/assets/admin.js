@@ -478,11 +478,22 @@
       $('#cmsf-progress').hidden = false; logEl.textContent = ''; bar(2); $('#cmsf-counters').innerHTML = '';
       const limit = Number(data.limit) || 500;
       try {
-        stage('Створення списку…');
-        const { list_id } = await api('list_create', data);
+        const targetListId = Number(field('target_list_id') || 0);
+        let list_id = 0;
+        let zoneCursors = {};
+        if (targetListId > 0) {
+          stage('Підготовка доповнення списку…');
+          const prep = await api('list_append_prep', Object.assign({ list_id: targetListId }, data));
+          list_id = Number(prep.list_id);
+          zoneCursors = prep.zone_cursors || {};
+        } else {
+          stage('Створення списку…');
+          const created = await api('list_create', data);
+          list_id = Number(created.list_id);
+        }
         $('#cmsf-current').hidden = false;
         const lv = createListView($('#cmsf-listview'), list_id);
-        log('Список «' + data.name + '» створено (id ' + list_id + '). Він збережений і доступний у розділі «Списки».');
+        log((targetListId > 0 ? 'Доповнення існуючого списку #' + list_id : 'Список «' + data.name + '» створено (id ' + list_id + ')') + '. Він збережений і доступний у розділі «Списки».');
 
         if (pasted) { const r = await api('add_domains', { list_id, text: pasted }); log('Додано доменів: ' + r.added + ' із ' + r.total); }
         let candidates = 0;
@@ -501,7 +512,7 @@
               for (let page = 0; page < (plan.pages[eng] || 1); page++) {
                 const r = await api('search', { list_id, engine: eng, query, page, ua: plan.ua ? 1 : '' });
                 if (r.error) { log((C.engines[eng] || eng) + ': ' + r.error); if (r.blocked) blocked.add(eng); break; }
-                candidates += r.added; log((C.engines[eng] || eng) + ': знайдено ' + r.found + ', нових ' + r.added);
+                candidates += r.added; log((C.engines[eng] || eng) + ': знайдено ' + r.found + ', нових ' + r.added + (r.skipped ? ' (дублів пропущено: ' + r.skipped + ')' : ''));
                 if (!r.found) break;
                 await sleep(700);
               }
@@ -524,11 +535,12 @@
                 bar(10 + st.pct * 0.2); stage('Завантаження списку доменів: ' + st.pct + '%');
               }
             }
-            stage('Додаю домени зони .' + zone + ' до черги…');
-            let pos = 0;
+            let pos = Number(zoneCursors[zone] || 0);
+            stage('Додаю домени зони .' + zone + ' до черги (з позиції ' + pos + ')…');
             while (!ctrl.stop && candidates < limit) {
               const r = await api('zone_take', { list_id, zone, pos, n: Math.min(500, limit - candidates) });
-              candidates += r.taken; pos = r.pos; log('Зона .' + zone + ': додано ' + r.added + ' (усього кандидатів ' + candidates + ')');
+              candidates += r.added; pos = r.pos;
+              log('Зона .' + zone + ': нових ' + r.added + (r.skipped ? ', дублів пропущено ' + r.skipped : '') + ' (позиція ' + pos + ', нових кандидатів ' + candidates + ')');
               if (r.eof || !r.taken) break;
             }
           }
@@ -628,6 +640,44 @@
       const id = form.elements.id.value; if (!Number(id)) return;
       if (confirm('Видалити шаблон?')) { await api('tpl_delete', { id }); await load(); fill(null); }
     };
+    function insertImageHtml(url, alt) {
+      const safeUrl = String(url || '').trim();
+      if (!safeUrl) return;
+      const safeAlt = String(alt || '').replace(/"/g, '&quot;');
+      const img = '<img src="' + safeUrl.replace(/"/g, '&quot;') + '" alt="' + safeAlt + '" style="max-width:100%;height:auto;" />';
+      const ed = window.tinymce && window.tinymce.get('cmsf_tpl_body');
+      if (ed && !ed.isHidden()) {
+        ed.execCommand('mceInsertContent', false, img);
+      } else if (form.elements.body) {
+        const ta = form.elements.body;
+        const start = ta.selectionStart || 0;
+        const end = ta.selectionEnd || 0;
+        ta.value = ta.value.slice(0, start) + img + ta.value.slice(end);
+      }
+      const htmlRadio = form.querySelector('input[name="is_html"][value="1"]');
+      if (htmlRadio) htmlRadio.checked = true;
+    }
+    const mediaBtn = $('#cmsf-tpl-media');
+    if (mediaBtn) {
+      mediaBtn.onclick = () => {
+        if (!window.wp || !window.wp.media) { alert('Медіатека WordPress недоступна.'); return; }
+        const frame = window.wp.media({ title: 'Виберіть зображення для шаблону', button: { text: 'Вставити в шаблон' }, multiple: false, library: { type: 'image' } });
+        frame.on('select', () => {
+          const att = frame.state().get('selection').first().toJSON();
+          insertImageHtml(att.url, att.alt || att.title || '');
+        });
+        frame.open();
+      };
+    }
+    const urlBtn = $('#cmsf-tpl-img-url');
+    if (urlBtn) {
+      urlBtn.onclick = () => {
+        const url = prompt('Вставте пряме посилання (URL) на зображення (https://...):', 'https://');
+        if (url && /^https?:\/\//i.test(url.trim())) {
+          insertImageHtml(url.trim(), '');
+        }
+      };
+    }
     $('#cmsf-tpl-preview').onclick = async () => {
       try {
         const r = await api('tpl_preview', get()), box = $('#cmsf-tpl-prev');

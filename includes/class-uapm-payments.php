@@ -65,7 +65,7 @@ final class UAPM_Payments {
             commission_rate decimal(8,4) NOT NULL DEFAULT 0.0000,
             commission_amount decimal(18,2) NOT NULL DEFAULT 0.00,
             received_amount decimal(18,2) NOT NULL DEFAULT 0.00,
-            activation_status varchar(30) NOT NULL DEFAULT 'provisional',
+            activation_status varchar(30) NOT NULL DEFAULT 'pending',
             paid_at datetime NULL,
             created_at datetime NOT NULL,
             updated_at datetime NOT NULL,
@@ -196,7 +196,7 @@ final class UAPM_Payments {
             'commission_rate' => number_format($rate, 4, '.', ''),
             'commission_amount' => '0.00',
             'received_amount' => '0.00',
-            'activation_status' => 'provisional',
+            'activation_status' => 'pending',
             'created_at' => $now,
             'updated_at' => $now,
         ));
@@ -341,7 +341,7 @@ final class UAPM_Payments {
         return $transaction_id;
     }
 
-    public static function confirm_payment($payment_id) {
+    public static function confirm_payment($payment_id, $force_full = true) {
         global $wpdb;
 
         if (!self::can_manage_payments()) {
@@ -355,8 +355,16 @@ final class UAPM_Payments {
         if ($payment->payment_status === 'revoked') {
             return new WP_Error('uapm_payment_revoked', 'Скасований платіж не можна підтвердити.');
         }
-        if ((float) $payment->received_amount + 0.0001 < (float) $payment->amount) {
-            return new WP_Error('uapm_payment_incomplete', 'Для активації PRO необхідно отримати всю суму.');
+        $remaining = round((float) $payment->amount - (float) $payment->received_amount, 2);
+        if ($remaining > 0.0001) {
+            if (!$force_full) {
+                return new WP_Error('uapm_payment_incomplete', 'Для активації PRO необхідно отримати всю суму.');
+            }
+            $recorded = self::record_receipt($payment_id, $remaining, array('reference' => 'privat_konvert_confirmed', 'note' => 'Підтверджено адміністратором'));
+            if (is_wp_error($recorded)) {
+                return $recorded;
+            }
+            $payment = self::get($payment_id);
         }
 
         $now = current_time('mysql');
@@ -373,11 +381,51 @@ final class UAPM_Payments {
             return new WP_Error('uapm_database_error', 'Не вдалося підтвердити платіж.');
         }
 
+        self::sync_paybox_license($payment, true);
         self::log((int) $payment->project_id, 'payment_confirmed', 'Платіж #' . absint($payment_id) . ' підтверджено.');
         do_action('uapm_payment_confirmed', absint($payment_id), $payment);
         do_action('uapm_pro_access_changed', (int) $payment->project_id, $payment->activation_target, $payment->activation_type, true, absint($payment_id));
 
         return true;
+    }
+
+    private static function sync_paybox_license($payment, $active) {
+        if (!class_exists('\\UAPM\\PayBox\\UPB_Freemius') || !class_exists('\\UAPM\\PayBox\\UPB_Services')) {
+            return;
+        }
+        $map = get_option('uapm_paybox_project_map', array());
+        $service_id = is_array($map) && isset($map[(int) $payment->project_id]) ? absint($map[(int) $payment->project_id]) : 0;
+        if (!$service_id && class_exists('UAPM_Projects')) {
+            $proj = UAPM_Projects::get((int) $payment->project_id);
+            if ($proj && !empty($proj->slug)) {
+                $svc = \UAPM\PayBox\UPB_Services::by_slug($proj->slug);
+                if ($svc && !empty($svc['id'])) {
+                    $service_id = (int) $svc['id'];
+                }
+            }
+        }
+        if (!$service_id) {
+            return;
+        }
+        $svc = \UAPM\PayBox\UPB_Services::get($service_id);
+        $term_days = $svc && !empty($svc['privat_konvert_term']) ? absint($svc['privat_konvert_term']) : 9999;
+        if ($active) {
+            \UAPM\PayBox\UPB_Freemius::activate_manual_license(
+                $service_id,
+                $payment->activation_target,
+                $payment->activation_type === 'domain' ? 'domain' : 'email',
+                $term_days,
+                (float) $payment->amount,
+                (string) $payment->currency,
+                'privat_konvert'
+            );
+        } else {
+            \UAPM\PayBox\UPB_Freemius::revoke_manual_license(
+                $service_id,
+                $payment->activation_target,
+                $payment->activation_type === 'domain' ? 'domain' : 'email'
+            );
+        }
     }
 
     public static function revoke_payment($payment_id, $reason = '') {
@@ -403,6 +451,7 @@ final class UAPM_Payments {
         }
 
         $reason = sanitize_textarea_field($reason);
+        self::sync_paybox_license($payment, false);
         self::log((int) $payment->project_id, 'payment_revoked', 'Платіж #' . absint($payment_id) . ' скасовано. ' . $reason);
         do_action('uapm_payment_revoked', absint($payment_id), $payment, $reason);
         do_action('uapm_pro_access_changed', (int) $payment->project_id, $payment->activation_target, $payment->activation_type, false, absint($payment_id));
@@ -601,11 +650,15 @@ final class UAPM_Payments {
     }
 
     private static function redirect_notice($type, $message) {
+        $back = wp_get_referer();
+        if (!$back) {
+            $back = admin_url('admin.php?page=uapm-payments');
+        }
+        $back = remove_query_arg(array('uapm_notice', 'uapm_message'), $back);
         wp_safe_redirect(add_query_arg(array(
-            'page' => 'uapm',
             'uapm_notice' => sanitize_key($type),
             'uapm_message' => rawurlencode($message),
-        ), admin_url('admin.php')));
+        ), $back));
         exit;
     }
 

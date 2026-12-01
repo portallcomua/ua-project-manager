@@ -112,10 +112,10 @@ function cmsf_detect_cms($html, $headers = '') {
     if (strpos($generator, 'modx') !== false) return 'MODX';
     $tests = [
         ['Drupal', '#drupalsettings|/(?:core/misc|misc)/drupal(?:\.min)?\.js|/sites/all/modules/#'],
-        ['OpenCart', '#index\.php\?route=product/product|catalog/view/(?:theme|javascript)/#'],
+        ['OpenCart', '#index\.php\?route=(?:product|checkout|common|information)/|catalog/view/(?:theme|javascript)/#'],
         ['CS-Cart', '#/design/themes/|/js/tygh/|tygh\.#'],
-        ['Shopify', '#cdn\.shopify\.com|shopify\.theme|x-shopify(?:-|:)|shopify\.routes#'],
-        ['PrestaShop', '#/modules/ps_[a-z0-9_-]+/|prestashop(?:\.|["\'])#'],
+        ['Shopify', '#cdn\.shopify\.com|shopify\.theme|x-shopify(?:-|:)|shopify\.routes|shopify-section-#'],
+        ['PrestaShop', '#/modules/ps_[a-z0-9_-]+/|/themes/[a-z0-9_-]+/assets/cache/|prestashop(?:\.|["\'])#'],
         ['Magento', '#mage/cookies|static/version\d+/frontend/|/static/frontend/[^/]+/[^/]+/[^/]+/[^/]+/magento_#'],
         ['Bitrix', '#/bitrix/(?:js|templates|cache|components)/|bx-core|bitrix/php_interface#'],
         ['DLE', '#/engine/classes/|/engine/skins/|dle_root|dle_js#'],
@@ -285,10 +285,28 @@ function cmsf_relevance($terms, $hay) {
 }
 
 // ============ КОНТАКТИ ============
+function cmsf_decode_cfemail($hex) {
+    $hex = preg_replace('/[^0-9a-f]/i', '', (string)$hex);
+    if (strlen($hex) < 4 || strlen($hex) % 2 !== 0) return '';
+    $key = hexdec(substr($hex, 0, 2));
+    $out = '';
+    for ($i = 2; $i < strlen($hex); $i += 2) {
+        $out .= chr(hexdec(substr($hex, $i, 2)) ^ $key);
+    }
+    return strtolower(trim($out));
+}
 function cmsf_extract_contacts($html, $text) {
     $emails = [];
-    if (preg_match_all('/mailto:([^"\'?\s>]+)/i', $html, $m)) foreach ($m[1] as $e) $emails[] = rawurldecode($e);
-    if (preg_match_all('/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,10}/', $html . ' ' . $text, $m)) foreach ($m[0] as $e) $emails[] = $e;
+    if (preg_match_all('/data-cfemail=["\']([0-9a-f]{4,})["\']|\/cdn-cgi\/l\/email-protection#([0-9a-f]{4,})/i', $html, $cf)) {
+        foreach (array_merge($cf[1], $cf[2]) as $hx) {
+            if ($hx !== '') {
+                $dec = cmsf_decode_cfemail($hx);
+                if ($dec !== '') $emails[] = $dec;
+            }
+        }
+    }
+    if (preg_match_all('/mailto:([^"\'?\s>]+)/i', $html, $m)) foreach ($m[1] as $e) $emails[] = rawurldecode(html_entity_decode($e, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    if (preg_match_all('/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12}/', $html . ' ' . $text, $m)) foreach ($m[0] as $e) $emails[] = $e;
     $clean = [];
     foreach ($emails as $e) {
         $e = strtolower(trim($e));
@@ -371,7 +389,22 @@ function cmsf_inspect($domain, $params) {
     ];
 
     $res = cmsf_http_get('https://' . $domain . '/', 8);
-    if ($res['code'] === 0) $res = cmsf_http_get('http://' . $domain . '/', 5);
+    if (!$res['ok'] || $res['body'] === '') {
+        $try_urls = ['http://' . $domain . '/'];
+        if (strpos($domain, 'www.') !== 0) {
+            $try_urls[] = 'https://www.' . $domain . '/';
+            $try_urls[] = 'http://www.' . $domain . '/';
+        }
+        foreach ($try_urls as $tu) {
+            if ($left() < 12) break;
+            $alt = cmsf_http_get($tu, 6);
+            if ($alt['ok'] && $alt['body'] !== '') {
+                $res = $alt;
+                break;
+            }
+            if ($res['code'] === 0 && $alt['code'] > 0) $res = $alt;
+        }
+    }
     if (!$res['ok'] || $res['body'] === '') {
         $rec['http_status'] = $res['error'] ?: 'Недоступний';
         $rec['reject_reason'] = $rec['http_status'];

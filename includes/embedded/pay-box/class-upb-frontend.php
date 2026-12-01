@@ -8,74 +8,68 @@ if ( ! defined( 'ABSPATH' ) ) {
 class UPB_Frontend {
 
 	private static $needed = false;
-	private static $toast  = '';
 
 	public static function init() {
+		add_action( 'init', array( __CLASS__, 'shortcodes' ) );
+		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'maybe_assets' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'maybe_assets' ) );
+		add_action( 'wp_footer', array( __CLASS__, 'footer' ), 50 );
+		add_action( 'admin_footer', array( __CLASS__, 'footer' ), 50 );
+	}
+
+	public static function shortcodes() {
 		add_shortcode( 'universal_pay_box', array( __CLASS__, 'shortcode' ) );
-		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'maybe_enqueue' ) );
-		add_action( 'wp_footer', array( __CLASS__, 'footer' ), 5 );
-		// Кнопки «Купити PRO» працюють і в wp-admin (плагіни з панеллю в адмінці).
-		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'maybe_enqueue' ) );
-		add_action( 'admin_footer', array( __CLASS__, 'footer' ), 5 );
+		add_shortcode( 'upb_pay', array( __CLASS__, 'shortcode' ) );
+		add_shortcode( 'upb_checkout', array( __CLASS__, 'shortcode' ) );
 	}
 
-	/** Підключити CSS/JS (викликається шорткодом або іншими плагінами). */
-	public static function need() {
-		if ( self::$needed ) {
-			return;
-		}
+	public static function require_assets() {
 		self::$needed = true;
-		wp_enqueue_style( 'upb-frontend', UPB_URL . 'assets/css/frontend.css', array(), UPB_VERSION );
-		wp_enqueue_script( 'upb-frontend', UPB_URL . 'assets/js/frontend.js', array(), UPB_VERSION, true );
+		self::enqueue_now();
 	}
 
-	public static function maybe_enqueue() {
+	public static function maybe_assets() {
 		if ( UPB_Settings::get( 'load_everywhere' ) ) {
-			self::need();
-			return;
+			self::$needed = true;
+			self::enqueue_now();
 		}
 	}
 
-	/* ------------------------------------------------------------------ */
-	/* Шорткод [universal_pay_box id="1"]                                  */
-	/* ------------------------------------------------------------------ */
-	public static function shortcode( $atts ) {
-		$a   = shortcode_atts( array( 'id' => 0, 'button' => 'Купити Преміум' ), $atts, 'universal_pay_box' );
-		$id  = (int) $a['id'];
-		$svc = UPB_Services::get( $id );
+	private static function enqueue_now() {
+		wp_enqueue_style( 'upb-frontend', UPB_URL . 'assets/css/frontend.css', array(), UPB_VER );
+		wp_enqueue_script( 'upb-frontend', UPB_URL . 'assets/js/frontend.js', array(), UPB_VER, true );
+	}
 
+	public static function shortcode( $atts ) {
+		$a = shortcode_atts( array(
+			'id'     => '',
+			'button' => 'Придбати Преміум',
+		), $atts );
+
+		$id  = upb_service_id( $a['id'] );
+		$svc = $id ? UPB_Services::get( $id ) : null;
 		if ( ! $svc || empty( $svc['enabled'] ) ) {
-			if ( current_user_can( 'manage_options' ) ) {
-				return '<div class="upb-card upb-card--error">Pay Box: послугу з ID ' . esc_html( $id ) . ' не знайдено або вимкнено.</div>';
-			}
 			return '';
 		}
+		self::require_assets();
 
-		self::need();
-
-		$uid   = get_current_user_id();
-		$st    = $uid ? UPB_Premium::state( $uid, $id ) : array( 'state' => 'guest', 'expires' => 0, 'days_left' => 0 );
-		$term = 'За ліцензією Freemius';
-		if ( 'unlimited' === $st['state'] ) {
-			$term = 'Безстроково';
-		} elseif ( in_array( $st['state'], array( 'active', 'expiring' ), true ) && ! empty( $st['expires'] ) ) {
-			$term = 'до ' . UPB_Util::fmt_ts( $st['expires'] );
-		}
+		$uid    = get_current_user_id();
+		$st     = $uid ? UPB_Premium::state( $uid, $id ) : array( 'state' => 'guest', 'expires' => 0, 'days_left' => 0 );
+		$term_d = (int) ( $svc['privat_konvert_term'] ?? $svc['days'] ?? 9999 );
+		$term   = ( $term_d >= 9999 ) ? 'Безстроково' : UPB_Util::days_word( $term_d );
 
 		ob_start();
 		?>
 		<div class="upb-card" data-upb-service="<?php echo esc_attr( $id ); ?>">
-
 			<?php if ( 'expiring' === $st['state'] ) : ?>
 				<div class="upb-warning">
 					⚠️ Ваш тариф закінчується через <?php echo esc_html( UPB_Util::days_word( $st['days_left'] ) ); ?>.
-					Для продовження доступу, будь ласка,
-					<a href="#" class="upb-link" data-upb-buy="<?php echo esc_attr( $id ); ?>">натисніть сюди для повторної оплати</a>.
+					<a href="#" class="upb-link" data-upb-buy="<?php echo esc_attr( $id ); ?>">Продовжити доступ</a>.
 				</div>
 			<?php endif; ?>
 
 			<h3 class="upb-title"><?php echo esc_html( $svc['name'] ); ?></h3>
-			<?php if ( '' !== $svc['price'] ) : ?>
+			<?php if ( '' !== ( $svc['price'] ?? '' ) ) : ?>
 				<div class="upb-price"><?php echo esc_html( $svc['price'] ); ?></div>
 			<?php endif; ?>
 			<div class="upb-term">Термін доступу: <strong><?php echo esc_html( $term ); ?></strong></div>
@@ -85,17 +79,11 @@ class UPB_Frontend {
 
 			<?php if ( 'unlimited' === $st['state'] ) : ?>
 				<div class="upb-status upb-status--ok">✅ PRO активний — безстроково</div>
-
 			<?php elseif ( 'active' === $st['state'] ) : ?>
 				<div class="upb-status upb-status--ok">✅ PRO активний до <?php echo esc_html( UPB_Util::fmt_ts( $st['expires'] ) ); ?></div>
-
 			<?php elseif ( 'expiring' === $st['state'] ) : ?>
 				<div class="upb-status upb-status--ok">✅ PRO активний до <?php echo esc_html( UPB_Util::fmt_ts( $st['expires'] ) ); ?></div>
 				<button type="button" class="upb-btn" data-upb-buy="<?php echo esc_attr( $id ); ?>">Продовжити Преміум</button>
-
-			<?php elseif ( 'guest' === $st['state'] ) : ?>
-				<a class="upb-btn" href="<?php echo esc_url( wp_login_url( get_permalink() ) ); ?>">Увійдіть, щоб купити</a>
-
 			<?php else : ?>
 				<button type="button" class="upb-btn" data-upb-buy="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $a['button'] ); ?></button>
 			<?php endif; ?>
@@ -110,37 +98,49 @@ class UPB_Frontend {
 		return esc_url_raw( set_url_scheme( '//' . $host . $uri ) );
 	}
 
-	/* ------------------------------------------------------------------ */
-	/* Футер: дані для JS, модальне вікно, повідомлення про активацію      */
-	/* ------------------------------------------------------------------ */
 	public static function footer() {
 		if ( ! self::$needed ) {
 			return;
 		}
-		$uid = get_current_user_id();
-		$user = $uid ? get_userdata( $uid ) : null;
+		$uid      = get_current_user_id();
+		$user     = $uid ? get_userdata( $uid ) : null;
 		$services = array();
 		foreach ( UPB_Services::all() as $id => $svc ) {
 			if ( empty( $svc['enabled'] ) ) {
 				continue;
 			}
-			$state = $uid ? UPB_Premium::state( $uid, $id ) : array( 'state' => 'guest', 'days_left' => 0 );
-			$can_buy = in_array( $state['state'], array( 'free', 'expiring' ), true );
+			$state        = $uid ? UPB_Premium::state( $uid, $id ) : array( 'state' => 'free', 'days_left' => 0 );
+			$can_buy      = in_array( $state['state'], array( 'free', 'expiring', 'guest' ), true );
 			$checkout_url = $can_buy ? UPB_Freemius::checkout_url( $svc ) : '';
 			if ( $checkout_url && $user && is_email( $user->user_email ) ) {
 				$checkout_url = add_query_arg( array( 'user_email' => $user->user_email, 'readonly_user' => 'true' ), $checkout_url );
 			}
+			$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
+			$privat_on  = ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url;
+			$term_days  = (int) ( $svc['privat_konvert_term'] ?? $svc['days'] ?? 9999 );
 			$services[ $id ] = array(
-				'name' => $svc['name'],
-				'price' => $svc['price'],
-				'state' => $state['state'],
-				'checkoutUrl' => $checkout_url,
+				'id'                   => (int) $id,
+				'name'                 => $svc['name'],
+				'price'                => $svc['price'],
+				'state'                => $state['state'],
+				'checkoutUrl'          => $checkout_url,
+				'privatEnabled'        => $privat_on,
+				'privatUrl'            => $privat_on ? esc_url_raw( $privat_url ) : '',
+				'privatPayee'          => (string) ( $svc['privat_konvert_payee'] ?: UPB_Settings::get( 'privat_default_payee' ) ),
+				'privatDetails'        => (string) ( $svc['privat_konvert_details'] ?: UPB_Settings::get( 'privat_default_details' ) ),
+				'privatComment'        => $svc['privat_konvert_comment'] ?? 'email',
+				'privatIdentity'       => $svc['privat_konvert_identity'] ?? 'email',
+				'privatTermLabel'      => ( 30 === $term_days ) ? '1 місяць' : ( ( 365 === $term_days ) ? '1 рік' : 'Безстроково (9999 днів)' ),
+				'privatBlockRussian'   => ! empty( $svc['privat_konvert_block_russian'] ),
 			);
 		}
 		wp_localize_script( 'upb-frontend', 'UPB', array(
-			'loggedIn' => (bool) $uid,
-			'loginUrl' => wp_login_url( self::current_url() ),
-			'services' => (object) $services,
+			'loggedIn'    => (bool) $uid,
+			'userEmail'   => ( $user && is_email( $user->user_email ) ) ? $user->user_email : '',
+			'siteDomain'  => UPB_Freemius::normalize_domain( home_url( '/' ) ),
+			'loginUrl'    => wp_login_url( self::current_url() ),
+			'privatEndpoint' => rest_url( 'upb/v1/privat/request' ),
+			'services'    => (object) $services,
 		) );
 		?>
 		<div class="upb-modal" id="upb-modal" hidden>
@@ -151,12 +151,34 @@ class UPB_Frontend {
 				<div class="upb-modal__msg" data-upb-msg hidden></div>
 				<div class="upb-modal__body" data-upb-body>
 					<div class="upb-modal__price" data-upb-price></div>
-					<p>Після успішної оплати Freemius автоматично надішле підтвердження. PRO активується після перевірки цього підтвердження сервером.</p>
-					<a class="upb-go upb-go--freemius" data-upb-freemius href="#" target="_blank" rel="noopener noreferrer" hidden>Оплатити через Freemius →</a>
+					<div data-upb-fs-box hidden style="margin-bottom:14px">
+						<p>Швидка автоматична оплата через Freemius (PRO активується після підтвердження webhook).</p>
+						<a class="upb-go upb-go--freemius" data-upb-freemius href="#" target="_blank" rel="noopener noreferrer">Оплатити через Freemius →</a>
+					</div>
+					<div data-upb-pk-box hidden style="margin-top:14px;padding-top:14px;border-top:1px solid #e2e8f0">
+						<h4 style="margin:0 0 8px">Оплата через Приват Конверт (ручне підтвердження)</h4>
+						<p style="margin:0 0 6px;font-size:13px" data-upb-pk-payee></p>
+						<p style="margin:0 0 8px;font-size:13px;background:#f8fafc;padding:8px 10px;border-radius:6px" data-upb-pk-details></p>
+						<p style="margin:0 0 8px;font-size:12px;color:#475569">Термін доступу: <strong data-upb-pk-term></strong>. <em>Увага: PRO активується адміністратором після перевірки надходження коштів.</em></p>
+						<form data-upb-pk-form>
+							<label style="display:block;margin-bottom:8px;font-size:13px">
+								<span data-upb-pk-id-label>Ваш email (вкажіть його ж у коментарі до переказу):</span>
+								<input type="text" data-upb-pk-identity required style="width:100%;padding:8px;margin-top:4px;border:1px solid #cbd5e1;border-radius:6px">
+							</label>
+							<div data-upb-pk-crimea-wrap style="margin-bottom:10px;font-size:13px">
+								<strong>Перевірка: Чий Крим?</strong><br>
+								<label style="display:inline-block;margin-right:10px"><input type="radio" name="upb_crimea" value="ukrainian"> Український</label>
+								<label style="display:inline-block;margin-right:10px"><input type="radio" name="upb_crimea" value="russian"> Російський</label>
+								<label style="display:inline-block"><input type="radio" name="upb_crimea" value="crimean"> Кримський</label>
+							</div>
+							<button type="submit" class="upb-go" style="width:100%;background:#15803d;color:#fff;border:0;cursor:pointer">Підтвердити дані і перейти до оплати →</button>
+						</form>
+						<div data-upb-pk-feedback hidden style="margin-top:10px;padding:10px;border-radius:6px;font-size:13px"></div>
+						<audio data-upb-pk-audio controls hidden style="width:100%;margin-top:8px"></audio>
+					</div>
 				</div>
 			</div>
 		</div>
 		<?php
 	}
-
 }

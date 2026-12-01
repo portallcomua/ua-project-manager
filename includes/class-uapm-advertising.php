@@ -20,6 +20,8 @@ final class UAPM_Advertising {
         add_action('admin_post_uapm_ad_save_block', array(__CLASS__, 'save_block'));
         add_action('admin_post_uapm_ad_save_payment', array(__CLASS__, 'save_payment'));
         add_action('admin_post_uapm_ad_send_reports_now', array(__CLASS__, 'handle_send_reports_now'));
+        add_action('admin_post_uapm_ad_create_from_project', array(__CLASS__, 'create_from_project'));
+        add_action('admin_post_uapm_ad_attach_project', array(__CLASS__, 'attach_block_to_project'));
         add_action('init', array(__CLASS__, 'track_click'));
         add_action('init', array(__CLASS__, 'register_shortcodes'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
@@ -465,6 +467,66 @@ final class UAPM_Advertising {
         echo '</div>';
     }
 
+    public static function create_from_project() {
+        self::guard();
+        $project_id = absint($_POST['project_id'] ?? $_GET['project_id'] ?? 0);
+        check_admin_referer('uapm_ad_create_from_project_' . $project_id);
+        $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
+        if (!$project) {
+            wp_die('Проєкт не знайдено.');
+        }
+        global $wpdb;
+        $table = self::table('advertisers');
+        $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE name = %s LIMIT 1", $project->name));
+        if ($existing) {
+            $adv_id = (int) $existing->id;
+        } else {
+            $wpdb->insert($table, array(
+                'name'       => sanitize_text_field($project->name),
+                'website'    => esc_url_raw((string) $project->website_url),
+                'email'      => sanitize_email(get_option('admin_email', '')),
+                'phone'      => '',
+                'viber'      => '',
+                'telegram'   => '',
+                'created_at' => current_time('mysql'),
+                'updated_at' => current_time('mysql'),
+            ));
+            $adv_id = (int) $wpdb->insert_id;
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'uapm-advertisers', 'advertiser_id' => $adv_id, 'saved' => 1), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function attach_block_to_project() {
+        self::guard();
+        $block_id   = absint($_POST['block_id'] ?? 0);
+        $project_id = absint($_POST['project_id'] ?? 0);
+        check_admin_referer('uapm_ad_attach_project_' . $block_id);
+        global $wpdb;
+        $block = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::table('blocks') . " WHERE id=%d", $block_id));
+        if (!$block || !$project_id) {
+            wp_die('Блок або проєкт не знайдено.');
+        }
+        $ids = array_values(array_unique(array_filter(array_map('absint', (array) json_decode($block->project_ids, true)))));
+        if (!in_array($project_id, $ids, true)) {
+            $ids[] = $project_id;
+        }
+        $wpdb->update(
+            self::table('blocks'),
+            array('project_ids' => wp_json_encode($ids), 'updated_at' => current_time('mysql')),
+            array('id' => $block_id)
+        );
+        $extra = self::get_project_extras($project_id);
+        $extra['ads_available'] = 1;
+        $extra['project_banner_visible'] = 1;
+        if (empty($extra['project_banner_html'])) {
+            $extra['project_banner_html'] = self::ad_html($block);
+        }
+        update_option('uapm_project_display_' . $project_id, $extra, false);
+        wp_safe_redirect(add_query_arg(array('page' => 'uapm-ad-blocks', 'attached' => $project_id), admin_url('admin.php')));
+        exit;
+    }
+
     public static function render_blocks_index() {
         self::guard();
         global $wpdb;
@@ -473,33 +535,109 @@ final class UAPM_Advertising {
              LEFT JOIN " . self::table('advertisers') . " a ON a.id = b.advertiser_id
              ORDER BY b.id DESC"
         );
+        $all_projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
+        $install_table = $wpdb->prefix . 'uapm_installations';
+        $has_install_table = ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($install_table))) === $install_table);
+
         echo '<div class="wrap">';
         if (class_exists('UAPM_Admin')) { UAPM_Admin::render_breadcrumb('Реклама', 'Рекламні блоки'); }
-        echo '<h1>Рекламні блоки</h1><p>Усі рекламні розміщення за рекламодавцями та проєктами.</p>';
-        echo '<table class="widefat striped"><thead><tr><th>Рекламодавець</th><th>Проєкти</th><th>Період</th><th>Ціна / місяць</th><th>Покази</th><th>Кліки</th><th>Оплати</th><th>Статус</th><th></th></tr></thead><tbody>';
+        echo '<h1>Рекламні блоки та розміщення</h1><p>Візуальний перегляд банерів, вставка в проєкти, коди для плагінів/додатків і перелік сайтів, де показується реклама.</p>';
+        if (!empty($_GET['attached'])) {
+            echo '<div class="notice notice-success is-dismissible"><p>Рекламний блок вставлено в проєкт #' . absint($_GET['attached']) . '.</p></div>';
+        }
+
+        echo '<table class="widefat striped"><thead><tr><th>Рекламодавець</th><th>Візуальний перегляд</th><th>Проєкти та вставка</th><th>Коди вставки</th><th>Період / ціна</th><th>Статистика</th><th>Статус</th><th></th></tr></thead><tbody>';
+        $placements = array();
         foreach ((array) $rows as $block) {
+            $p_ids = array_values(array_filter(array_map('absint', (array) json_decode($block->project_ids, true))));
             $project_names = array();
-            foreach ((array) json_decode($block->project_ids, true) as $project_id) {
-                $project = UAPM_Projects::get(absint($project_id));
-                if ($project) $project_names[] = $project->name;
+            foreach ($p_ids as $pid) {
+                $project = UAPM_Projects::get($pid);
+                if ($project) {
+                    $project_names[] = $project->name;
+                    $sites = array();
+                    if (!empty($project->website_url)) {
+                        $sites[] = $project->website_url;
+                    }
+                    if ($has_install_table) {
+                        $inst_urls = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT site_url FROM {$install_table} WHERE project_id=%d AND site_url <> '' LIMIT 20", $pid));
+                        foreach ((array) $inst_urls as $u) {
+                            $sites[] = $u;
+                        }
+                    }
+                    $placements[] = array(
+                        'block_id'   => (int) $block->id,
+                        'advertiser' => $block->advertiser_name ?: '—',
+                        'project'    => $project->name,
+                        'slug'       => $project->slug,
+                        'sites'      => array_values(array_unique(array_filter($sites))),
+                        'status'     => $block->status,
+                        'period'     => $block->start_date . ' — ' . $block->end_date,
+                    );
+                }
             }
             $stats = self::counts((int) $block->id);
-            $paid = (float) $wpdb->get_var($wpdb->prepare(
-                "SELECT COALESCE(SUM(amount),0) FROM " . self::table('payments') . " WHERE block_id=%d AND status='paid'",
-                (int) $block->id
-            ));
             $status = $block->status === 'pending_payment' ? 'Очікує оплати' : ($block->end_date < current_time('Y-m-d') ? 'Завершено' : 'Активне');
             $manage_url = add_query_arg(array('page'=>'uapm-advertisers','advertiser_id'=>(int)$block->advertiser_id), admin_url('admin.php'));
-            echo '<tr><td>' . esc_html($block->advertiser_name ? $block->advertiser_name : '—') . '</td>';
-            echo '<td>' . esc_html(implode(', ', $project_names)) . '</td>';
-            echo '<td>' . esc_html($block->start_date . ' — ' . $block->end_date) . '</td>';
-            echo '<td>' . esc_html(number_format_i18n((float)$block->monthly_price,2) . ' ' . $block->currency) . '</td>';
-            echo '<td>' . (int)$stats['impressions'] . '</td><td>' . (int)$stats['clicks'] . '</td>';
-            echo '<td>' . esc_html(number_format_i18n($paid,2) . ' ' . $block->currency) . '</td>';
-            echo '<td>' . esc_html($status) . '</td><td><a class="button button-small" href="' . esc_url($manage_url) . '">Керувати</a></td></tr>';
+            $first_slug = ($p_ids && ($fp = UAPM_Projects::get($p_ids[0]))) ? $fp->slug : 'my-plugin';
+            $rest_ad_url = rest_url('uapm/v1/ad/' . rawurlencode($first_slug));
+            $js_snippet = '<div id="uapm-ad-' . (int) $block->id . '"></div><script>fetch("' . esc_url_raw($rest_ad_url) . '").then(r=>r.json()).then(d=>{if(d&&d.html)document.getElementById("uapm-ad-' . (int) $block->id . '").innerHTML=d.html;});</script>';
+
+            echo '<tr>';
+            echo '<td><strong>' . esc_html($block->advertiser_name ? $block->advertiser_name : '—') . '</strong><br><small>ID #' . (int) $block->id . '</small></td>';
+            echo '<td style="max-width:260px;"><div style="border:1px dashed #c3c4c7;padding:6px;background:#fff;border-radius:4px;overflow:hidden;">' . self::ad_html($block) . '</div></td>';
+            echo '<td>';
+            echo $project_names ? '<strong>' . esc_html(implode(', ', $project_names)) . '</strong>' : '<em>Не прив’язано</em>';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:6px;">';
+            echo '<input type="hidden" name="action" value="uapm_ad_attach_project">';
+            echo '<input type="hidden" name="block_id" value="' . (int) $block->id . '">';
+            wp_nonce_field('uapm_ad_attach_project_' . (int) $block->id);
+            echo '<select name="project_id" style="max-width:170px;">';
+            foreach ($all_projects as $ap) {
+                echo '<option value="' . (int) $ap->id . '">' . esc_html($ap->name) . '</option>';
+            }
+            echo '</select> <button type="submit" class="button button-small">Вставити в проєкт</button>';
+            echo '</form>';
+            echo '</td>';
+            echo '<td style="max-width:240px;">';
+            echo '<small>Shortcode:</small><br><input type="text" readonly class="regular-text code" style="width:100%" value="[uapm_ad project=&quot;' . esc_attr($first_slug) . '&quot;]" onclick="this.select()"><br>';
+            echo '<small>JS / REST:</small><br><input type="text" readonly class="regular-text code" style="width:100%" value="' . esc_attr($js_snippet) . '" onclick="this.select()">';
+            echo '</td>';
+            echo '<td>' . esc_html($block->start_date . ' — ' . $block->end_date) . '<br><strong>' . esc_html(number_format_i18n((float)$block->monthly_price,2) . ' ' . $block->currency) . '</strong></td>';
+            echo '<td>Покази: <strong>' . (int)$stats['impressions'] . '</strong><br>Кліки: <strong>' . (int)$stats['clicks'] . '</strong></td>';
+            echo '<td>' . esc_html($status) . '</td>';
+            echo '<td><a class="button button-small" href="' . esc_url($manage_url) . '">Керувати</a></td>';
+            echo '</tr>';
         }
-        if (!$rows) echo '<tr><td colspan="9">Рекламних блоків ще немає.</td></tr>';
-        echo '</tbody></table></div>';
+        if (!$rows) echo '<tr><td colspan="8">Рекламних блоків ще немає.</td></tr>';
+        echo '</tbody></table>';
+
+        echo '<h2 style="margin-top:28px;">Плагіни та сайти, на яких розміщена реклама</h2>';
+        echo '<table class="widefat striped"><thead><tr><th>Блок</th><th>Рекламодавець</th><th>Плагін / Проєкт</th><th>Сайти відображення</th><th>Період</th><th>Статус</th></tr></thead><tbody>';
+        if ($placements) {
+            foreach ($placements as $pl) {
+                echo '<tr>';
+                echo '<td>#' . (int) $pl['block_id'] . '</td>';
+                echo '<td>' . esc_html($pl['advertiser']) . '</td>';
+                echo '<td><strong>' . esc_html($pl['project']) . '</strong> (<code>' . esc_html($pl['slug']) . '</code>)</td>';
+                echo '<td>';
+                if ($pl['sites']) {
+                    foreach ($pl['sites'] as $su) {
+                        echo '<a href="' . esc_url($su) . '" target="_blank" rel="noopener">' . esc_html($su) . '</a><br>';
+                    }
+                } else {
+                    echo '<em>Очікує активних сайтів / підключення REST або шорткоду</em>';
+                }
+                echo '</td>';
+                echo '<td>' . esc_html($pl['period']) . '</td>';
+                echo '<td>' . esc_html($pl['status']) . '</td>';
+                echo '</tr>';
+            }
+        } else {
+            echo '<tr><td colspan="6">Ще немає проєктів із прив’язаною рекламою.</td></tr>';
+        }
+        echo '</tbody></table>';
+        echo '</div>';
     }
 
     private static function render_block_form($advertiser) {
@@ -512,7 +650,9 @@ final class UAPM_Advertising {
         echo '<p><label>Проєкти (можна вибрати декілька)<br><select name="project_ids[]" multiple size="6" required style="min-width:360px">';
         foreach ($projects as $id=>$label) echo '<option value="' . (int)$id . '">' . esc_html($label) . '</option>';
         echo '</select></label></p>';
-        echo '<p><label>HTML-код банера<br><textarea name="banner_html" rows="5" class="large-text code" placeholder="Вставте HTML банера"></textarea></label></p>';
+        echo '<p><label>HTML-код банера<br><textarea id="uapm-ad-html" name="banner_html" rows="5" class="large-text code" placeholder="Вставте HTML банера"></textarea></label></p>';
+        echo '<div style="margin:8px 0 14px;padding:10px;border:1px dashed #c3c4c7;background:#f9fafb;border-radius:6px;"><strong>Попередній перегляд банера:</strong><div id="uapm-ad-live-preview" style="margin-top:8px;"><em>Введіть HTML або виберіть зображення нижче</em></div></div>';
+        echo '<script>(function(){var t=document.getElementById("uapm-ad-html"),p=document.getElementById("uapm-ad-live-preview"),img=document.getElementById("uapm-ad-image");function upd(){if(!p)return;if(t&&t.value.trim()){p.innerHTML=t.value;}else if(img&&img.value.trim()){p.innerHTML="<img src=\""+img.value.replace(/"/g,"")+"\" style=\"max-width:320px;height:auto\">";}}if(t)t.addEventListener("input",upd);if(img)img.addEventListener("input",upd);})();</script>';
         echo '<p><label>Завантажити банер<br><input type="url" id="uapm-ad-image" name="banner_image" class="regular-text" placeholder="URL з медіатеки"> <button class="button uapm-ad-media">Вибрати банер</button></label><br><img id="uapm-ad-image-preview" style="max-width:240px;max-height:120px;display:none" alt=""></p>';
         echo '<p><label>Посилання банера<br><input type="url" name="target_url" class="large-text" placeholder="https://..." required></label></p>';
         echo '<p><label>Ціна за місяць<br><input type="number" min="0" step="0.01" name="monthly_price" required> <select name="currency"><option value="UAH">грн</option><option value="USD">USD</option></select></label></p>';

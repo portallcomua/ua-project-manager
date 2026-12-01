@@ -1,0 +1,44 @@
+=== UA Project Manager ===
+Contributors: uaserver
+Tags: project management, licensing, freemius, payments, tasks, outreach
+Requires at least: 6.0
+Tested up to: 6.7
+Requires PHP: 7.4
+Stable tag: 1.2.9
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Central management system for WordPress plugins, projects, releases, tasks, licensing, payments, advertising, and outreach.
+
+== Description ==
+
+UA Project Manager unifies project tracking, task workflows, Pay Box licensing (Freemius + manual card/Privat Konvert confirmation and whitelists), Click Counter download buttons, advertising blocks, email template management, and mobile REST synchronization in one WordPress dashboard.
+
+Main capabilities:
+* Project catalog with sortable columns, CSV export/import templates, WordPress.org links, and Project Report.
+* Accordion task manager grouped alphabetically by project, preserving completed task history and full task details.
+* Pay Box licensing services synced 1:1 with projects, Freemius pricing with live NBU USD/UAH exchange rate, manual verification workflow, and whitelist gifting.
+* Embedded Click Counter download buttons inside Project edit pages.
+* Advertising blocks with live visual previews, project-based advertiser creation, and site tracking.
+* Email template builder with WordPress Media Library and external URL image insertion, plus direct mailing template selection.
+* Collection & Outreach tools (Web Finder resumable duplicate-free discovery, Cloudflare email decoding, and UA Promo Publisher).
+* Authenticated `/uapm/v1/mobile/sync` REST endpoint for offline-first Android synchronization.
+
+== Installation ==
+
+1. Upload the `ua-project-manager` folder to `/wp-content/plugins/` or upload the ZIP file in WordPress Plugins -> Add New -> Upload Plugin.
+2. Activate the plugin through the Plugins menu in WordPress.
+3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
+
+== Changelog ==
+
+= 1.2.9 =
+* Export & Import: custom project CSV fields, fixed `wporg_url` export, template load/save/delete fixes, plus CSV export/import for payments and Pay Box services.
+* Projects Form & Pay Box: collapsed creation form, sortable headers, removed GitHub Repository & GitHub Branch from Project edit UI (preserving DB values), default author `UAServer`, full Privat Konvert + anti-bot check + audio rejection + Whitelist + manual PRO confirmation + live NBU Freemius sync.
+* Localization: automatic Ukrainian (`uk*`) / English switching across dashboard, projects, tasks, payments, and reports.
+* Tasks: alphabetical vertical project FAQ accordion tabs, persistent completed tasks, expandable task details, fixed deleted task counting.
+* Project Report: live GitHub version comparison, Freemius/Privat status, inline editing.
+* Advertising: visual banner preview, create advertiser from project, attach block to project, active sites table.
+* Email Templates & Mailings: WP Media Library & URL image insertion in templates and mailing composer.
+* Web Finder & Promo Publisher: resumable duplicate-free zone/domain discovery, HTTPS/HTTP/www fallback, Cloudflare `cfemail` decoding, embedded & enhanced Promo Publisher.
+* Mobile Sync: bidirectional `/uapm/v1/mobile/sync` endpoint and upgraded offline Android SQLite client (`v1.2.9`).

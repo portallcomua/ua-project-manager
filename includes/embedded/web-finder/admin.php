@@ -31,7 +31,7 @@ add_action('admin_enqueue_scripts', function () {
     $page = $_GET['page'] ?? '';
     if (!in_array($page, ['uapm-finder-search', 'uapm-finder-import', 'uapm-finder-lists', 'uapm-finder-templates', 'uapm-finder-settings'], true)) return;
     wp_enqueue_style('cmsf-admin', CMSF_URL . 'assets/admin.css', [], CMSF_VERSION);
-    if ($page === 'uapm-finder-templates') wp_enqueue_editor();
+    if ($page === 'uapm-finder-templates') { wp_enqueue_media(); wp_enqueue_editor(); }
     $admin_deps = $page === 'uapm-finder-templates' ? ['wp-editor'] : [];
     wp_enqueue_script('cmsf-admin', CMSF_URL . 'assets/admin.js', $admin_deps, CMSF_VERSION, true);
     $s = cmsf_settings();
@@ -60,6 +60,16 @@ function cmsf_pills($name, $items, $checked = []) {
     }
 }
 
+function cmsf_target_list_picker() {
+    $lists = cmsf_lists_all();
+    echo '<label class="cmsf-wide"><span>Куди зберігати знайдені сайти (повторний запуск без дублів)</span><select name="target_list_id">';
+    echo '<option value="0">+ Створити новий список</option>';
+    foreach ($lists as $l) {
+        $cnt = (int)($l['stats']['ok'] ?? 0) + (int)($l['stats']['queued'] ?? 0) + (int)($l['stats']['rejected'] ?? 0) + (int)($l['stats']['failed'] ?? 0);
+        echo '<option value="' . (int)$l['id'] . '">' . esc_html('Додати до існуючого #' . (int)$l['id'] . ': ' . $l['name'] . ' (' . $cnt . ' сайтів)') . '</option>';
+    }
+    echo '</select><small class="description">Якщо обрати існуючий список, нові домени додадуться без дублювання вже зібраних, а сканування рейтингу зони продовжиться з останньої позиції.</small></label>';
+}
 function cmsf_project_picker() {
     if (!class_exists('UAPM_Projects')) return;
     $projects = \UAPM_Projects::get_all(array('status' => 'active', 'limit' => 200, 'orderby' => 'name', 'order' => 'ASC'));
@@ -87,7 +97,7 @@ function cmsf_page_search() {
             </div>
             <form id="cmsf-search-form" onsubmit="return false">
                 <div class="cmsf-grid">
-                    <label class="cmsf-wide"><span>Назва списку</span><input type="text" name="name" placeholder="Напр.: Joomla · Україна (залиште порожнім — назва буде автоматична)"></label>
+                    <label class="cmsf-wide"><span>Назва нового списку</span><input type="text" name="name" placeholder="Напр.: Joomla · Україна (залиште порожнім — назва буде автоматична)"></label><?php cmsf_target_list_picker(); ?>
                     <?php cmsf_project_picker(); ?>
 
                     <fieldset class="cmsf-wide"><legend>CMS / платформа / плагін (можна кілька; без вибору = будь-яка визначена CMS)</legend>
@@ -152,7 +162,7 @@ function cmsf_page_import() {
             <p class="description">Вставте домени або завантажте файл TXT/CSV. Плагін відвідає кожен сайт і визначить CMS, версію, країну, мову та контакти. Результат зберігається як окремий список.</p>
             <form id="cmsf-search-form" onsubmit="return false">
                 <div class="cmsf-grid">
-                    <label class="cmsf-wide"><span>Назва списку</span><input type="text" name="name" placeholder="Напр.: Клієнти, База 2026 (порожньо — назва автоматична)"></label>
+                    <label class="cmsf-wide"><span>Назва нового списку</span><input type="text" name="name" placeholder="Напр.: Клієнти, База 2026 (порожньо — назва автоматична)"></label><?php cmsf_target_list_picker(); ?>
                     <?php cmsf_project_picker(); ?>
                     <label class="cmsf-wide"><span>Домени (по одному в рядок, через кому чи пробіл)</span>
                         <textarea name="domains" rows="8" placeholder="example.com.ua&#10;https://site2.com"></textarea>
@@ -222,7 +232,7 @@ function cmsf_page_templates() {
                         <label><span>Назва шаблону</span><input type="text" name="name" required></label>
                         <label><span>Тема (група)</span><input type="text" name="topic" list="cmsf-topics" placeholder="Joomla, WordPress, Плагіни…"><datalist id="cmsf-topics"></datalist></label>
                         <label class="cmsf-wide"><span>Тема листа (Subject)</span><input type="text" name="subject"></label>
-                        <div class="cmsf-wide"><label for="cmsf_tpl_body">Текст листа</label><?php wp_editor('', 'cmsf_tpl_body', ['textarea_name' => 'body', 'textarea_rows' => 12, 'media_buttons' => false, 'teeny' => false, 'tinymce' => true, 'quicktags' => true]); ?></div>
+                        <div class="cmsf-wide"><label for="cmsf_tpl_body">Текст листа</label><div style="margin:6px 0 8px;display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="button" id="cmsf-tpl-media">🖼️ Вставити фото з медіатеки</button><button type="button" class="button" id="cmsf-tpl-img-url">🔗 Додати картинку за URL</button></div><?php wp_editor('', 'cmsf_tpl_body', ['textarea_name' => 'body', 'textarea_rows' => 12, 'media_buttons' => true, 'teeny' => false, 'tinymce' => true, 'quicktags' => true]); ?></div>
                         <fieldset class="cmsf-wide"><legend>Формат листа</legend><label><input type="radio" name="is_html" value="0" checked> Звичайний текст</label><label><input type="radio" name="is_html" value="1"> HTML</label></fieldset>
                     </div>
                     <p class="description">Змінні: <code>{url}</code> <code>{domain}</code> <code>{site_title}</code> <code>{cms}</code> <code>{version}</code> <code>{latest_version}</code> <code>{email}</code></p>

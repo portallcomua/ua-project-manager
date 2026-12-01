@@ -257,6 +257,21 @@
             if (listTable) {
                 listTable.innerHTML = '';
                 listTable.onclick = async function (event) {
+                    const rescanBtn = event.target.closest('.cmsfc-rescan-btn');
+                    if (rescanBtn) {
+                        const rRow = rescanBtn.closest('tr');
+                        const listId = Number(rRow.dataset.listId || 0);
+                        if (!listId) return;
+                        try {
+                            const extraPages = Number($('cmsfc-max-pages').value || 100);
+                            await request('uapm_cmsfc_rescan', { list_id: listId, extra_pages: extraPages });
+                            currentListId = listId;
+                            scanRunning = true;
+                            message('cmsfc-status', 'Повторне досканування без дублів запущено (список #' + listId + ')…');
+                            await scanStep();
+                        } catch (error) { scanRunning = false; showError('cmsfc-status', error); }
+                        return;
+                    }
                     const button = event.target.closest('.cmsfc-save-projects');
                     if (!button) return;
                     const row = button.closest('tr');
@@ -339,6 +354,13 @@
 
                         tr.appendChild(td);
                     });
+                    const actTd = document.createElement('td');
+                    const rescanBtn = document.createElement('button');
+                    rescanBtn.type = 'button';
+                    rescanBtn.className = 'button button-small cmsfc-rescan-btn';
+                    rescanBtn.textContent = 'Досканувати без дублів';
+                    actTd.appendChild(rescanBtn);
+                    tr.appendChild(actTd);
 
                     listTable.appendChild(tr);
                 }

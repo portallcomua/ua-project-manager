@@ -1,8 +1,8 @@
-/* UA Pay Box — Freemius Checkout only. */
+/* UA Pay Box — Freemius + Privat Konvert modal. */
 (function () {
 	'use strict';
 	var D = window.UPB || {};
-	var modal, els = {};
+	var modal, els = {}, currentService = null;
 
 	function q(selector, root) { return (root || document).querySelector(selector); }
 
@@ -14,29 +14,46 @@
 	}
 
 	function openModal(id) {
-		if (!D.loggedIn) {
-			window.location.href = D.loginUrl;
-			return;
-		}
 		var service = D.services && D.services[id];
 		if (!service || !modal) {
-			window.alert('Послугу не знайдено.');
 			return;
 		}
+		currentService = service;
 		els.svc.textContent = service.name || '';
 		els.price.textContent = service.price || '';
 		els.msg.hidden = true;
 		els.body.hidden = false;
-		els.checkout.hidden = !service.checkoutUrl;
-		els.checkout.style.display = service.checkoutUrl ? '' : 'none';
-		if (service.checkoutUrl) {
+
+		var hasFs = Boolean(service.checkoutUrl);
+		var hasPk = Boolean(service.privatEnabled && service.privatUrl);
+
+		els.fsBox.hidden = !hasFs;
+		if (hasFs) {
 			els.checkout.href = service.checkoutUrl;
 		}
-		if (['active', 'unlimited', 'expiring'].indexOf(service.state) !== -1) {
-			showMessage('Ліцензія Freemius уже активна.', true);
-		} else if (!service.checkoutUrl) {
-			showMessage('Для цієї послуги ще не налаштовано Freemius Checkout. Зверніться до адміністратора.');
+
+		els.pkBox.hidden = !hasPk;
+		if (hasPk) {
+			els.pkPayee.textContent = service.privatPayee ? ('Отримувач: ' + service.privatPayee) : '';
+			els.pkDetails.textContent = service.privatDetails || '';
+			els.pkTerm.textContent = service.privatTermLabel || '';
+			els.pkIdLabel.textContent = service.privatIdentity === 'domain'
+				? 'Домен вашого сайту (вкажіть у коментарі до платежу):'
+				: 'Ваш email (вкажіть у коментарі до платежу):';
+			els.pkIdentity.value = service.privatIdentity === 'domain' ? (D.siteDomain || '') : (D.userEmail || '');
+			els.pkCrimeaWrap.hidden = !service.privatBlockRussian;
+			els.pkFeedback.hidden = true;
+			els.pkFeedback.textContent = '';
+			els.pkAudio.hidden = true;
+			els.pkAudio.pause();
 		}
+
+		if (['active', 'unlimited', 'expiring'].indexOf(service.state) !== -1) {
+			showMessage('PRO-доступ уже активний.', true);
+		} else if (!hasFs && !hasPk) {
+			showMessage('Для цієї послуги ще не налаштовано спосіб оплати. Зверніться до адміністратора.');
+		}
+
 		modal.hidden = false;
 		document.body.classList.add('upb-lock');
 	}
@@ -44,17 +61,101 @@
 	function closeModal() {
 		if (!modal || modal.hidden) { return; }
 		modal.hidden = true;
+		if (els.pkAudio) { els.pkAudio.pause(); }
 		document.body.classList.remove('upb-lock');
+	}
+
+	function submitPrivat(event) {
+		event.preventDefault();
+		if (!currentService) { return; }
+		var identity = (els.pkIdentity.value || '').trim();
+		var crimeaEl = q('input[name="upb_crimea"]:checked', els.pkForm);
+		var crimea = crimeaEl ? crimeaEl.value : '';
+		if (currentService.privatBlockRussian && !crimea) {
+			els.pkFeedback.hidden = false;
+			els.pkFeedback.style.background = '#fee2e2';
+			els.pkFeedback.style.color = '#991b1b';
+			els.pkFeedback.textContent = 'Будь ласка, виберіть відповідь на питання «Чий Крим?».';
+			return;
+		}
+		els.pkFeedback.hidden = false;
+		els.pkFeedback.style.background = '#eff6ff';
+		els.pkFeedback.style.color = '#1e3a8a';
+		els.pkFeedback.textContent = 'Перевіряємо дані…';
+		els.pkAudio.hidden = true;
+
+		fetch(D.privatEndpoint, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				service: currentService.id,
+				identity: identity,
+				email: D.userEmail || (currentService.privatIdentity === 'email' ? identity : ''),
+				crimea: crimea
+			})
+		})
+		.then(function (r) { return r.json().then(function (data) { return { status: r.status, data: data }; }); })
+		.then(function (res) {
+			var d = res.data || {};
+			if (res.status >= 400 || d.blocked) {
+				els.pkFeedback.style.background = '#fee2e2';
+				els.pkFeedback.style.color = '#991b1b';
+				els.pkFeedback.textContent = d.message || 'Помилка перевірки.';
+				if (d.audio_url) {
+					els.pkAudio.src = d.audio_url;
+					els.pkAudio.hidden = false;
+					try { els.pkAudio.play(); } catch (e) {}
+				}
+				return;
+			}
+			els.pkFeedback.style.background = '#dcfce7';
+			els.pkFeedback.style.color = '#166534';
+			els.pkFeedback.innerHTML = '';
+			var p = document.createElement('p');
+			p.style.margin = '0 0 8px';
+			p.textContent = d.notice || 'Заявку створено.';
+			var a = document.createElement('a');
+			a.href = d.payment_url || currentService.privatUrl;
+			a.target = '_blank';
+			a.rel = 'noopener noreferrer';
+			a.className = 'upb-go';
+			a.style.display = 'inline-block';
+			a.style.background = '#15803d';
+			a.style.color = '#fff';
+			a.textContent = 'Відкрити Приват Конверт →';
+			els.pkFeedback.appendChild(p);
+			els.pkFeedback.appendChild(a);
+		})
+		.catch(function () {
+			els.pkFeedback.style.background = '#fee2e2';
+			els.pkFeedback.style.color = '#991b1b';
+			els.pkFeedback.textContent = 'Помилка з’єднання з сервером.';
+		});
 	}
 
 	function init() {
 		modal = document.getElementById('upb-modal');
 		if (!modal) { return; }
-		els.svc = q('[data-upb-svc]', modal);
-		els.price = q('[data-upb-price]', modal);
-		els.msg = q('[data-upb-msg]', modal);
-		els.body = q('[data-upb-body]', modal);
-		els.checkout = q('[data-upb-freemius]', modal);
+		els.svc          = q('[data-upb-svc]', modal);
+		els.price        = q('[data-upb-price]', modal);
+		els.msg          = q('[data-upb-msg]', modal);
+		els.body         = q('[data-upb-body]', modal);
+		els.fsBox        = q('[data-upb-fs-box]', modal);
+		els.checkout     = q('[data-upb-freemius]', modal);
+		els.pkBox        = q('[data-upb-pk-box]', modal);
+		els.pkPayee      = q('[data-upb-pk-payee]', modal);
+		els.pkDetails    = q('[data-upb-pk-details]', modal);
+		els.pkTerm       = q('[data-upb-pk-term]', modal);
+		els.pkIdLabel    = q('[data-upb-pk-id-label]', modal);
+		els.pkIdentity   = q('[data-upb-pk-identity]', modal);
+		els.pkCrimeaWrap = q('[data-upb-pk-crimea-wrap]', modal);
+		els.pkForm       = q('[data-upb-pk-form]', modal);
+		els.pkFeedback   = q('[data-upb-pk-feedback]', modal);
+		els.pkAudio      = q('[data-upb-pk-audio]', modal);
+
+		if (els.pkForm) {
+			els.pkForm.addEventListener('submit', submitPrivat);
+		}
 		document.addEventListener('click', function (event) {
 			var buy = event.target.closest ? event.target.closest('[data-upb-buy]') : null;
 			if (buy) {

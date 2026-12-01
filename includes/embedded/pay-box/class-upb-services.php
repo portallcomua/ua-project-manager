@@ -22,18 +22,31 @@ class UPB_Services {
 
 	public static function defaults() {
 		return array(
-			'service_type'    => 'license',
-			'slug'            => '',
-			'name'            => '',
-			'price'           => '',
-			'description'     => '',
-			'freemius_product_id' => '',
-			'freemius_plan_id' => '',
-			'freemius_checkout_url' => '',
-			'freemius_secret_key' => '',
-			'freemius_api_token' => '',
-			'days'            => 30,
-			'enabled'         => 1,
+			'service_type'                => 'license',
+			'slug'                        => '',
+			'name'                        => '',
+			'price'                       => '',
+			'description'                 => '',
+			'payment_mode'                => 'freemius',
+			'freemius_product_id'         => '',
+			'freemius_plan_id'            => '',
+			'freemius_checkout_url'       => '',
+			'freemius_secret_key'         => '',
+			'freemius_api_token'          => '',
+			'privat_konvert_enabled'      => 0,
+			'privat_konvert_url'          => '',
+			'privat_konvert_payee'        => '',
+			'privat_konvert_details'      => '',
+			'privat_konvert_comment'      => 'email',
+			'privat_konvert_identity'     => 'email',
+			'privat_konvert_term'         => 9999,
+			'privat_konvert_block_russian'=> 1,
+			'block_message'               => '',
+			'block_audio_url'             => '',
+			'whitelist_emails'            => '',
+			'whitelist_domains'           => '',
+			'days'                        => 9999,
+			'enabled'                     => 1,
 		);
 	}
 
@@ -42,24 +55,47 @@ class UPB_Services {
 		$in   = wp_unslash( $in );
 		$days = isset( $in['days'] ) ? absint( $in['days'] ) : 0;
 		if ( $days < 1 ) {
-			$days = 30;
+			$days = 9999;
 		}
 		if ( $days > 9999 ) {
 			$days = 9999;
 		}
+		$term = isset( $in['privat_konvert_term'] ) ? absint( $in['privat_konvert_term'] ) : 9999;
+		if ( ! in_array( $term, array( 30, 365, 9999 ), true ) ) {
+			$term = 9999;
+		}
+		$mode = sanitize_key( $in['payment_mode'] ?? '' );
+		if ( ! in_array( $mode, array( 'freemius', 'privat', 'both' ), true ) ) {
+			$has_fs = ! empty( $in['freemius_product_id'] ) || ! empty( $in['freemius_plan_id'] );
+			$has_pk = ! empty( $in['privat_konvert_enabled'] );
+			$mode = ( $has_fs && $has_pk ) ? 'both' : ( $has_pk ? 'privat' : 'freemius' );
+		}
 		return array(
-			'service_type'    => in_array( sanitize_key( $in['service_type'] ?? 'license' ), array( 'license', 'advertising' ), true ) ? sanitize_key( $in['service_type'] ?? 'license' ) : 'license',
-			'slug'            => sanitize_title( isset( $in['slug'] ) ? $in['slug'] : '' ),
-			'name'            => sanitize_text_field( isset( $in['name'] ) ? $in['name'] : '' ),
-			'price'           => sanitize_text_field( isset( $in['price'] ) ? $in['price'] : '' ),
-			'description'     => sanitize_textarea_field( isset( $in['description'] ) ? $in['description'] : '' ),
-			'freemius_product_id' => sanitize_text_field( isset( $in['freemius_product_id'] ) ? $in['freemius_product_id'] : '' ),
-			'freemius_plan_id' => sanitize_text_field( isset( $in['freemius_plan_id'] ) ? $in['freemius_plan_id'] : '' ),
-			'freemius_checkout_url' => esc_url_raw( trim( isset( $in['freemius_checkout_url'] ) ? $in['freemius_checkout_url'] : '' ), array( 'http', 'https' ) ),
-			'freemius_secret_key' => sanitize_text_field( isset( $in['freemius_secret_key'] ) ? $in['freemius_secret_key'] : '' ),
-			'freemius_api_token' => sanitize_text_field( isset( $in['freemius_api_token'] ) ? $in['freemius_api_token'] : '' ),
-			'days'            => $days,
-			'enabled'         => ! empty( $in['enabled'] ) ? 1 : 0,
+			'service_type'                 => in_array( sanitize_key( $in['service_type'] ?? 'license' ), array( 'license', 'advertising' ), true ) ? sanitize_key( $in['service_type'] ?? 'license' ) : 'license',
+			'slug'                         => sanitize_title( isset( $in['slug'] ) ? $in['slug'] : '' ),
+			'name'                         => sanitize_text_field( isset( $in['name'] ) ? $in['name'] : '' ),
+			'price'                        => sanitize_text_field( isset( $in['price'] ) ? $in['price'] : '' ),
+			'description'                  => sanitize_textarea_field( isset( $in['description'] ) ? $in['description'] : '' ),
+			'payment_mode'                 => $mode,
+			'freemius_product_id'          => sanitize_text_field( isset( $in['freemius_product_id'] ) ? $in['freemius_product_id'] : '' ),
+			'freemius_plan_id'             => sanitize_text_field( isset( $in['freemius_plan_id'] ) ? $in['freemius_plan_id'] : '' ),
+			'freemius_checkout_url'        => esc_url_raw( trim( isset( $in['freemius_checkout_url'] ) ? $in['freemius_checkout_url'] : '' ), array( 'http', 'https' ) ),
+			'freemius_secret_key'          => sanitize_text_field( isset( $in['freemius_secret_key'] ) ? $in['freemius_secret_key'] : '' ),
+			'freemius_api_token'           => sanitize_text_field( isset( $in['freemius_api_token'] ) ? $in['freemius_api_token'] : '' ),
+			'privat_konvert_enabled'       => ( ! empty( $in['privat_konvert_enabled'] ) || in_array( $mode, array( 'privat', 'both' ), true ) ) ? 1 : 0,
+			'privat_konvert_url'           => esc_url_raw( trim( isset( $in['privat_konvert_url'] ) ? $in['privat_konvert_url'] : '' ), array( 'http', 'https' ) ),
+			'privat_konvert_payee'         => sanitize_text_field( isset( $in['privat_konvert_payee'] ) ? $in['privat_konvert_payee'] : '' ),
+			'privat_konvert_details'       => sanitize_textarea_field( isset( $in['privat_konvert_details'] ) ? $in['privat_konvert_details'] : '' ),
+			'privat_konvert_comment'       => ( isset( $in['privat_konvert_comment'] ) && 'domain' === $in['privat_konvert_comment'] ) ? 'domain' : 'email',
+			'privat_konvert_identity'      => ( isset( $in['privat_konvert_identity'] ) && 'domain' === $in['privat_konvert_identity'] ) ? 'domain' : 'email',
+			'privat_konvert_term'          => $term,
+			'privat_konvert_block_russian' => ! empty( $in['privat_konvert_block_russian'] ) ? 1 : 0,
+			'block_message'                => sanitize_textarea_field( isset( $in['block_message'] ) ? $in['block_message'] : '' ),
+			'block_audio_url'              => esc_url_raw( trim( isset( $in['block_audio_url'] ) ? $in['block_audio_url'] : '' ), array( 'http', 'https' ) ),
+			'whitelist_emails'             => sanitize_textarea_field( isset( $in['whitelist_emails'] ) ? $in['whitelist_emails'] : '' ),
+			'whitelist_domains'            => sanitize_textarea_field( isset( $in['whitelist_domains'] ) ? $in['whitelist_domains'] : '' ),
+			'days'                         => $days,
+			'enabled'                      => ! empty( $in['enabled'] ) ? 1 : 0,
 		);
 	}
 
@@ -69,37 +105,40 @@ class UPB_Services {
 		if ( '' === $slug ) {
 			return null;
 		}
+		$best = null;
+		$best_score = -1;
 		foreach ( self::all() as $svc ) {
 			if ( ( $svc['service_type'] ?? 'license' ) !== 'license' ) { continue; }
 			if ( isset( $svc['slug'] ) && $svc['slug'] === $slug ) {
+				$score = 0;
+				if ( ! empty( $svc['enabled'] ) ) { $score += 10; }
+				if ( ! empty( $svc['freemius_product_id'] ) && ! empty( $svc['freemius_plan_id'] ) && ! empty( $svc['freemius_secret_key'] ) ) { $score += 50; }
+				if ( ! empty( $svc['privat_konvert_enabled'] ) && ! empty( $svc['privat_konvert_url'] ) ) { $score += 20; }
+				if ( $score > $best_score ) {
+					$best = $svc;
+					$best_score = $score;
+				}
+			}
+		}
+		return $best;
+	}
+
+	/** Пошук послуги за точною назвою (без урахування регістру). */
+	public static function by_name( $name ) {
+		$needle = mb_strtolower( trim( preg_replace( '/\s+/u', ' ', (string) $name ) ), 'UTF-8' );
+		if ( '' === $needle ) {
+			return null;
+		}
+		foreach ( self::all() as $svc ) {
+			if ( ( $svc['service_type'] ?? 'license' ) !== 'license' ) {
+				continue;
+			}
+			$svc_name = mb_strtolower( trim( preg_replace( '/\s+/u', ' ', (string) ( $svc['name'] ?? '' ) ) ), 'UTF-8' );
+			if ( $svc_name === $needle ) {
 				return $svc;
 			}
 		}
 		return null;
-	}
-
-	/** Find a service by its exact normalized display name, preferring the configured Freemius record. */
-	public static function by_name( $name ) {
-		$normalize = function ( $value ) {
-			$value = trim( preg_replace( '/\\s+/u', ' ', (string) $value ) );
-			return function_exists( 'mb_strtolower' ) ? mb_strtolower( $value, 'UTF-8' ) : strtolower( $value );
-		};
-		$needle = $normalize( $name );
-		if ( '' === $needle ) { return null; }
-		$best = null;
-		$best_score = -1;
-		foreach ( self::all() as $service ) {
-			if ( ( $service['service_type'] ?? 'license' ) !== 'license' ) { continue; }
-			if ( $normalize( $service['name'] ?? '' ) !== $needle ) { continue; }
-			$score = 0;
-			if ( ! empty( $service['freemius_product_id'] ) && ! empty( $service['freemius_plan_id'] ) && ! empty( $service['freemius_secret_key'] ) ) { $score += 2; }
-			if ( ! empty( $service['freemius_api_token'] ) ) { $score++; }
-			if ( null === $best || $score > $best_score || ( $score === $best_score && (int) ( $service['id'] ?? 0 ) < (int) ( $best['id'] ?? 0 ) ) ) {
-				$best = $service;
-				$best_score = $score;
-			}
-		}
-		return $best;
 	}
 
 	/** Автореєстрація проекту іншим плагіном (ідемпотентно). Повертає ID. */

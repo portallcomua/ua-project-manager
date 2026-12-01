@@ -258,9 +258,10 @@ class UAPM_Mailings {
             }
 
             $name = sanitize_text_field($recipient->name ?? '');
+            $site_host = wp_parse_url(home_url('/'), PHP_URL_HOST) ?: '';
             $message = str_replace(
-                array('{{name}}', '{{email}}'),
-                array(esc_html($name), esc_html($email)),
+                array('{{name}}', '{{email}}', '{email}', '{domain}', '{url}', '{site_title}'),
+                array(esc_html($name), esc_html($email), esc_html($email), esc_html($site_host), esc_url(home_url('/')), esc_html(get_bloginfo('name') ?: 'UAServer')),
                 $mailing->message
             );
 
@@ -302,7 +303,38 @@ class UAPM_Mailings {
             wp_die('Недостатньо прав.');
         }
 
+        if (function_exists('wp_enqueue_media')) {
+            wp_enqueue_media();
+        }
         $mailings = self::get_all();
+        global $wpdb;
+        $saved_templates = array();
+        $cmsf_tpl_table = $wpdb->prefix . 'cmsf_templates';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($cmsf_tpl_table))) === $cmsf_tpl_table) {
+            $rows = $wpdb->get_results("SELECT id, name, topic, subject, body, is_html FROM {$cmsf_tpl_table} ORDER BY topic ASC, name ASC LIMIT 200", ARRAY_A);
+            foreach ((array) $rows as $row) {
+                $saved_templates['cmsf:' . (int) $row['id']] = array(
+                    'id' => 'cmsf:' . (int) $row['id'],
+                    'label' => (!empty($row['topic']) ? '[' . $row['topic'] . '] ' : '') . $row['name'],
+                    'name' => (string) $row['name'],
+                    'subject' => (string) $row['subject'],
+                    'body' => (string) $row['body'],
+                );
+            }
+        }
+        $uapm_tpls = get_option('uapm_email_templates', array());
+        if (is_array($uapm_tpls)) {
+            foreach ($uapm_tpls as $tid => $tpl) {
+                if (!is_array($tpl) || empty($tpl['name'])) continue;
+                $saved_templates['uapm:' . $tid] = array(
+                    'id' => 'uapm:' . $tid,
+                    'label' => '[UAPM] ' . $tpl['name'],
+                    'name' => (string) $tpl['name'],
+                    'subject' => (string) ($tpl['subject'] ?? ''),
+                    'body' => (string) ($tpl['body'] ?? ''),
+                );
+            }
+        }
 
         echo '<div class="wrap uapm-admin">';
         if (class_exists('UAPM_Admin')) { UAPM_Admin::render_breadcrumb('Збір і розсилка', 'Розсилки проєктів'); }
@@ -322,6 +354,11 @@ class UAPM_Mailings {
         wp_nonce_field('uapm_save_mailing');
 
         echo '<table class="form-table">';
+        echo '<tr><th><label for="uapm-mailing-template">Готовий шаблон листа</label></th><td><select id="uapm-mailing-template" class="regular-text"><option value="">— Оберіть збережений шаблон (необов’язково) —</option>';
+        foreach ($saved_templates as $tid => $tpl) {
+            echo '<option value="' . esc_attr($tid) . '">' . esc_html($tpl['label']) . '</option>';
+        }
+        echo '</select> <button type="button" class="button" id="uapm-apply-mailing-template">Застосувати шаблон</button> <a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-finder-templates')) . '">Керувати шаблонами</a></td></tr>';
         echo '<tr><th><label for="uapm-mailing-name">Назва</label></th><td><input required class="regular-text" id="uapm-mailing-name" name="name"></td></tr>';
         echo '<tr><th><label for="uapm-mailing-subject">Тема листа</label></th><td><input required class="regular-text" id="uapm-mailing-subject" name="subject"></td></tr>';
         $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
@@ -343,7 +380,7 @@ class UAPM_Mailings {
             echo '<option value="cmsfc_list:' . (int) $lst->id . '">Список контактів Finder: ' . esc_html($lst->name) . '</option>';
         }
         echo '</select></td></tr>';
-        echo '<tr><th><label for="uapm-mailing-message">Текст</label></th><td><textarea required class="large-text" rows="10" id="uapm-mailing-message" name="message"></textarea><p class="description">Мітки: {{name}}, {{email}}.</p></td></tr>';
+        echo '<tr><th><label for="uapm-mailing-message">Текст (HTML або текст)</label></th><td><div style="margin-bottom:6px;display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="button" id="uapm-mailing-media">🖼️ Вставити фото з медіатеки</button><button type="button" class="button" id="uapm-mailing-img-url">🔗 Картинка за URL</button></div><textarea required class="large-text" rows="10" id="uapm-mailing-message" name="message"></textarea><p class="description">Мітки: {{name}}, {{email}}, {domain}, {url}, {site_title}. Можна вставляти HTML-теги та зображення &lt;img&gt;.</p></td></tr>';
         echo '</table>';
 
         submit_button('Зберегти чернетку');
@@ -380,6 +417,8 @@ class UAPM_Mailings {
             echo '<tr><td colspan="7">Розсилок поки немає.</td></tr>';
         }
 
-        echo '</tbody></table></div>';
+        echo '</tbody></table>';
+        echo '<script>(function(){var tpls=' . wp_json_encode($saved_templates) . ';var sel=document.getElementById("uapm-mailing-template");var btn=document.getElementById("uapm-apply-mailing-template");function applyTpl(){if(!sel||!sel.value||!tpls[sel.value])return;var t=tpls[sel.value];var n=document.getElementById("uapm-mailing-name");var s=document.getElementById("uapm-mailing-subject");var m=document.getElementById("uapm-mailing-message");if(n&&!n.value)n.value=t.name||"";if(s)s.value=t.subject||"";if(m)m.value=t.body||"";}if(btn)btn.addEventListener("click",applyTpl);if(sel)sel.addEventListener("change",applyTpl);function ins(html){var m=document.getElementById("uapm-mailing-message");if(!m)return;var st=m.selectionStart||m.value.length,en=m.selectionEnd||m.value.length;m.value=m.value.slice(0,st)+html+m.value.slice(en);}var mb=document.getElementById("uapm-mailing-media");if(mb)mb.addEventListener("click",function(){if(!window.wp||!wp.media){alert("Медіатека недоступна.");return;}var f=wp.media({title:"Зображення для розсилки",button:{text:"Вставити"},multiple:false,library:{type:"image"}});f.on("select",function(){var a=f.state().get("selection").first().toJSON();ins("<img src=\""+a.url+"\" alt=\""+(a.alt||"")+"\" style=\"max-width:100%;height:auto;\" />");});f.open();});var ub=document.getElementById("uapm-mailing-img-url");if(ub)ub.addEventListener("click",function(){var u=prompt("URL зображення (https://...):","https://");if(u&&/^https?:\/\//i.test(u.trim()))ins("<img src=\""+u.trim()+"\" alt=\"\" style=\"max-width:100%;height:auto;\" />");});})();</script>';
+        echo '</div>';
     }
 }

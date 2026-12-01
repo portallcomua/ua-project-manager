@@ -27,6 +27,7 @@ class UAPM_Import {
                     'documentation_url' => 'Документація',
                     'github_repository' => 'GitHub репозиторій',
                     'github_branch' => 'GitHub гілка',
+                    'wporg_url' => 'WordPress.org URL',
                     'logo_url' => 'URL логотипа',
                 ),
             ),
@@ -45,6 +46,46 @@ class UAPM_Import {
                     'status' => 'Статус',
                     'mailing_consent' => 'Згода на розсилку',
                     'notes' => 'Нотатки',
+                ),
+            ),
+            'payments' => array(
+                'label' => 'Платежі (оплати)',
+                'table' => 'uapm_payments',
+                'unique' => 'id',
+                'required' => array('customer_email', 'amount'),
+                'fields' => array(
+                    'id' => 'ID платежу (для оновлення)',
+                    'project_id' => 'Проєкт ID',
+                    'customer_email' => 'Email платника',
+                    'amount' => 'Сума',
+                    'received_amount' => 'Отримано',
+                    'currency' => 'Валюта',
+                    'payment_status' => 'Статус платежу (paid/pending)',
+                    'activation_status' => 'Статус PRO (active/pending/revoked)',
+                    'activation_target' => 'Ціль активації (домен/email)',
+                    'activation_type' => 'Тип активації (domain/email)',
+                ),
+            ),
+            'paybox_services' => array(
+                'label' => 'Послуги Pay Box',
+                'table' => 'option:upb_services',
+                'unique' => 'slug',
+                'required' => array('slug', 'name'),
+                'fields' => array(
+                    'slug' => 'Slug',
+                    'name' => 'Назва',
+                    'service_type' => 'Тип послуги (license/advertising)',
+                    'payment_mode' => 'Спосіб оплати (freemius/privat/both)',
+                    'price' => 'Ціна',
+                    'freemius_product_id' => 'Freemius Product ID',
+                    'freemius_plan_id' => 'Freemius Plan ID',
+                    'freemius_checkout_url' => 'Freemius Checkout URL',
+                    'privat_konvert_enabled' => 'Privat Konvert увімкнено (1/0)',
+                    'privat_konvert_url' => 'Посилання Privat Konvert',
+                    'privat_konvert_payee' => 'Отримувач Privat Konvert',
+                    'privat_konvert_term' => 'Термін (30/365/9999)',
+                    'privat_konvert_identity' => 'Ідентифікація (email/domain)',
+                    'enabled' => 'Увімкнено (1/0)',
                 ),
             ),
         );
@@ -114,6 +155,28 @@ class UAPM_Import {
             'customer_type' => array('customertype', 'типклієнта'),
             'mailing_consent' => array('mailingconsent', 'розсилка', 'згоданарозсилку'),
             'notes' => array('notes', 'нотатки', 'примітки'),
+            'wporg_url' => array('wporgurl', 'wordpressorg', 'wordpressorgurl'),
+            'customer_email' => array('email', 'customeremail', 'emailплатника'),
+            'amount' => array('amount', 'сума'),
+            'received_amount' => array('receivedamount', 'отримано'),
+            'currency' => array('currency', 'валюта'),
+            'payment_status' => array('paymentstatus', 'статусплатежу'),
+            'activation_status' => array('activationstatus', 'pro', 'статусpro'),
+            'activation_target' => array('activationtarget', 'цільактивації'),
+            'activation_type' => array('activationtype', 'типцілі', 'типактивації'),
+            'project_id' => array('projectid', 'проєкт', 'проектid'),
+            'payment_mode' => array('paymentmode', 'спосібоплати'),
+            'price' => array('price', 'ціна'),
+            'freemius_product_id' => array('freemiusproductid'),
+            'freemius_plan_id' => array('freemiusplanid'),
+            'freemius_checkout_url' => array('freemiuscheckouturl'),
+            'privat_konvert_enabled' => array('privatkonvertenabled', 'privatkonvertувімкнено'),
+            'privat_konvert_url' => array('privatkonverturl', 'посиланняprivatkonvert'),
+            'privat_konvert_payee' => array('privatkonvertpayee', 'отримувачprivatkonvert'),
+            'privat_konvert_term' => array('privatkonvertterm', 'термінднів', 'термін'),
+            'privat_konvert_identity' => array('privatkonvertidentity', 'ідентифікаціяemaildomain', 'ідентифікація'),
+            'enabled' => array('enabled', 'увімкнено'),
+            'service_type' => array('servicetype', 'типпослуги'),
         );
     }
 
@@ -301,7 +364,56 @@ class UAPM_Import {
                 }
             }
 
-            if ($type === 'projects') {
+            if ($type === 'paybox_services') {
+                $slug = sanitize_title($record['slug'] ?? '');
+                if (!$slug || !class_exists('UAPM\\PayBox\\UPB_Services')) {
+                    $skipped++;
+                    continue;
+                }
+                $existing_svc = \UAPM\PayBox\UPB_Services::by_slug($slug);
+                $all_svcs = \UAPM\PayBox\UPB_Services::all();
+                if ($existing_svc && !empty($existing_svc['id'])) {
+                    $merged = array_merge($existing_svc, $record);
+                    $all_svcs[(int) $existing_svc['id']] = \UAPM\PayBox\UPB_Services::sanitize($merged);
+                    $all_svcs[(int) $existing_svc['id']]['id'] = (int) $existing_svc['id'];
+                    update_option('upb_services', $all_svcs);
+                    $updated++;
+                } else {
+                    \UAPM\PayBox\UPB_Services::register($slug, $record['name'], $record);
+                    $inserted++;
+                }
+                continue;
+            } elseif ($type === 'payments') {
+                if (!is_email($record['customer_email'] ?? '')) {
+                    $skipped++;
+                    continue;
+                }
+                $record['project_id'] = absint($record['project_id'] ?? 0);
+                $record['amount'] = (float) str_replace(',', '.', (string) ($record['amount'] ?? 0));
+                $record['received_amount'] = isset($record['received_amount']) ? (float) str_replace(',', '.', (string) $record['received_amount']) : $record['amount'];
+                if (empty($record['currency'])) $record['currency'] = 'UAH';
+                if (empty($record['payment_status'])) $record['payment_status'] = 'paid';
+                if (empty($record['activation_status'])) $record['activation_status'] = ($record['payment_status'] === 'paid' ? 'active' : 'pending');
+                $pid_existing = !empty($record['id']) ? absint($record['id']) : 0;
+                unset($record['id']);
+                $now = current_time('mysql');
+                if ($pid_existing && $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} WHERE id=%d", $pid_existing))) {
+                    $record['updated_at'] = $now;
+                    $wpdb->update($table, $record, array('id' => $pid_existing));
+                    $updated++;
+                } else {
+                    $record += array('payment_method' => 'csv_import', 'activation_target' => $record['activation_target'] ?? $record['customer_email'], 'activation_type' => $record['activation_type'] ?? 'email', 'created_at' => $now, 'updated_at' => $now);
+                    $wpdb->insert($table, $record);
+                    if ($wpdb->insert_id) $inserted++;
+                    else $skipped++;
+                }
+                continue;
+            } elseif ($type === 'projects') {
+                $wporg_meta = '';
+                if (isset($record['wporg_url'])) {
+                    $wporg_meta = esc_url_raw($record['wporg_url']);
+                    unset($record['wporg_url']);
+                }
                 $record['project_key'] = sanitize_title($record['project_key']);
                 if (!$record['project_key']) {
                     $skipped++;
@@ -338,6 +450,9 @@ class UAPM_Import {
                     $errors[] = 'Рядок ' . ($row_index + 2) . ': ' . $wpdb->last_error;
                 } else {
                     $updated++;
+                    if ($type === 'projects' && !empty($wporg_meta) && class_exists('UAPM_Projects')) {
+                        UAPM_Projects::save_meta(absint($existing_id), array('wporg_url' => $wporg_meta));
+                    }
                 }
             } else {
                 if ($type === 'projects') {
@@ -374,6 +489,9 @@ class UAPM_Import {
                     $errors[] = 'Рядок ' . ($row_index + 2) . ': ' . $wpdb->last_error;
                 } else {
                     $inserted++;
+                    if ($type === 'projects' && !empty($wporg_meta) && class_exists('UAPM_Projects')) {
+                        UAPM_Projects::save_meta(absint($wpdb->insert_id), array('wporg_url' => $wporg_meta));
+                    }
                 }
             }
         }
@@ -404,7 +522,7 @@ class UAPM_Import {
 
         $types = self::types();
         $last = get_option('uapm_last_import', array());
-        echo '<div class="wrap uapm-wrap"><h1>Імпорт даних</h1>';
+        echo '<div class="wrap uapm-wrap">'; if (class_exists('UAPM_Admin')) { UAPM_Admin::render_breadcrumb('Налаштування', 'Імпорт / Експорт даних'); } echo '<h1>Імпорт даних <a class="page-title-action" href="' . esc_url(admin_url('admin.php?page=uapm-export')) . '">Експорт CSV та шаблони</a></h1>';
 
         if (!empty($_GET['uapm_import_error'])) {
             echo '<div class="notice notice-error"><p>' . esc_html(rawurldecode(wp_unslash($_GET['uapm_import_error']))) . '</p></div>';

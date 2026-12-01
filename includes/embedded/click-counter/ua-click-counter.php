@@ -157,6 +157,44 @@ class UACC_Embedded {
     }
 
     /* ---------- Допоміжні ---------- */
+
+    public static function get_project_buttons($project_id) {
+        global $wpdb;
+        $project_id = absint($project_id);
+        $posts = get_posts(array(
+            'post_type'      => self::CPT,
+            'post_status'    => 'publish',
+            'numberposts'    => 100,
+            'meta_key'       => '_uacc_project_id',
+            'meta_value'     => $project_id,
+            'orderby'        => 'ID',
+            'order'          => 'DESC',
+        ));
+        $out = array();
+        foreach ((array) $posts as $p) {
+            $out[] = array(
+                'id'     => (int) $p->ID,
+                'title'  => $p->post_title,
+                'text'   => (string) get_post_meta($p->ID, '_uacc_text', true),
+                'url'    => (string) get_post_meta($p->ID, '_uacc_url', true),
+                'clicks' => self::get_counter($p->ID),
+                'emails' => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->prefix}uacc_emails WHERE button_id=%d", $p->ID)),
+            );
+        }
+        return $out;
+    }
+
+    public static function project_summary_counts($project_id) {
+        $buttons = self::get_project_buttons($project_id);
+        $clicks = 0;
+        $emails = 0;
+        foreach ($buttons as $b) {
+            $clicks += (int) $b['clicks'];
+            $emails += (int) $b['emails'];
+        }
+        return array('buttons' => count($buttons), 'clicks' => $clicks, 'emails' => $emails);
+    }
+
     static function get_counter($id) {
         global $wpdb;
         return (int) $wpdb->get_var($wpdb->prepare(
@@ -393,7 +431,12 @@ JS;
         update_post_meta($new_id, '_uacc_bg', $bg);
         update_post_meta($new_id, '_uacc_fg', $fg);
         update_post_meta($new_id, '_uacc_project_id', absint($_POST['project_id'] ?? 0));
-        wp_safe_redirect(admin_url('admin.php?page=uacc&uacc_msg=' . rawurlencode($id ? 'Кнопку оновлено.' : 'Кнопку створено.')));
+        $redirect_to = !empty($_POST['redirect_to']) ? esc_url_raw(wp_unslash($_POST['redirect_to'])) : '';
+        if ($redirect_to && strpos($redirect_to, admin_url()) === 0) {
+            wp_safe_redirect(add_query_arg('uacc_msg', rawurlencode($id ? 'Кнопку оновлено.' : 'Кнопку створено.'), $redirect_to));
+        } else {
+            wp_safe_redirect(admin_url('admin.php?page=uacc&uacc_msg=' . rawurlencode($id ? 'Кнопку оновлено.' : 'Кнопку створено.')));
+        }
         exit;
     }
 
@@ -406,7 +449,12 @@ JS;
         $wpdb->delete($wpdb->prefix . 'uacc_emails', ['button_id' => $id]);
         $wpdb->delete($wpdb->prefix . 'uacc_counters', ['button_id' => $id]);
         wp_delete_post($id, true);
-        wp_safe_redirect(admin_url('admin.php?page=uacc&uacc_msg=' . rawurlencode('Кнопку видалено.')));
+        $redirect_to = !empty($_GET['redirect_to']) ? esc_url_raw(wp_unslash($_GET['redirect_to'])) : '';
+        if ($redirect_to && strpos($redirect_to, admin_url()) === 0) {
+            wp_safe_redirect(add_query_arg('uacc_msg', rawurlencode('Кнопку видалено.'), $redirect_to));
+        } else {
+            wp_safe_redirect(admin_url('admin.php?page=uacc&uacc_msg=' . rawurlencode('Кнопку видалено.')));
+        }
         exit;
     }
 

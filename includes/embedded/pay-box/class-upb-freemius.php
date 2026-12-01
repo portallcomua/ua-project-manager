@@ -274,6 +274,112 @@ class UPB_Freemius {
 		);
 	}
 
+	/** Check if email or domain is explicitly whitelisted on the Pay Box service. */
+	public static function is_whitelisted( $service_id, $email = '', $domain = '' ) {
+		$svc = UPB_Services::get( (int) $service_id );
+		if ( ! $svc ) {
+			return false;
+		}
+		$email = strtolower( sanitize_email( (string) $email ) );
+		if ( '' !== $email && ! empty( $svc['whitelist_emails'] ) ) {
+			$list = preg_split( '/[\r\n,;\s]+/', strtolower( (string) $svc['whitelist_emails'] ) );
+			if ( in_array( $email, array_filter( array_map( 'trim', (array) $list ) ), true ) ) {
+				return true;
+			}
+		}
+		$domain = self::normalize_domain( $domain );
+		if ( '' !== $domain && ! empty( $svc['whitelist_domains'] ) ) {
+			$list = preg_split( '/[\r\n,;\s]+/', strtolower( (string) $svc['whitelist_domains'] ) );
+			foreach ( (array) $list as $item ) {
+				$clean = self::normalize_domain( $item );
+				if ( '' !== $clean && $clean === $domain ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	public static function normalize_domain( $value ) {
+		$value = trim( (string) $value );
+		if ( '' === $value ) {
+			return '';
+		}
+		if ( strpos( $value, '://' ) === false ) {
+			$value = 'https://' . $value;
+		}
+		$host = wp_parse_url( $value, PHP_URL_HOST );
+		if ( ! $host ) {
+			return '';
+		}
+		$host = strtolower( preg_replace( '/^www\./i', '', trim( $host, '.' ) ) );
+		if ( ! preg_match( '/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i', $host ) ) {
+			return '';
+		}
+		return $host;
+	}
+
+	/** Activate a confirmed Privat Konvert or gifted PRO license in upb_licenses. */
+	public static function activate_manual_license( $service_id, $target, $type = 'email', $term_days = 9999, $amount = 0, $currency = 'UAH', $environment = 'privat_konvert' ) {
+		global $wpdb;
+		$service_id = absint( $service_id );
+		$type       = ( 'domain' === $type ) ? 'domain' : 'email';
+		$target_key = ( 'domain' === $type )
+			? ( ( $d = self::normalize_domain( $target ) ) ? 'domain:' . $d : '' )
+			: strtolower( sanitize_email( (string) $target ) );
+		if ( ! $service_id || '' === $target_key ) {
+			return false;
+		}
+		$term_days  = (int) $term_days;
+		$expires    = ( $term_days <= 0 || $term_days >= 9999 ) ? 0 : ( time() + ( $term_days * DAY_IN_SECONDS ) );
+		$license_id = sanitize_key( $environment ) . '_' . substr( md5( $service_id . '|' . $target_key ), 0, 12 );
+		$table      = self::license_table();
+		$existing   = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND license_id=%s LIMIT 1",
+			$service_id,
+			$target_key,
+			$license_id
+		) );
+		$record = array(
+			'service_id'       => $service_id,
+			'license_id'       => $license_id,
+			'email'            => $target_key,
+			'status'           => 'active',
+			'expires'          => $expires,
+			'environment'      => sanitize_key( $environment ),
+			'payment_amount'   => max( 0, (float) $amount ),
+			'payment_currency' => substr( strtoupper( sanitize_text_field( (string) $currency ) ), 0, 10 ),
+			'updated_at'       => current_time( 'mysql', true ),
+		);
+		if ( $existing ) {
+			$wpdb->update( $table, $record, array( 'id' => (int) $existing->id ) );
+		} else {
+			$record['license_hash'] = '';
+			$record['created_at']   = current_time( 'mysql', true );
+			$wpdb->insert( $table, $record );
+		}
+		return true;
+	}
+
+	/** Revoke manual/Privat Konvert license in upb_licenses. */
+	public static function revoke_manual_license( $service_id, $target, $type = 'email' ) {
+		global $wpdb;
+		$service_id = absint( $service_id );
+		$target_key = ( 'domain' === $type )
+			? ( ( $d = self::normalize_domain( $target ) ) ? 'domain:' . $d : '' )
+			: strtolower( sanitize_email( (string) $target ) );
+		if ( ! $service_id || '' === $target_key ) {
+			return false;
+		}
+		$table = self::license_table();
+		return false !== $wpdb->query( $wpdb->prepare(
+			"UPDATE {$table} SET status='revoked', updated_at=%s WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND environment IN ('privat_konvert','manual','whitelist','gift')",
+			current_time( 'mysql', true ),
+			$service_id,
+			$target_key
+		) );
+	}
+
 	/** Return the newest currently valid license for a purchaser email and service. */
 	public static function get_email_license( $service_id, $email ) {
 		global $wpdb;
@@ -281,10 +387,30 @@ class UPB_Freemius {
 		if ( ! $service_id || ! is_email( $email ) ) {
 			return null;
 		}
+		if ( self::is_whitelisted( $service_id, $email, '' ) ) {
+			return (object) array( 'status' => 'active', 'expires' => 0, 'environment' => 'whitelist' );
+		}
 		$table = self::license_table();
 		return $wpdb->get_row( $wpdb->prepare(
-			"SELECT status, expires, environment FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','0','') OR environment IS NULL) ORDER BY updated_at DESC, id DESC LIMIT 1",
+			"SELECT status, expires, environment FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','privat_konvert','manual','gift','whitelist','0','') OR environment IS NULL) ORDER BY updated_at DESC, id DESC LIMIT 1",
 			(int) $service_id, $email, time()
+		) );
+	}
+
+	/** Return the newest currently valid license for a domain and service. */
+	public static function get_domain_license( $service_id, $domain ) {
+		global $wpdb;
+		$domain = self::normalize_domain( $domain );
+		if ( ! $service_id || '' === $domain ) {
+			return null;
+		}
+		if ( self::is_whitelisted( $service_id, '', $domain ) ) {
+			return (object) array( 'status' => 'active', 'expires' => 0, 'environment' => 'whitelist' );
+		}
+		$table = self::license_table();
+		return $wpdb->get_row( $wpdb->prepare(
+			"SELECT status, expires, environment FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','privat_konvert','manual','gift','whitelist','0','') OR environment IS NULL) ORDER BY updated_at DESC, id DESC LIMIT 1",
+			(int) $service_id, 'domain:' . $domain, time()
 		) );
 	}
 
@@ -292,10 +418,13 @@ class UPB_Freemius {
 		return (bool) self::get_email_license( $service_id, $email );
 	}
 
+	public static function is_domain_active( $service_id, $domain ) {
+		return (bool) self::get_domain_license( $service_id, $domain );
+	}
+
 	/**
 	 * Public PRO status check.
-	 * New clients authenticate by the purchaser email supplied to Freemius
-	 * Checkout; legacy clients may continue to validate a license key.
+	 * Supports purchaser email, normalized site domain, or legacy license key.
 	 */
 	public static function license_status( \WP_REST_Request $request ) {
 		$service_param = sanitize_text_field( (string) $request->get_param( 'service' ) );
@@ -304,12 +433,16 @@ class UPB_Freemius {
 			return new \WP_REST_Response( array( 'valid' => false, 'message' => 'Service is required.' ), 400 );
 		}
 
-		$email = sanitize_email( (string) $request->get_param( 'email' ) );
+		$email  = sanitize_email( (string) $request->get_param( 'email' ) );
+		$domain = self::normalize_domain( (string) $request->get_param( 'domain' ) );
 		global $wpdb;
 		$table = self::license_table();
 
 		if ( $email && is_email( $email ) ) {
 			$row = self::get_email_license( $service_id, $email );
+			if ( ! $row && $domain ) {
+				$row = self::get_domain_license( $service_id, $domain );
+			}
 			$valid = (bool) $row;
 			return new \WP_REST_Response( array(
 				'valid'       => (bool) $valid,
@@ -321,13 +454,27 @@ class UPB_Freemius {
 			), 200 );
 		}
 
+		if ( '' !== $domain ) {
+			$row = self::get_domain_license( $service_id, $domain );
+			$valid = (bool) $row;
+			return new \WP_REST_Response( array(
+				'valid'       => (bool) $valid,
+				'status'      => $row ? $row->status : 'not_found',
+				'expires'     => $row && (int) $row->expires ? (int) $row->expires : 0,
+				'lifetime'    => $row ? ( 0 === (int) $row->expires ) : false,
+				'environment' => $row && ! empty( $row->environment ) ? $row->environment : 'production',
+				'method'      => 'domain',
+			), 200 );
+		}
+
 		$key = trim( (string) $request->get_param( 'license_key' ) );
 		if ( '' === $key ) {
-			return new \WP_REST_Response( array( 'valid' => false, 'message' => 'A valid purchaser email is required.' ), 400 );
+			return new \WP_REST_Response( array( 'valid' => false, 'message' => 'A valid purchaser email or domain is required.' ), 400 );
 		}
+
 		$hash = hash_hmac( 'sha256', $key, wp_salt( 'auth' ) );
 		$row = $wpdb->get_row( $wpdb->prepare(
-			"SELECT status, expires, environment FROM {$table} WHERE service_id=%d AND license_hash=%s AND (environment IN ('production','live','0','') OR environment IS NULL) ORDER BY id DESC LIMIT 1",
+			"SELECT status, expires, environment FROM {$table} WHERE service_id=%d AND license_hash=%s AND (environment IN ('production','live','privat_konvert','0','') OR environment IS NULL) ORDER BY id DESC LIMIT 1",
 			$service_id,
 			$hash
 		) );
@@ -342,60 +489,95 @@ class UPB_Freemius {
 		), 200 );
 	}
 
+	/** Fetch live NBU USD->UAH exchange rate (cached 6h). */
+	public static function nbu_usd_rate( $force = false ) {
+		$cached = get_transient( 'uapm_nbu_usd_rate' );
+		if ( ! $force && is_numeric( $cached ) && (float) $cached > 0 ) {
+			return (float) $cached;
+		}
+		$nbu = wp_remote_get(
+			'https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=USD&json',
+			array( 'timeout' => 12, 'headers' => array( 'Accept' => 'application/json' ) )
+		);
+		if ( ! is_wp_error( $nbu ) && 200 === (int) wp_remote_retrieve_response_code( $nbu ) ) {
+			$rates = json_decode( wp_remote_retrieve_body( $nbu ), true );
+			if ( is_array( $rates ) && ! empty( $rates[0]['rate'] ) ) {
+				$rate = (float) $rates[0]['rate'];
+				if ( $rate > 0 ) {
+					set_transient( 'uapm_nbu_usd_rate', $rate, 6 * HOUR_IN_SECONDS );
+					return $rate;
+				}
+			}
+		}
+		return is_numeric( $cached ) ? (float) $cached : 0.0;
+	}
+
 	/** Build the standard hosted checkout URL from the configured product and plan. */
 	public static function checkout_url( $service ) {
-		if ( empty( $service['freemius_product_id'] ) || empty( $service['freemius_plan_id'] ) || empty( $service['freemius_secret_key'] ) ) {
+		if ( empty( $service['freemius_product_id'] ) || empty( $service['freemius_plan_id'] ) ) {
 			return '';
 		}
 		if ( ! empty( $service['freemius_checkout_url'] ) ) {
 			return esc_url_raw( $service['freemius_checkout_url'] );
 		}
-		if ( ! empty( $service['freemius_product_id'] ) && ! empty( $service['freemius_plan_id'] ) ) {
-			return 'https://checkout.freemius.com/plugin/' . rawurlencode( $service['freemius_product_id'] ) . '/plan/' . rawurlencode( $service['freemius_plan_id'] ) . '/';
-		}
-		return '';
+		return 'https://checkout.freemius.com/plugin/' . rawurlencode( $service['freemius_product_id'] ) . '/plan/' . rawurlencode( $service['freemius_plan_id'] ) . '/';
 	}
 
-	/** Return safe cached pricing. The API Bearer Token never leaves this server. */
-	public static function service_pricing( $service ) {
-		$empty = array( 'currency' => '', 'usd_price' => 0, 'uah_price' => 0, 'exchange_rate' => 0, 'updated_at' => 0 );
+	/** Return cached or live Freemius pricing + NBU UAH conversion. */
+	public static function service_pricing( $service, $force = false ) {
+		$empty = array( 'currency' => '', 'usd_price' => 0, 'uah_price' => 0, 'exchange_rate' => 0, 'updated_at' => 0, 'plan_title' => '', 'error' => '' );
 		$cache = ! empty( $service['freemius_price_cache'] ) && is_array( $service['freemius_price_cache'] )
 			? wp_parse_args( $service['freemius_price_cache'], $empty ) : $empty;
-		if ( empty( $service['freemius_product_id'] ) || empty( $service['freemius_plan_id'] ) || empty( $service['freemius_api_token'] ) ) {
+		if ( empty( $service['freemius_product_id'] ) || empty( $service['freemius_plan_id'] ) ) {
 			return $cache;
 		}
-		if ( ! empty( $cache['updated_at'] ) && ( time() - (int) $cache['updated_at'] ) < DAY_IN_SECONDS ) {
+		if ( ! $force && ! empty( $cache['updated_at'] ) && ( time() - (int) $cache['updated_at'] ) < 12 * HOUR_IN_SECONDS ) {
 			return $cache;
 		}
-
+		$token = trim( (string) ( $service['freemius_api_token'] ?? '' ) );
+		$headers = array( 'Accept' => 'application/json' );
+		if ( '' !== $token ) {
+			$headers['Authorization'] = 'Bearer ' . $token;
+		}
 		$url = sprintf(
 			'https://api.freemius.com/v1/products/%s/plans/%s/pricing.json?count=50',
 			rawurlencode( $service['freemius_product_id'] ),
 			rawurlencode( $service['freemius_plan_id'] )
 		);
-		$response = wp_remote_get( $url, array(
-			'timeout' => 15,
-			'headers' => array(
-				'Accept'        => 'application/json',
-				'Authorization' => 'Bearer ' . trim( $service['freemius_api_token'] ),
-			),
-		) );
-
+		$response = wp_remote_get( $url, array( 'timeout' => 15, 'headers' => $headers ) );
 		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
-			return $cache;
+			// Also try plugins endpoint if products endpoint denied without Bearer or returned 404.
+			$alt = sprintf(
+				'https://api.freemius.com/v1/plugins/%s/plans/%s/pricing.json?count=50',
+				rawurlencode( $service['freemius_product_id'] ),
+				rawurlencode( $service['freemius_plan_id'] )
+			);
+			$response2 = wp_remote_get( $alt, array( 'timeout' => 15, 'headers' => $headers ) );
+			if ( ! is_wp_error( $response2 ) && 200 === (int) wp_remote_retrieve_response_code( $response2 ) ) {
+				$response = $response2;
+			} else {
+				if ( $force ) {
+					$cache['error'] = is_wp_error( $response ) ? $response->get_error_message() : ( 'HTTP ' . (int) wp_remote_retrieve_response_code( $response ) );
+				}
+				return $cache;
+			}
 		}
 
 		$data = json_decode( wp_remote_retrieve_body( $response ), true );
 		$rows = isset( $data['pricing'] ) && is_array( $data['pricing'] ) ? $data['pricing'] : array();
-		if ( isset( $data['lifetime_price'] ) ) {
+		if ( isset( $data['lifetime_price'] ) || isset( $data['annual_price'] ) || isset( $data['monthly_price'] ) ) {
 			$rows = array( $data );
-		} elseif ( isset( $data['pricing']['lifetime_price'] ) ) {
+		} elseif ( isset( $data['pricing']['lifetime_price'] ) || isset( $data['pricing']['annual_price'] ) ) {
 			$rows = array( $data['pricing'] );
 		}
 
 		$selected = null;
 		foreach ( $rows as $row ) {
-			if ( ! is_array( $row ) || empty( $row['lifetime_price'] ) ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$p_val = (float) ( $row['lifetime_price'] ?? $row['annual_price'] ?? $row['monthly_price'] ?? 0 );
+			if ( $p_val <= 0 ) {
 				continue;
 			}
 			$currency = strtoupper( sanitize_text_field( isset( $row['currency'] ) ? $row['currency'] : '' ) );
@@ -411,40 +593,36 @@ class UPB_Freemius {
 			return $cache;
 		}
 
-		$amount   = (float) $selected['lifetime_price'];
-		$currency = strtoupper( sanitize_text_field( isset( $selected['currency'] ) ? $selected['currency'] : '' ) );
-		if ( $amount <= 0 || 'USD' !== $currency ) {
+		$amount   = (float) ( $selected['lifetime_price'] ?? $selected['annual_price'] ?? $selected['monthly_price'] ?? 0 );
+		$currency = strtoupper( sanitize_text_field( isset( $selected['currency'] ) ? $selected['currency'] : 'USD' ) );
+		if ( $amount <= 0 ) {
 			return $cache;
 		}
 
-		$rate = 0;
-		$nbu = wp_remote_get(
-			'https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=USD&json',
-			array( 'timeout' => 12, 'headers' => array( 'Accept' => 'application/json' ) )
-		);
-		if ( ! is_wp_error( $nbu ) && 200 === (int) wp_remote_retrieve_response_code( $nbu ) ) {
-			$rates = json_decode( wp_remote_retrieve_body( $nbu ), true );
-			if ( is_array( $rates ) && ! empty( $rates[0]['rate'] ) ) {
-				$rate = (float) $rates[0]['rate'];
-			}
-		}
+		$rate = self::nbu_usd_rate( $force );
 		if ( $rate <= 0 && ! empty( $cache['exchange_rate'] ) ) {
 			$rate = (float) $cache['exchange_rate'];
 		}
-		$uah = $rate > 0 ? (int) ( ceil( ( $amount * $rate ) / 10 ) * 10 ) : (int) $cache['uah_price'];
+		$uah = ( 'USD' === $currency && $rate > 0 ) ? (int) ( ceil( ( $amount * $rate ) / 10 ) * 10 ) : ( ( 'UAH' === $currency ) ? (int) ceil( $amount ) : (int) $cache['uah_price'] );
 
 		$new_cache = array(
-			'currency'      => 'USD',
-			'usd_price'     => $amount,
+			'currency'      => $currency,
+			'usd_price'     => 'USD' === $currency ? $amount : 0,
 			'uah_price'     => $uah,
 			'exchange_rate' => $rate,
 			'updated_at'    => time(),
+			'plan_title'    => sanitize_text_field( (string) ( $data['plan']['title'] ?? $cache['plan_title'] ?? '' ) ),
+			'error'         => '',
 		);
 		$all = UPB_Services::all();
-		$id = isset( $service['id'] ) ? (int) $service['id'] : 0;
+		$id  = isset( $service['id'] ) ? (int) $service['id'] : 0;
 		if ( $id && isset( $all[ $id ] ) ) {
 			$all[ $id ]['freemius_price_cache'] = $new_cache;
-			$all[ $id ]['price'] = '$' . number_format( $amount, 2, '.', '' ) . ( $uah ? ' / ' . number_format( $uah, 0, '.', ' ' ) . ' грн' : '' );
+			$display_usd = 'USD' === $currency ? ( '$' . number_format( $amount, 2, '.', '' ) ) : ( number_format( $amount, 2, '.', '' ) . ' ' . $currency );
+			$all[ $id ]['price'] = $display_usd . ( $uah ? ' / ' . number_format( $uah, 0, '.', ' ' ) . ' грн' : '' );
+			if ( empty( $all[ $id ]['freemius_checkout_url'] ) ) {
+				$all[ $id ]['freemius_checkout_url'] = self::checkout_url( $all[ $id ] );
+			}
 			update_option( 'upb_services', $all, false );
 		}
 		return $new_cache;

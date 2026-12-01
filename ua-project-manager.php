@@ -4,7 +4,9 @@
  * Plugin URI: https://uaserver.pp.ua/
  * Update URI: https://github.com/portallcomua/ua-project-manager
  * Description: Central management system for UA projects, plugins, releases, licenses, payments and integrations.
- * Version: 1.2.8
+ * Version: 1.2.9
+ * License: GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Author: UA Tools
  * Author URI: https://uaserver.pp.ua/
  * Text Domain: ua-project-manager
@@ -18,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.2.8');
+    define('UAPM_VERSION', '1.2.9');
 }
 
 if (!defined('UAPM_DB_VERSION')) {
@@ -75,7 +77,11 @@ final class UAPM_Plugin {
 
             if (version_compare($installed_version, UAPM_DB_VERSION, '<')) {
                 UAPM_Installer::activate();
-                update_option('uapm_db_version', UAPM_DB_VERSION);
+                if (class_exists('UA_Promo_Publisher')) {
+        UA_Promo_Publisher::schema();
+        UA_Promo_Publisher::seed_defaults();
+    }
+    update_option('uapm_db_version', UAPM_DB_VERSION);
                 update_option('uapm_modules_schema_ver', UAPM_DB_VERSION, false);
             }
         }
@@ -108,6 +114,7 @@ final class UAPM_Plugin {
             'embedded/pay-box/bootstrap.php',
             'embedded/web-finder/bootstrap.php',
             'embedded/click-counter/ua-click-counter.php',
+            'embedded/promo-publisher/ua-promo-publisher.php',
             'class-uapm-notifications.php',
             'class-uapm-email-templates.php',
             'class-uapm-queue.php',

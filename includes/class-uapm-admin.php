@@ -20,6 +20,9 @@ final class UAPM_Admin {
         add_action('adminmenu', array(__CLASS__, 'admin_menu_accordion_script'));
         add_action('admin_footer', array(__CLASS__, 'admin_menu_accordion_script'));
         add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue_styles'));
+        add_action('admin_post_uapm_save_project_paybox', array(__CLASS__, 'handle_save_project_paybox'));
+        add_action('admin_post_uapm_save_report_row', array(__CLASS__, 'handle_save_report_row'));
+        add_action('admin_post_uapm_refresh_report_github', array(__CLASS__, 'handle_refresh_report_github'));
     }
 
     /**
@@ -384,18 +387,19 @@ final class UAPM_Admin {
         }
 
         $groups = array(
-            'uapm-hub-projects' => array('uapm-projects', 'uapm-clients', 'uapm-customers', 'uapm-calendar', 'uapm-notes', 'uapm-comments', 'uapm-attachments', 'uapm-project-activity', 'uapm-activity-feed'),
+            'uapm-hub-projects' => array('uapm-projects', 'uapm-project-report', 'uapm-clients', 'uapm-customers', 'uapm-calendar', 'uapm-notes', 'uapm-comments', 'uapm-attachments', 'uapm-project-activity', 'uapm-activity-feed'),
             'uapm-hub-advertising' => array('uapm-advertisers', 'uapm-ad-blocks', 'uapm-browzira', 'uapm-ad-reports', 'uacc', 'uacc_new', 'uacc_edit', 'uacc_newsletter'),
             'uapm-hub-payments' => array('uapm-payments', 'uapm-licenses', 'uapm-paybox-services', 'uapm-paybox-premiums', 'uapm-paybox-settings'),
-            'uapm-hub-finder' => array('uapm-finder-search', 'uapm-finder-import', 'uapm-finder-lists', 'uapm-finder-contacts', 'uapm-finder-templates', 'uapm-finder-settings', 'uapm-mailings'),
+            'uapm-hub-finder' => array('uapm-finder-search', 'uapm-finder-import', 'uapm-finder-lists', 'uapm-finder-contacts', 'uapm-finder-templates', 'uapm-finder-settings', 'uapm-mailings', 'uapp', 'uapp-resources', 'uapp-campaigns', 'uapp-settings'),
             'uapm-hub-tasks' => array('uapm-tasks', 'uapm-milestones', 'uapm-task-sync'),
             'uapm-hub-statistics' => array('uapm-analytics', 'uapm-reports'),
             'uapm-hub-referrals' => array('uapm-referrals', 'uapm-referral', 'uapm-referral-system'),
-            'uapm-hub-settings' => array('uapm-settings', 'uapm-import', 'uapm-dependencies', 'uapm-search', 'uapm-github', 'uapm-code-generator', 'uapm-code-inspector', 'uapm-integrations', 'uapm-downloads', 'uapm-installations', 'uapm-sync'),
+            'uapm-hub-settings' => array('uapm-settings', 'uapm-import', 'uapm-export', 'uapm-dependencies', 'uapm-search', 'uapm-github', 'uapm-code-generator', 'uapm-code-inspector', 'uapm-integrations', 'uapm-downloads', 'uapm-installations', 'uapm-sync'),
         );
 
         $labels = array(
             'uapm-projects' => 'Усі проєкти',
+            'uapm-project-report' => 'Звіт про проєкти',
             'uapm-clients' => 'Клієнти',
             'uapm-customers' => 'Замовники',
             'uapm-calendar' => 'Календар проєктів',
@@ -424,6 +428,10 @@ final class UAPM_Admin {
             'uapm-finder-templates' => 'Шаблони листів',
             'uapm-finder-settings' => 'Налаштування Web Finder',
             'uapm-mailings' => 'Розсилки клієнтам',
+            'uapp' => 'Promo Publisher: Огляд',
+            'uapp-resources' => 'Promo Publisher: Майданчики',
+            'uapp-campaigns' => 'Promo Publisher: Кампанії',
+            'uapp-settings' => 'Promo Publisher: Налаштування',
             'uapm-tasks' => 'Завдання',
             'uapm-milestones' => 'Етапи проєктів',
             'uapm-task-sync' => 'Синхронізація задач',
@@ -434,6 +442,7 @@ final class UAPM_Admin {
             'uapm-referral-system' => 'Реферальна система',
             'uapm-settings' => 'Загальні налаштування',
             'uapm-import' => 'Імпорт даних',
+            'uapm-export' => 'Експорт проєктів CSV',
             'uapm-dependencies' => 'Залежності системи',
             'uapm-search' => 'Глобальний пошук',
             'uapm-github' => 'GitHub та релізи',
@@ -556,7 +565,8 @@ final class UAPM_Admin {
                 array('Списки email', 'uapm-finder-contacts', 'Збір адрес, збережені списки контактів і email-кампанії.'),
                 array('Шаблони листів', 'uapm-finder-templates', 'Шаблони для Finder.'),
                 array('Налаштування Finder', 'uapm-finder-settings', 'Параметри пошуку та збору контактів.'),
-                array('Розсилки', 'uapm-mailings', 'Кампанії для клієнтів проєктів.')
+                array('Розсилки', 'uapm-mailings', 'Кампанії для клієнтів проєктів.'),
+                array('Promo Publisher', 'uapp', 'Майданчики та промо-кампанії просування.')
             )),
             'uapm-hub-tasks' => array('title' => 'Задачі', 'description' => 'Планування та контроль виконання.', 'links' => array(
                 array('Задачі', 'uapm-tasks', 'Створення та оновлення завдань.'),
@@ -572,6 +582,7 @@ final class UAPM_Admin {
             'uapm-hub-settings' => array('title' => 'Налаштування', 'description' => 'Системні параметри та інструменти.', 'links' => array(
                 array('Загальні налаштування', 'uapm-settings', 'Параметри UA Project Manager.'),
                 array('Імпорт даних', 'uapm-import', 'Імпорт та експорт.'),
+                array('Експорт проєктів CSV', 'uapm-export', 'Вибірковий експорт проєктів та шаблони експорту.'),
                 array('Залежності', 'uapm-dependencies', 'Перевірка компонентів.'),
                 array('GitHub та релізи', 'uapm-github', 'Репозиторії та версії.'),
                 array('Генератор коду', 'uapm-code-generator', 'Підготовка коду.'),
@@ -634,10 +645,14 @@ final class UAPM_Admin {
         echo '</div>';
     }
 
+    private static function t($uk, $en) {
+        return function_exists('uapm_t') ? uapm_t($uk, $en) : $uk;
+    }
+
     public static function register_menu() {
         add_menu_page(
-            __('UA Project Manager', 'ua-project-manager'),
-            __('UA Project Manager', 'ua-project-manager'),
+            'UA Project Manager',
+            'UA Project Manager',
             'uapm_manage_projects',
             'uapm',
             array(__CLASS__, 'render_dashboard'),
@@ -647,8 +662,8 @@ final class UAPM_Admin {
 
         add_submenu_page(
             'uapm',
-            __('Головна', 'ua-project-manager'),
-            __('Головна', 'ua-project-manager'),
+            self::t('Головна сторінка', 'Home'),
+            self::t('Головна', 'Home'),
             'uapm_manage_projects',
             'uapm',
             array(__CLASS__, 'render_dashboard')
@@ -656,8 +671,8 @@ final class UAPM_Admin {
 
         add_submenu_page(
             'uapm',
-            __('Проєкти', 'ua-project-manager'),
-            __('Проєкти', 'ua-project-manager'),
+            self::t('Проєкти', 'Projects'),
+            self::t('Проєкти', 'Projects'),
             'uapm_manage_projects',
             'uapm-projects',
             array(__CLASS__, 'render_projects')
@@ -665,8 +680,17 @@ final class UAPM_Admin {
 
         add_submenu_page(
             'uapm',
-            __('Оплати', 'ua-project-manager'),
-            __('Оплати', 'ua-project-manager'),
+            self::t('Звіт про проєкти', 'Projects Report'),
+            self::t('Звіт про проєкти', 'Projects Report'),
+            'uapm_manage_projects',
+            'uapm-project-report',
+            array(__CLASS__, 'render_project_report')
+        );
+
+        add_submenu_page(
+            'uapm',
+            self::t('Оплати', 'Payments'),
+            self::t('Оплати', 'Payments'),
             'uapm_manage_payments',
             'uapm-payments',
             array(__CLASS__, 'render_payments')
@@ -674,15 +698,27 @@ final class UAPM_Admin {
 
         add_submenu_page(
             'uapm',
-            __('Import / Export', 'ua-project-manager'),
-            __('Імпорт даних', 'ua-project-manager'),
+            self::t('Імпорт даних', 'Import Data'),
+            self::t('Імпорт даних', 'Import Data'),
             'uapm_manage_settings',
             'uapm-import',
             array('UAPM_Import', 'render_page')
         );
-        add_submenu_page('uapm', 'Замовники', 'Замовники', 'uapm_manage_projects', 'uapm-customers', array('UAPM_Customers', 'render_page'));
-        add_submenu_page('uapm', 'Ліцензії', 'Ліцензії', 'uapm_manage_payments', 'uapm-licenses', array('UAPM_License_Manager', 'render_page'));
-        add_submenu_page('uapm', 'Звіти та аналітика', 'Звіти системи', 'uapm_manage_settings', 'uapm-reports', array('UAPM_Reports', 'render_page'));
+
+        if (class_exists('UAPM_Export')) {
+            add_submenu_page(
+                'uapm',
+                self::t('Експорт проєктів CSV', 'Export Projects CSV'),
+                self::t('Експорт проєктів CSV', 'Export Projects CSV'),
+                'uapm_manage_settings',
+                'uapm-export',
+                array('UAPM_Export', 'render_page')
+            );
+        }
+
+        add_submenu_page('uapm', self::t('Замовники', 'Customers'), self::t('Замовники', 'Customers'), 'uapm_manage_projects', 'uapm-customers', array('UAPM_Customers', 'render_page'));
+        add_submenu_page('uapm', self::t('Ліцензії', 'Licenses'), self::t('Ліцензії', 'Licenses'), 'uapm_manage_payments', 'uapm-licenses', array('UAPM_License_Manager', 'render_page'));
+        add_submenu_page('uapm', self::t('Звіти та аналітика', 'Reports & Analytics'), self::t('Звіти системи', 'System Reports'), 'uapm_manage_settings', 'uapm-reports', array('UAPM_Reports', 'render_page'));
     }
 
     public static function enqueue_styles($hook) {
@@ -773,10 +809,18 @@ final class UAPM_Admin {
         }
         echo '<div class="uapm-header">';
         echo '<div class="uapm-brand">UA Project Manager <span>v' . esc_html(UAPM_VERSION) . '</span></div>';
-        echo '<nav class="uapm-quick-nav" aria-label="Швидке меню">';
-        $nav_items = array('uapm' => 'Головна', 'uapm-projects' => 'Проєкти', 'uapm-payments' => 'Платежі', 'uapm-import' => 'Імпорт даних');
+        echo '<nav class="uapm-quick-nav" aria-label="' . esc_attr(self::t('Швидке меню', 'Quick menu')) . '">';
+        $nav_items = array(
+            'uapm'                => self::t('Головна', 'Home'),
+            'uapm-projects'       => self::t('Проєкти', 'Projects'),
+            'uapm-project-report' => self::t('Звіт про проєкти', 'Report'),
+            'uapm-tasks'          => self::t('Завдання', 'Tasks'),
+            'uapm-payments'       => self::t('Платежі', 'Payments'),
+            'uapm-import'         => self::t('Імпорт', 'Import'),
+            'uapm-export'         => self::t('Експорт CSV', 'Export CSV'),
+        );
         foreach ($nav_items as $page_slug => $nav_label) {
-            if (($page_slug === 'uapm-payments' && !self::can_manage_payments()) || ($page_slug === 'uapm-import' && !current_user_can('uapm_manage_settings') && !current_user_can('manage_options'))) { continue; }
+            if (($page_slug === 'uapm-payments' && !self::can_manage_payments()) || (in_array($page_slug, array('uapm-import', 'uapm-export'), true) && !current_user_can('uapm_manage_settings') && !current_user_can('manage_options'))) { continue; }
             echo '<a href="' . esc_url(admin_url('admin.php?page=' . rawurlencode(sanitize_key($page_slug)))) . '">' . esc_html($nav_label) . '</a>';
         }
         echo '</nav>';
@@ -816,12 +860,12 @@ final class UAPM_Admin {
 
     public static function render_dashboard() {
         if (!self::can_manage_projects()) {
-            wp_die(esc_html__('You do not have permission to access this page.', 'ua-project-manager'));
+            wp_die(esc_html(self::t('У вас немає доступу до цієї сторінки.', 'You do not have permission to access this page.')));
         }
 
         self::header(
-            'UA Project Manager v' . (defined('UAPM_VERSION') ? UAPM_VERSION : '1.2.0'),
-            __('Central management of projects, releases, installations and payments.', 'ua-project-manager')
+            self::t('Головна сторінка — UA Project Manager v', 'Dashboard — UA Project Manager v') . (defined('UAPM_VERSION') ? UAPM_VERSION : '1.2.9'),
+            self::t('Централізоване керування проєктами, релізами, ліцензіями, рекламою та оплатами.', 'Central management of projects, releases, licenses, advertising and payments.')
         );
 
         $projects_total = UAPM_Projects::count();
@@ -850,25 +894,14 @@ final class UAPM_Admin {
 
         echo '<div class="uapm-grid">';
 
-        self::stat_card(
-            __('All projects', 'ua-project-manager'),
-            $projects_total
-        );
-
-        self::stat_card(
-            __('Active projects', 'ua-project-manager'),
-            $projects_active
-        );
-
-        self::stat_card(
-            __('У розробці', 'ua-project-manager'),
-            $projects_development
-        );
+        self::stat_card(self::t('Усі проєкти', 'All projects'), $projects_total);
+        self::stat_card(self::t('Активні проєкти', 'Active projects'), $projects_active);
+        self::stat_card(self::t('У розробці', 'In development'), $projects_development);
 
         if (self::can_manage_payments()) {
-            self::stat_card(__('Pending payments', 'ua-project-manager'), $pending);
-            self::stat_card(__('Partial payments', 'ua-project-manager'), $partial);
-            self::stat_card(__('Confirmed payments', 'ua-project-manager'), $paid);
+            self::stat_card(self::t('Оплати в очікуванні', 'Pending payments'), $pending);
+            self::stat_card(self::t('Часткові оплати', 'Partial payments'), $partial);
+            self::stat_card(self::t('Підтверджені оплати', 'Confirmed payments'), $paid);
         }
 
         echo '</div>';
@@ -876,25 +909,26 @@ final class UAPM_Admin {
         echo '<div class="uapm-grid">';
 
         echo '<div class="uapm-card">';
-        echo '<h2>' . esc_html__('Проєкти', 'ua-project-manager') . '</h2>';
-        echo '<p class="uapm-muted">' . esc_html__('Create and manage your products and applications.', 'ua-project-manager') . '</p>';
-        echo '<a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-projects')) . '">' . esc_html__('Open projects', 'ua-project-manager') . '</a>';
+        echo '<h2>' . esc_html(self::t('Проєкти', 'Projects')) . '</h2>';
+        echo '<p class="uapm-muted">' . esc_html(self::t('Створення, редагування та супровід ваших продуктів і застосунків.', 'Create and manage your products and applications.')) . '</p>';
+        echo '<a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-projects')) . '">' . esc_html(self::t('Відкрити проєкти', 'Open projects')) . '</a> ';
+        echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-project-report')) . '">' . esc_html(self::t('Звіт про проєкти', 'Projects report')) . '</a>';
         echo '</div>';
 
         if (self::can_manage_payments()) {
             echo '<div class="uapm-card">';
-            echo '<h2>' . esc_html__('Платежі', 'ua-project-manager') . '</h2>';
-            echo '<p class="uapm-muted">' . esc_html__('Record received amounts and manually confirm or revoke PRO access.', 'ua-project-manager') . '</p>';
-            echo '<a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-payments')) . '">' . esc_html__('Open payments', 'ua-project-manager') . '</a>';
+            echo '<h2>' . esc_html(self::t('Платежі та Pay Box', 'Payments & Pay Box')) . '</h2>';
+            echo '<p class="uapm-muted">' . esc_html(self::t('Фіксація надходжень, перевірка Приват Конверт та ручне підтвердження або скасування PRO.', 'Record received amounts and manually confirm or revoke PRO access.')) . '</p>';
+            echo '<a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-payments')) . '">' . esc_html(self::t('Відкрити платежі', 'Open payments')) . '</a> ';
+            echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-paybox-services')) . '">' . esc_html(self::t('Послуги Pay Box', 'Pay Box Services')) . '</a>';
             echo '</div>';
         }
 
         echo '</div>';
 
-        echo '<h2 class="uapm-section-title">' . esc_html__('Latest projects', 'ua-project-manager') . '</h2>';
+        echo '<h2 class="uapm-section-title">' . esc_html(self::t('Останні проєкти', 'Latest projects')) . '</h2>';
 
         $latest = UAPM_Projects::get_all(array('limit' => 5));
-
         self::render_projects_table($latest, false);
 
         self::footer();
@@ -909,21 +943,33 @@ final class UAPM_Admin {
 
     public static function render_projects() {
         if (!self::can_manage_projects()) {
-            wp_die(esc_html__('You do not have permission to access this page.', 'ua-project-manager'));
+            wp_die(esc_html(self::t('У вас немає доступу до цієї сторінки.', 'You do not have permission to access this page.')));
         }
 
         $edit_id = isset($_GET['edit_project']) ? absint($_GET['edit_project']) : 0;
         $project = $edit_id ? UAPM_Projects::get($edit_id) : null;
-        self::header($edit_id ? 'Редагувати проєкт' : 'Додати проєкт', 'Керування проєктами та їхніми посиланнями.', 'Проєкти');
+        self::header(
+            $edit_id ? self::t('Редагувати проєкт', 'Edit project') : self::t('Проєкти', 'Projects'),
+            self::t('Керування проєктами, оплатами, кнопками завантаження, рекламою та посиланнями.', 'Manage projects, payments, download buttons, ads and links.'),
+            self::t('Проєкти', 'Projects')
+        );
 
         if ($edit_id && !$project) {
-            echo '<div class="notice notice-error"><p>' . esc_html__('Проєкт не знайдено.', 'ua-project-manager') . '</p></div>';
+            echo '<div class="notice notice-error"><p>' . esc_html(self::t('Проєкт не знайдено.', 'Project not found.')) . '</p></div>';
+        }
+
+        if (!empty($_GET['uacc_msg'])) {
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(sanitize_text_field(wp_unslash($_GET['uacc_msg']))) . '</p></div>';
+        }
+        if (!empty($_GET['pb_saved'])) {
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(self::t('Налаштування оплати Pay Box та Приват Конверту збережено.', 'Pay Box and Privat Konvert payment settings saved.')) . '</p></div>';
         }
 
         if ($edit_id) {
             self::render_project_form($project);
         } else {
-            echo '<p><button type="button" class="button button-primary" id="uapm-show-project-form">Створити проєкт</button></p>';
+            echo '<p><button type="button" class="button button-primary" id="uapm-show-project-form">' . esc_html(self::t('Створити проєкт', 'Create project')) . '</button> ';
+            echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-project-report')) . '">' . esc_html(self::t('Звіт про проєкти', 'Projects report')) . '</a></p>';
             echo '<div id="uapm-new-project-form" style="display:none">';
             self::render_project_form(null);
             echo '</div>';
@@ -931,85 +977,107 @@ final class UAPM_Admin {
         }
 
         $search = isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';
+        $orderby = isset($_GET['orderby']) ? sanitize_key(wp_unslash($_GET['orderby'])) : 'name';
+        $order = (isset($_GET['order']) && strtoupper(wp_unslash($_GET['order'])) === 'DESC') ? 'DESC' : 'ASC';
 
         $projects = UAPM_Projects::get_all(array(
             'search' => $search,
             'limit' => 200,
-            'orderby' => 'name',
-            'order' => 'ASC',
+            'orderby' => $orderby,
+            'order' => $order,
         ));
 
-        echo '<h2 class="uapm-section-title">' . esc_html__('Список проєктів', 'ua-project-manager') . '</h2>';
+        echo '<h2 class="uapm-section-title">' . esc_html(self::t('Список проєктів', 'Projects list')) . '</h2>';
 
         echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" style="margin:15px 0">';
         echo '<input type="hidden" name="page" value="uapm-projects">';
-        echo '<input type="search" name="s" value="' . esc_attr($search) . '" placeholder="' . esc_attr__('Пошук проєктів...', 'ua-project-manager') . '">';
-        echo ' <button class="button">' . esc_html__('Знайти', 'ua-project-manager') . '</button>';
+        echo '<input type="hidden" name="orderby" value="' . esc_attr($orderby) . '">';
+        echo '<input type="hidden" name="order" value="' . esc_attr($order) . '">';
+        echo '<input type="search" name="s" value="' . esc_attr($search) . '" placeholder="' . esc_attr(self::t('Пошук проєктів...', 'Search projects...')) . '">';
+        echo ' <button class="button">' . esc_html(self::t('Знайти', 'Find')) . '</button>';
         echo '</form>';
 
-        self::render_projects_table($projects, true);
+        self::render_projects_table($projects, true, $orderby, $order);
 
         self::footer();
     }
 
+    private static function email_template_options() {
+        global $wpdb;
+        $out = array();
+        $cmsf_tpl = $wpdb->prefix . 'cmsf_templates';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($cmsf_tpl))) === $cmsf_tpl) {
+            $rows = $wpdb->get_results("SELECT id, name FROM {$cmsf_tpl} ORDER BY name ASC");
+            foreach ((array) $rows as $r) {
+                $out[(int) $r->id] = $r->name;
+            }
+        }
+        return $out;
+    }
+
     private static function render_project_form($project = null) {
         $is_edit = is_object($project);
+        $project_id = $is_edit ? absint($project->id) : 0;
         $value = static function ($key, $default = '') use ($project) {
             return $project && isset($project->{$key}) ? $project->{$key} : $default;
         };
 
+        $wporg_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'wporg_url', '') : '';
+        $tpl_id    = $project_id ? absint(UAPM_Projects::get_meta($project_id, 'email_template_id', 0)) : 0;
+        $tpl_opts  = self::email_template_options();
+
         echo '<div class="uapm-form">';
-        echo '<h2>' . esc_html($is_edit ? __('Редагувати проєкт', 'ua-project-manager') : __('Додати проєкт', 'ua-project-manager')) . '</h2>';
+        echo '<h2>' . esc_html($is_edit ? self::t('Редагувати проєкт', 'Edit project') : self::t('Додати проєкт', 'Add project')) . '</h2>';
 
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="uapm_save_project">';
 
         if ($is_edit) {
-            echo '<input type="hidden" name="project_id" value="' . esc_attr((int) $project->id) . '">';
+            echo '<input type="hidden" name="project_id" value="' . esc_attr($project_id) . '">';
         }
 
         wp_nonce_field('uapm_save_project');
 
-        self::field('project[name]', __('Назва проєкту', 'ua-project-manager'), $value('name'), 'text', true);
-        self::field('project[slug]', __('Системна назва (slug)', 'ua-project-manager'), $value('slug'));
-        self::field('project[version]', __('Версія', 'ua-project-manager'), $value('version', '1.0.0'));
-        self::field('project[author]', __('Автор', 'ua-project-manager'), $value('author', 'UAServer'));
+        self::field('project[name]', self::t('Назва проєкту', 'Project name'), $value('name'), 'text', true);
+        self::field('project[slug]', self::t('Системна назва (slug)', 'System slug'), $value('slug'));
+        self::field('project[version]', self::t('Версія', 'Version'), $value('version', '1.0.0'));
+        self::field('project[author]', self::t('Автор', 'Author'), $value('author', 'UAServer'));
 
         echo '<div class="uapm-field">';
-        echo '<label for="uapm-project-type">' . esc_html__('Тип проєкту', 'ua-project-manager') . '</label>';
+        echo '<label for="uapm-project-type">' . esc_html(self::t('Тип проєкту', 'Project type')) . '</label>';
         $known_types = array('wordpress', 'android', 'windows', 'web', 'other');
         $stored_type = (string) $value('project_type', 'wordpress');
         $custom_type = !in_array($stored_type, $known_types, true);
         echo '<select id="uapm-project-type" name="project[project_type]">';
 
         $types = array(
-            'wordpress' => 'WordPress',
-            'android' => 'Android / Android-додаток',
-            'windows' => 'Windows / програма',
-            'web' => 'Вебсайт / вебсервіс',
-            'other' => __('Інший тип (вказати власний)', 'ua-project-manager'),
+            'wordpress' => self::t('WordPress-плагін / тема', 'WordPress plugin / theme'),
+            'android'   => self::t('Android-застосунок', 'Android app'),
+            'windows'   => self::t('Програма для Windows', 'Windows application'),
+            'web'       => self::t('Вебсайт / вебсервіс', 'Website / web service'),
+            'other'     => self::t('Інший тип', 'Other type'),
         );
 
         foreach ($types as $key => $label) {
             echo '<option value="' . esc_attr($key) . '" ' . selected($custom_type ? 'custom' : $stored_type, $key, false) . '>' . esc_html($label) . '</option>';
         }
-        echo '<option value="custom" ' . selected($custom_type, true, false) . '>Власний тип проєкту…</option>';
+        echo '<option value="custom" ' . selected($custom_type, true, false) . '>' . esc_html(self::t('Власний тип проєкту…', 'Custom project type...')) . '</option>';
         echo '</select></div>';
         echo '<div class="uapm-field" id="uapm-custom-type-wrap"' . ($custom_type ? '' : ' style="display:none"') . '>';
-        echo '<label for="uapm-custom-project-type">Вкажіть свій тип проєкту</label>';
-        echo '<input type="text" id="uapm-custom-project-type" name="project[custom_project_type]" value="' . esc_attr($custom_type ? ucwords(str_replace(array('-', '_'), ' ', $stored_type)) : '') . '" placeholder="Наприклад: Chrome Extension, Node.js програма">';
+        echo '<label for="uapm-custom-project-type">' . esc_html(self::t('Вкажіть свій тип проєкту', 'Specify custom project type')) . '</label>';
+        echo '<input type="text" id="uapm-custom-project-type" name="project[custom_project_type]" value="' . esc_attr($custom_type ? ucwords(str_replace(array('-', '_'), ' ', $stored_type)) : '') . '" placeholder="Chrome Extension, Node.js">';
         echo '</div>';
         echo '<script>document.addEventListener("DOMContentLoaded",function(){var s=document.getElementById("uapm-project-type"),w=document.getElementById("uapm-custom-type-wrap");if(s&&w){s.addEventListener("change",function(){w.style.display=s.value==="custom"?"block":"none";});}});</script>';
 
         echo '<div class="uapm-field">';
-        echo '<label for="uapm-project-status">' . esc_html__('Статус', 'ua-project-manager') . '</label>';
+        echo '<label for="uapm-project-status">' . esc_html(self::t('Статус', 'Status')) . '</label>';
         echo '<select id="uapm-project-status" name="project[status]">';
 
         $statuses = array(
-            'active' => __('Активний', 'ua-project-manager'),
-            'development' => __('У розробці', 'ua-project-manager'),
-            'paused' => __('Призупинений', 'ua-project-manager'),
-            'archived' => __('Архівний', 'ua-project-manager'),
+            'active'      => self::t('Активний', 'Active'),
+            'development' => self::t('У розробці', 'In development'),
+            'paused'      => self::t('Призупинений', 'Paused'),
+            'archived'    => self::t('Архівний', 'Archived'),
         );
 
         foreach ($statuses as $key => $label) {
@@ -1018,65 +1086,236 @@ final class UAPM_Admin {
 
         echo '</select></div>';
 
-        self::field('project[website_url]', __('Посилання на сайт', 'ua-project-manager'), $value('website_url'), 'url');
-        self::field('project[documentation_url]', __('Посилання на документацію', 'ua-project-manager'), $value('documentation_url'), 'url');
-        self::field('project[github_repository]', __('Репозиторій GitHub (власник/репозиторій або повне посилання)', 'ua-project-manager'), $value('github_repository'));
-        // GitHub branch is managed internally; keep stored legacy values untouched.
-        echo '<div class="uapm-field"><label for="uapm-logo-url">Логотип проєкту</label>';
-        echo '<input type="url" id="uapm-logo-url" name="project[logo_url]" value="' . esc_attr($value('logo_url')) . '" placeholder="URL логотипа або виберіть файл з медіатеки" style="max-width:520px"> ';
-        echo '<button type="button" class="button uapm-select-logo">Завантажити / вибрати з медіатеки</button> ';
-        echo '<button type="button" class="button uapm-remove-logo"' . ($value('logo_url') ? '' : ' style="display:none"') . '>Прибрати</button>';
-        echo '<div style="margin-top:10px"><img id="uapm-logo-preview" src="' . esc_url($value('logo_url')) . '" alt="Попередній перегляд логотипа" style="max-width:120px;max-height:120px;object-fit:contain;' . ($value('logo_url') ? '' : 'display:none;') . '"></div></div>';
+        self::field('project[website_url]', self::t('Посилання на сайт', 'Website URL'), $value('website_url'), 'url');
+        self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
+        self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
+
+        // Email template link per project
+        echo '<div class="uapm-field"><label for="uapm-email-template-id">' . esc_html(self::t('Пов’язаний шаблон листа (для розсилок)', 'Linked Email Template')) . '</label>';
+        echo '<select id="uapm-email-template-id" name="project[email_template_id]"><option value="0">— ' . esc_html(self::t('не обрано', 'none')) . ' —</option>';
+        foreach ($tpl_opts as $tid => $tname) {
+            echo '<option value="' . (int) $tid . '" ' . selected($tpl_id, $tid, false) . '>' . esc_html($tname) . '</option>';
+        }
+        echo '</select></div>';
+
+        echo '<div class="uapm-field"><label for="uapm-logo-url">' . esc_html(self::t('Логотип проєкту', 'Project logo')) . '</label>';
+        echo '<input type="url" id="uapm-logo-url" name="project[logo_url]" value="' . esc_attr($value('logo_url')) . '" placeholder="URL" style="max-width:520px"> ';
+        echo '<button type="button" class="button uapm-select-logo">' . esc_html(self::t('Вибрати з медіатеки', 'Select from Media')) . '</button> ';
+        echo '<button type="button" class="button uapm-remove-logo"' . ($value('logo_url') ? '' : ' style="display:none"') . '>' . esc_html(self::t('Прибрати', 'Remove')) . '</button>';
+        echo '<div style="margin-top:10px"><img id="uapm-logo-preview" src="' . esc_url($value('logo_url')) . '" alt="Logo" style="max-width:120px;max-height:120px;object-fit:contain;' . ($value('logo_url') ? '' : 'display:none;') . '"></div></div>';
 
         echo '<div class="uapm-field">';
-        echo '<label for="uapm-project-description">' . esc_html__('Опис', 'ua-project-manager') . '</label>';
+        echo '<label for="uapm-project-description">' . esc_html(self::t('Опис', 'Description')) . '</label>';
         echo '<textarea id="uapm-project-description" name="project[description]">' . esc_textarea($value('description')) . '</textarea>';
         echo '</div>';
 
-        // Додаткові параметри відображення та рекламні налаштування проєкту.
-        $display = class_exists('UAPM_Advertising') ? UAPM_Advertising::get_project_extras($value('id', 0)) : array();
-        echo '<hr><h3>Відображення проєкту та реклама</h3>';
-        echo '<div class="uapm-field"><label for="uapm-all-projects-url">Посилання «Всі проєкти»</label><input type="url" id="uapm-all-projects-url" name="project[all_projects_url]" value="' . esc_attr($display['all_projects_url'] ?? '') . '" placeholder="https://uaserver.pp.ua/..."> <label><input type="checkbox" name="project[all_projects_visible]" value="1" ' . checked(!empty($display['all_projects_visible']), true, false) . '> Відображати посилання у плагіні / додатку</label></div>';
-        echo '<div class="uapm-field"><label for="uapm-project-banner-html">HTML banner для цього проєкту</label><textarea id="uapm-project-banner-html" name="project[project_banner_html]" rows="5" class="large-text code">' . esc_textarea($display['project_banner_html'] ?? '') . '</textarea><label><input type="checkbox" name="project[project_banner_visible]" value="1" ' . checked(!empty($display['project_banner_visible']), true, false) . '> Відображати банер у плагіні / додатку</label></div>';
-        echo '<div class="uapm-field"><label><input type="checkbox" name="project[ads_available]" value="1" ' . checked(!empty($display['ads_available']), true, false) . '> Доступний для розміщення реклами</label><p class="description">Якщо галочка вимкнена, проєкт не з’являється у виборі рекламного блоку.</p></div>';
-        if ($is_edit) {
-            $pb_map = get_option('uapm_paybox_project_map', array());
-            $pb_sid = is_array($pb_map) && isset($pb_map[(int) $value('id', 0)]) ? absint($pb_map[(int) $value('id', 0)]) : 0;
-            if ($pb_sid && class_exists('\\UAPM\\PayBox\\UPB_Services')) {
-                $pb_svc = \UAPM\PayBox\UPB_Services::get($pb_sid);
-                if ($pb_svc) {
-                    $edit_pb_url = admin_url('admin.php?page=uapm-paybox-services&action=edit&id=' . $pb_sid);
-                    echo '<div class="uapm-field"><strong>Пов’язана послуга Pay Box:</strong> ' . esc_html($pb_svc['name']) . ' (ID ' . $pb_sid . ') · <a href="' . esc_url($edit_pb_url) . '">Налаштувати Freemius / ціну →</a></div>';
-                }
-            }
+        // Рекламні параметри проєкту
+        $display = class_exists('UAPM_Advertising') ? UAPM_Advertising::get_project_extras($project_id) : array();
+        echo '<hr><h3>' . esc_html(self::t('Відображення проєкту та реклама', 'Project Display & Advertising')) . '</h3>';
+        echo '<div class="uapm-field"><label for="uapm-all-projects-url">' . esc_html(self::t('Посилання «Всі проєкти»', 'All Projects URL')) . '</label><input type="url" id="uapm-all-projects-url" name="project[all_projects_url]" value="' . esc_attr($display['all_projects_url'] ?? '') . '" placeholder="https://uaserver.pp.ua/..."> <label><input type="checkbox" name="project[all_projects_visible]" value="1" ' . checked(!empty($display['all_projects_visible']), true, false) . '> ' . esc_html(self::t('Відображати посилання у плагіні / додатку', 'Show link in plugin / app')) . '</label></div>';
+        echo '<div class="uapm-field"><label for="uapm-project-banner-html">' . esc_html(self::t('HTML банер для цього проєкту', 'Project HTML Banner')) . '</label><textarea id="uapm-project-banner-html" name="project[project_banner_html]" rows="4" class="large-text code">' . esc_textarea($display['project_banner_html'] ?? '') . '</textarea><label><input type="checkbox" name="project[project_banner_visible]" value="1" ' . checked(!empty($display['project_banner_visible']), true, false) . '> ' . esc_html(self::t('Відображати банер у плагіні / додатку', 'Display banner in plugin / app')) . '</label></div>';
+        if (!empty($display['project_banner_html'])) {
+            echo '<div style="margin-bottom:12px;padding:10px;background:#f8fafc;border:1px dashed #c3c4c7;border-radius:6px;"><strong>' . esc_html(self::t('Перегляд банера:', 'Banner preview:')) . '</strong><div style="margin-top:6px;">' . wp_kses_post($display['project_banner_html']) . '</div></div>';
         }
+        echo '<div class="uapm-field"><label><input type="checkbox" name="project[ads_available]" value="1" ' . checked(!empty($display['ads_available']), true, false) . '> ' . esc_html(self::t('Доступний для розміщення реклами', 'Available for advertising')) . '</label></div>';
+
         if ($is_edit && class_exists('UAPM_Advertising')) {
-            echo '<div class="uapm-field"><label>Код підключення банера та реклами (REST для зовнішнього плагіна)</label><textarea readonly rows="7" class="large-text code" onclick="this.select()">' . esc_textarea(UAPM_Advertising::project_embed_code($value('id', 0))) . '</textarea></div>';
+            echo '<div class="uapm-field"><label>' . esc_html(self::t('Код підключення банера та реклами (REST для зовнішнього плагіна)', 'Ad & Banner Embed Code (REST)')) . '</label><textarea readonly rows="6" class="large-text code" onclick="this.select()">' . esc_textarea(UAPM_Advertising::project_embed_code($project_id)) . '</textarea></div>';
         }
         if ($is_edit && class_exists('UAPM_Shared_Sync')) {
-            $finder = UAPM_Shared_Sync::project_finder_summary($value('id', 0));
-            echo '<hr><h3>Пов’язані дані Web Finder</h3>';
-            echo '<p>Списки пошуку: <strong>' . count($finder['search_lists']) . '</strong> · Сайтів: <strong>' . (int)$finder['sites'] . '</strong></p>';
-            echo '<p>Списки контактів: <strong>' . count($finder['contact_lists']) . '</strong> · Email: <strong>' . (int)$finder['emails'] . '</strong> · Кампанії: <strong>' . (int)$finder['campaigns'] . '</strong></p>';
-            if ($finder['search_lists']) echo '<p><strong>Списки сайтів:</strong> ' . esc_html(implode(', ', $finder['search_lists'])) . '</p>';
-            if ($finder['contact_lists']) echo '<p><strong>Списки контактів:</strong> ' . esc_html(implode(', ', $finder['contact_lists'])) . '</p>';
-            if (!$finder['search_lists'] && !$finder['contact_lists']) echo '<p class="description">Ще немає пов’язаних списків. У Finder можна створити новий список або прив’язати наявний до цього проєкту.</p>';
+            $finder = UAPM_Shared_Sync::project_finder_summary($project_id);
+            echo '<hr><h3>' . esc_html(self::t('Пов’язані дані Web Finder', 'Linked Web Finder Data')) . '</h3>';
+            echo '<p>' . esc_html(self::t('Списки пошуку', 'Search lists')) . ': <strong>' . count($finder['search_lists']) . '</strong> · ' . esc_html(self::t('Сайтів', 'Sites')) . ': <strong>' . (int) $finder['sites'] . '</strong></p>';
+            echo '<p>' . esc_html(self::t('Списки контактів', 'Contact lists')) . ': <strong>' . count($finder['contact_lists']) . '</strong> · Email: <strong>' . (int) $finder['emails'] . '</strong> · ' . esc_html(self::t('Кампанії', 'Campaigns')) . ': <strong>' . (int) $finder['campaigns'] . '</strong></p>';
         }
 
         echo '<p class="submit">';
-        echo '<button type="submit" class="button button-primary">' . esc_html($is_edit ? __('Зберегти зміни', 'ua-project-manager') : __('Створити проєкт', 'ua-project-manager')) . '</button> ';
+        echo '<button type="submit" class="button button-primary">' . esc_html($is_edit ? self::t('Зберегти зміни', 'Save changes') : self::t('Створити проєкт', 'Create project')) . '</button> ';
 
         if ($is_edit) {
-            echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-projects')) . '">' . esc_html__('Скасувати', 'ua-project-manager') . '</a>';
+            echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-projects')) . '">' . esc_html(self::t('Скасувати', 'Cancel')) . '</a>';
         }
 
         echo '</p>';
         echo '</form>';
         echo '</div>';
 
-        if ($is_edit && class_exists('UAPM_PRO_Core')) {
-            UAPM_PRO_Core::render_project_panel($project);
+        if ($is_edit) {
+            // Quick button: Create Advertiser from Project data
+            echo '<div class="uapm-card" style="margin-top:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">';
+            echo '<div><strong>' . esc_html(self::t('Рекламодавець із цього проєкту', 'Advertiser from Project')) . '</strong><br><span class="uapm-muted">' . esc_html(self::t('Швидко створити або відкрити картку рекламодавця на основі назви, сайту та контактів проєкту.', 'Quickly create or open an advertiser using this project data.')) . '</span></div>';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+            echo '<input type="hidden" name="action" value="uapm_ad_create_from_project">';
+            echo '<input type="hidden" name="project_id" value="' . $project_id . '">';
+            wp_nonce_field('uapm_ad_create_from_project_' . $project_id);
+            echo '<button type="submit" class="button button-secondary">📢 ' . esc_html(self::t('Створити рекламодавця з даних проєкту', 'Create advertiser from project data')) . '</button>';
+            echo '</form></div>';
+
+            // Inline Pay Box / Privat Konvert / Whitelist card
+            self::render_project_paybox_card($project);
+
+            // Inline UA Click Counter card
+            self::render_project_click_counter_card($project);
+
+            if (class_exists('UAPM_PRO_Core')) {
+                UAPM_PRO_Core::render_project_panel($project);
+            }
         }
+    }
+
+    private static function render_project_paybox_card($project) {
+        if (!class_exists('\\UAPM\\PayBox\\UPB_Services')) {
+            return;
+        }
+        $project_id = absint($project->id);
+        $pb_map = get_option('uapm_paybox_project_map', array());
+        $pb_sid = is_array($pb_map) && isset($pb_map[$project_id]) ? absint($pb_map[$project_id]) : 0;
+        if (!$pb_sid && !empty($project->slug)) {
+            $by_slug = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
+            if ($by_slug) {
+                $pb_sid = (int) $by_slug['id'];
+            }
+        }
+        $svc = $pb_sid ? \UAPM\PayBox\UPB_Services::get($pb_sid) : null;
+        if (!$svc && function_exists('\\UAPM\\PayBox\\sync_project_to_paybox')) {
+            $pb_sid = \UAPM\PayBox\sync_project_to_paybox($project_id, (array) $project);
+            $svc = $pb_sid ? \UAPM\PayBox\UPB_Services::get($pb_sid) : null;
+        }
+        if (!$svc) {
+            return;
+        }
+        $v = wp_parse_args($svc, \UAPM\PayBox\UPB_Services::defaults());
+        $pricing = class_exists('\\UAPM\\PayBox\\UPB_Freemius') ? \UAPM\PayBox\UPB_Freemius::service_pricing($v) : array();
+        $edit_pb_url = admin_url('admin.php?page=uapm-paybox-services&action=edit&id=' . (int) $pb_sid);
+        $premiums_url = admin_url('admin.php?page=uapm-paybox-premiums');
+
+        echo '<div class="uapm-form" style="margin-top:20px">';
+        echo '<h2>💳 ' . esc_html(self::t('Оплата UA Pay Box, Приват Конверт та Білий лист', 'UA Pay Box Payment, Privat Konvert & Whitelist')) . '</h2>';
+        echo '<p class="uapm-muted">' . esc_html(self::t('Послуга Pay Box #', 'Pay Box Service #')) . (int) $pb_sid . ': <strong>' . esc_html($v['name']) . '</strong> · ';
+        if (!empty($pricing['usd_price'])) {
+            echo esc_html('$' . number_format((float) $pricing['usd_price'], 2) . ' / ' . number_format((float) $pricing['uah_price'], 0, '.', ' ') . ' грн') . ' · ';
+        }
+        echo '<a href="' . esc_url($edit_pb_url) . '">' . esc_html(self::t('Повні налаштування Freemius та код інтеграції →', 'Full Freemius settings & integration code →')) . '</a> · ';
+        echo '<a href="' . esc_url($premiums_url) . '">' . esc_html(self::t('Подарувати / перевірити PRO →', 'Gift / verify PRO →')) . '</a></p>';
+
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="uapm_save_project_paybox">';
+        echo '<input type="hidden" name="project_id" value="' . $project_id . '">';
+        echo '<input type="hidden" name="service_id" value="' . (int) $pb_sid . '">';
+        wp_nonce_field('uapm_save_project_paybox_' . $project_id);
+
+        echo '<div class="uapm-grid">';
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Спосіб оплати', 'Payment method')) . '</label><select name="payment_mode">';
+        echo '<option value="freemius" ' . selected($v['payment_mode'], 'freemius', false) . '>Freemius</option>';
+        echo '<option value="privat" ' . selected($v['payment_mode'], 'privat', false) . '>' . esc_html(self::t('Приват Конверт', 'Privat Konvert')) . '</option>';
+        echo '<option value="both" ' . selected($v['payment_mode'], 'both', false) . '>' . esc_html(self::t('Обидва (Freemius + Приват Конверт)', 'Both (Freemius + Privat Konvert)')) . '</option>';
+        echo '</select></div>';
+
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Термін Приват Конверт', 'Privat Konvert Term')) . '</label><select name="privat_konvert_term">';
+        echo '<option value="30" ' . selected((int) $v['privat_konvert_term'], 30, false) . '>' . esc_html(self::t('1 місяць (30 днів)', '1 month (30 days)')) . '</option>';
+        echo '<option value="365" ' . selected((int) $v['privat_konvert_term'], 365, false) . '>' . esc_html(self::t('1 рік (365 днів)', '1 year (365 days)')) . '</option>';
+        echo '<option value="9999" ' . selected((int) $v['privat_konvert_term'], 9999, false) . '>' . esc_html(self::t('Безстроково (9999)', 'Lifetime (9999)')) . '</option>';
+        echo '</select></div>';
+
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Ідентифікація покупця', 'Buyer Identification')) . '</label><select name="privat_konvert_identity">';
+        echo '<option value="email" ' . selected($v['privat_konvert_identity'], 'email', false) . '>Email</option>';
+        echo '<option value="domain" ' . selected($v['privat_konvert_identity'], 'domain', false) . '>' . esc_html(self::t('Домен сайту', 'Site domain')) . '</option>';
+        echo '</select></div>';
+        echo '</div>';
+
+        echo '<div class="uapm-field"><label><input type="checkbox" name="privat_konvert_enabled" value="1" ' . checked(!empty($v['privat_konvert_enabled']), true, false) . '> ' . esc_html(self::t('Увімкнути оплату через Приват Конверт (PRO активується тільки після ручного підтвердження оплати)', 'Enable Privat Konvert payment (PRO activates only after manual confirmation)')) . '</label></div>';
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Посилання Privat Konvert', 'Privat Konvert URL')) . '</label><input type="url" name="privat_konvert_url" value="' . esc_attr($v['privat_konvert_url']) . '" placeholder="https://www.privat24.ua/send/..."></div>';
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Отримувач / примітка карти', 'Payee')) . '</label><input type="text" name="privat_konvert_payee" value="' . esc_attr($v['privat_konvert_payee']) . '"></div>';
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Інструкція перед оплатою для покупця', 'Pre-payment buyer instruction')) . '</label><textarea name="privat_konvert_details" rows="2">' . esc_textarea($v['privat_konvert_details']) . '</textarea></div>';
+        echo '<div class="uapm-field"><label><input type="checkbox" name="privat_konvert_block_russian" value="1" ' . checked(!empty($v['privat_konvert_block_russian']), true, false) . '> ' . esc_html(self::t('Перевірка «Чий Крим?» (блокування заборонених відповідей)', 'Require "Whose Crimea?" check')) . '</label></div>';
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Текст повідомлення при блокуванні', 'Rejection message text')) . '</label><textarea name="block_message" rows="2">' . esc_textarea($v['block_message']) . '</textarea></div>';
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Аудіо-повідомлення при блокуванні (URL)', 'Rejection audio URL')) . '</label><input type="url" name="block_audio_url" value="' . esc_attr($v['block_audio_url']) . '"></div>';
+        echo '<div class="uapm-grid">';
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Білий лист Email (по 1 на рядок)', 'Whitelist Emails (1 per line)')) . '</label><textarea name="whitelist_emails" rows="3">' . esc_textarea($v['whitelist_emails']) . '</textarea></div>';
+        echo '<div class="uapm-field"><label>' . esc_html(self::t('Білий лист Доменів (по 1 на рядок)', 'Whitelist Domains (1 per line)')) . '</label><textarea name="whitelist_domains" rows="3">' . esc_textarea($v['whitelist_domains']) . '</textarea></div>';
+        echo '</div>';
+        echo '<button type="submit" class="button button-primary">' . esc_html(self::t('Зберегти оплату та білий лист проєкту', 'Save Project Payment & Whitelist')) . '</button>';
+        echo '</form></div>';
+    }
+
+    public static function handle_save_project_paybox() {
+        if (!self::can_manage_projects()) {
+            wp_die('Недостатньо прав.');
+        }
+        $project_id = absint($_POST['project_id'] ?? 0);
+        $service_id = absint($_POST['service_id'] ?? 0);
+        check_admin_referer('uapm_save_project_paybox_' . $project_id);
+        if (!class_exists('\\UAPM\\PayBox\\UPB_Services')) {
+            wp_die('Pay Box не активний.');
+        }
+        $svc = \UAPM\PayBox\UPB_Services::get($service_id);
+        if (!$svc) {
+            wp_die('Послугу Pay Box не знайдено.');
+        }
+        $mode = sanitize_key(wp_unslash($_POST['payment_mode'] ?? 'freemius'));
+        $term = absint($_POST['privat_konvert_term'] ?? 9999);
+        $ident = (sanitize_key(wp_unslash($_POST['privat_konvert_identity'] ?? 'email')) === 'domain') ? 'domain' : 'email';
+
+        $svc['payment_mode'] = in_array($mode, array('freemius', 'privat', 'both'), true) ? $mode : 'freemius';
+        $svc['privat_konvert_enabled'] = !empty($_POST['privat_konvert_enabled']) ? 1 : 0;
+        $svc['privat_konvert_url'] = esc_url_raw(trim(wp_unslash($_POST['privat_konvert_url'] ?? '')), array('http', 'https'));
+        $svc['privat_konvert_payee'] = sanitize_text_field(wp_unslash($_POST['privat_konvert_payee'] ?? ''));
+        $svc['privat_konvert_details'] = sanitize_textarea_field(wp_unslash($_POST['privat_konvert_details'] ?? ''));
+        $svc['privat_konvert_identity'] = $ident;
+        $svc['privat_konvert_comment'] = $ident;
+        $svc['privat_konvert_term'] = in_array($term, array(30, 365, 9999), true) ? $term : 9999;
+        $svc['privat_konvert_block_russian'] = !empty($_POST['privat_konvert_block_russian']) ? 1 : 0;
+        $svc['block_message'] = sanitize_textarea_field(wp_unslash($_POST['block_message'] ?? ''));
+        $svc['block_audio_url'] = esc_url_raw(trim(wp_unslash($_POST['block_audio_url'] ?? '')), array('http', 'https'));
+        $svc['whitelist_emails'] = sanitize_textarea_field(wp_unslash($_POST['whitelist_emails'] ?? ''));
+        $svc['whitelist_domains'] = sanitize_textarea_field(wp_unslash($_POST['whitelist_domains'] ?? ''));
+        $svc['enabled'] = 1;
+
+        \UAPM\PayBox\UPB_Services::save($service_id, $svc);
+        do_action('uapm_paybox_service_saved', $service_id, $svc);
+
+        wp_safe_redirect(admin_url('admin.php?page=uapm-projects&edit_project=' . $project_id . '&pb_saved=1'));
+        exit;
+    }
+
+    private static function render_project_click_counter_card($project) {
+        if (!class_exists('UACC_Embedded')) {
+            return;
+        }
+        $project_id = absint($project->id);
+        $buttons = UACC_Embedded::get_project_buttons($project_id);
+        $back_url = admin_url('admin.php?page=uapm-projects&edit_project=' . $project_id);
+
+        echo '<div class="uapm-form" style="margin-top:20px">';
+        echo '<h2>⬇️ ' . esc_html(self::t('Кнопки завантаження проєкту (UA Click Counter)', 'Project Download Buttons (UA Click Counter)')) . '</h2>';
+        echo '<p class="uapm-muted">' . esc_html(self::t('Створюйте кнопки скачування плагінів або застосунків зі збором email та обліком кліків прямо в проєкті.', 'Create download buttons with email collection and click tracking directly inside this project.')) . '</p>';
+
+        if ($buttons) {
+            echo '<table class="widefat striped" style="margin-bottom:14px"><thead><tr><th>Назва</th><th>Текст кнопки</th><th>Кліки</th><th>Email</th><th>Шорткод</th><th>Дії</th></tr></thead><tbody>';
+            foreach ($buttons as $b) {
+                $del_url = wp_nonce_url(add_query_arg(array('action' => 'uacc_delete', 'id' => $b['id'], 'redirect_to' => $back_url), admin_url('admin-post.php')), 'uacc_delete_' . $b['id']);
+                echo '<tr>';
+                echo '<td><strong>' . esc_html($b['title']) . '</strong></td>';
+                echo '<td>' . esc_html($b['text']) . '</td>';
+                echo '<td><strong>' . (int) $b['clicks'] . '</strong></td>';
+                echo '<td><strong>' . (int) $b['emails'] . '</strong></td>';
+                echo '<td><input type="text" readonly class="code" value="[ua_click_counter id=&quot;' . (int) $b['id'] . '&quot;]" onclick="this.select()"></td>';
+                echo '<td><a href="' . esc_url(admin_url('admin.php?page=uacc_edit&id=' . (int) $b['id'])) . '">Редагувати</a> | <a href="' . esc_url(admin_url('admin.php?page=uacc_newsletter&id=' . (int) $b['id'])) . '">Розсилка</a> | <a href="' . esc_url($del_url) . '" style="color:#b32d2e" onclick="return confirm(\'Видалити кнопку?\')">Видалити</a></td>';
+                echo '</tr>';
+            }
+            echo '</tbody></table>';
+        }
+
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">';
+        echo '<input type="hidden" name="action" value="uacc_save">';
+        echo '<input type="hidden" name="project_id" value="' . $project_id . '">';
+        echo '<input type="hidden" name="redirect_to" value="' . esc_attr($back_url) . '">';
+        wp_nonce_field('uacc_save');
+        echo '<div><label>' . esc_html(self::t('Назва кнопки', 'Button label')) . '<br><input type="text" name="title" required value="' . esc_attr($project->name . ' Download') . '"></label></div>';
+        echo '<div><label>' . esc_html(self::t('Текст на кнопці', 'Button text')) . '<br><input type="text" name="text" required value="Завантажити ' . esc_attr($project->name) . '"></label></div>';
+        echo '<div><label>' . esc_html(self::t('Посилання на файл / скачування', 'Download URL')) . '<br><input type="url" name="url" class="regular-text" required value="' . esc_attr((string) $project->website_url) . '" placeholder="https://...zip"></label></div>';
+        echo '<div><button type="submit" class="button button-secondary">+ ' . esc_html(self::t('Створити кнопку завантаження', 'Create Download Button')) . '</button></div>';
+        echo '</form></div>';
     }
 
     private static function field($name, $label, $value = '', $type = 'text', $required = false) {
@@ -1088,47 +1327,70 @@ final class UAPM_Admin {
         echo '</div>';
     }
 
-    private static function render_projects_table($projects, $show_actions = true) {
+    private static function render_projects_table($projects, $show_actions = true, $current_orderby = 'name', $current_order = 'ASC') {
         if (empty($projects)) {
-            echo '<div class="uapm-card"><p>' . esc_html__('Проєктів не знайдено.', 'ua-project-manager') . '</p></div>';
+            echo '<div class="uapm-card"><p>' . esc_html(self::t('Проєктів не знайдено.', 'No projects found.')) . '</p></div>';
             return;
         }
+
+        $sort_th = static function ($col, $label) use ($current_orderby, $current_order, $show_actions) {
+            if (!$show_actions) {
+                return '<th>' . esc_html($label) . '</th>';
+            }
+            $next_order = ($current_orderby === $col && $current_order === 'ASC') ? 'DESC' : 'ASC';
+            $arrow = ($current_orderby === $col) ? ($current_order === 'ASC' ? ' ▲' : ' ▼') : '';
+            $url = add_query_arg(array(
+                'page'    => 'uapm-projects',
+                'orderby' => $col,
+                'order'   => $next_order,
+                's'       => isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '',
+            ), admin_url('admin.php'));
+            return '<th><a href="' . esc_url($url) . '" style="text-decoration:none;color:inherit;">' . esc_html($label . $arrow) . '</a></th>';
+        };
 
         echo '<div class="uapm-table-wrap">';
         echo '<table class="uapm-table">';
         echo '<thead><tr>';
-        echo '<th>ID</th>';
-        echo '<th>' . esc_html__('Назва', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Тип', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Версія', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Статус', 'ua-project-manager') . '</th>';
-        echo '<th>Рекламодавець / покази / кліки / період</th>';
+        echo $sort_th('id', 'ID');
+        echo $sort_th('name', self::t('Назва проєкту', 'Project Name'));
+        echo $sort_th('project_type', self::t('Тип', 'Type'));
+        echo $sort_th('version', self::t('Версія', 'Version'));
+        echo $sort_th('status', self::t('Статус', 'Status'));
+        echo '<th>' . esc_html(self::t('Реклама / Завантаження', 'Ads / Downloads')) . '</th>';
 
         if ($show_actions) {
-            echo '<th>' . esc_html__('Дії', 'ua-project-manager') . '</th>';
+            echo '<th>' . esc_html(self::t('Дії', 'Actions')) . '</th>';
         }
 
         echo '</tr></thead><tbody>';
 
         foreach ($projects as $project) {
+            $edit_url = add_query_arg(
+                array(
+                    'page' => 'uapm-projects',
+                    'edit_project' => (int) $project->id,
+                ),
+                admin_url('admin.php')
+            );
+
             echo '<tr>';
             echo '<td>' . esc_html((int) $project->id) . '</td>';
-            echo '<td><strong>' . esc_html($project->name) . '</strong><br><span class="uapm-muted">' . esc_html($project->slug) . '</span>';
+            echo '<td><strong><a href="' . esc_url($edit_url) . '" style="text-decoration:none">' . esc_html($project->name) . '</a></strong><br><span class="uapm-muted">' . esc_html($project->slug) . '</span>';
             $project_links = array();
             if (!empty($project->website_url)) {
-                $project_links[] = '<a href="' . esc_url($project->website_url) . '" target="_blank" rel="noopener noreferrer">Сайт</a>';
+                $project_links[] = '<a href="' . esc_url($project->website_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::t('Сайт', 'Website')) . '</a>';
+            }
+            $wporg_url = UAPM_Projects::get_meta($project->id, 'wporg_url', '');
+            if (!empty($wporg_url)) {
+                $project_links[] = '<a href="' . esc_url($wporg_url) . '" target="_blank" rel="noopener noreferrer">WP.org</a>';
             }
             if (!empty($project->documentation_url)) {
-                $project_links[] = '<a href="' . esc_url($project->documentation_url) . '" target="_blank" rel="noopener noreferrer">Документація</a>';
+                $project_links[] = '<a href="' . esc_url($project->documentation_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::t('Документація', 'Docs')) . '</a>';
             }
             if (!empty($project->github_repository)) {
                 $github_url = trim($project->github_repository);
                 if (!preg_match('#^https?://#i', $github_url)) {
-                    if (stripos($github_url, 'github.com/') === 0) {
-                        $github_url = 'https://' . $github_url;
-                    } else {
-                        $github_url = 'https://github.com/' . ltrim($github_url, '/');
-                    }
+                    $github_url = (stripos($github_url, 'github.com/') === 0) ? 'https://' . $github_url : 'https://github.com/' . ltrim($github_url, '/');
                 }
                 $project_links[] = '<a href="' . esc_url($github_url) . '" target="_blank" rel="noopener noreferrer">GitHub</a>';
             }
@@ -1143,23 +1405,20 @@ final class UAPM_Admin {
             if (class_exists('UAPM_Advertising')) {
                 $ad = UAPM_Advertising::project_ad_summary($project->id);
                 if ($ad) {
-                    echo '<strong>' . esc_html($ad['advertiser']) . '</strong><br>Покази: ' . (int)$ad['impressions'] . ' · Кліки: ' . (int)$ad['clicks'] . '<br><small>' . esc_html($ad['start'] . ' — ' . $ad['end']) . '</small>';
-                } else { echo '—'; }
-            } else { echo '—'; }
+                    echo '<strong>' . esc_html($ad['advertiser']) . '</strong><br>' . esc_html(self::t('Покази', 'Views')) . ': ' . (int)$ad['impressions'] . ' · ' . esc_html(self::t('Кліки', 'Clicks')) . ': ' . (int)$ad['clicks'] . '<br>';
+                }
+            }
+            if (class_exists('UACC_Embedded')) {
+                $cc = UACC_Embedded::project_summary_counts($project->id);
+                if ($cc['buttons'] > 0) {
+                    echo '<small>⬇️ ' . esc_html(self::t('Кнопок', 'Buttons')) . ': <strong>' . (int) $cc['buttons'] . '</strong> · ' . esc_html(self::t('Кліків', 'Clicks')) . ': <strong>' . (int) $cc['clicks'] . '</strong> · Email: <strong>' . (int) $cc['emails'] . '</strong></small>';
+                }
+            }
             echo '</td>';
 
             if ($show_actions) {
                 echo '<td><div class="uapm-actions">';
-
-                $edit_url = add_query_arg(
-                    array(
-                        'page' => 'uapm-projects',
-                        'edit_project' => (int) $project->id,
-                    ),
-                    admin_url('admin.php')
-                );
-
-                echo '<a class="button button-small" href="' . esc_url($edit_url) . '">' . esc_html__('Редагувати', 'ua-project-manager') . '</a>';
+                echo '<a class="button button-small" href="' . esc_url($edit_url) . '">' . esc_html(self::t('Редагувати', 'Edit')) . '</a>';
 
                 if ($project->status !== 'archived') {
                     $archive_url = wp_nonce_url(
@@ -1173,7 +1432,7 @@ final class UAPM_Admin {
                         'uapm_delete_project'
                     );
 
-                    echo '<a class="button button-small" href="' . esc_url($archive_url) . '" onclick="return confirm(' . esc_attr(wp_json_encode(__('Archive this project?', 'ua-project-manager'))) . ')">' . esc_html__('В архів', 'ua-project-manager') . '</a>';
+                    echo '<a class="button button-small" href="' . esc_url($archive_url) . '" onclick="return confirm(' . esc_attr(wp_json_encode(self::t('Перемістити проєкт в архів?', 'Archive this project?'))) . ')">' . esc_html(self::t('В архів', 'Archive')) . '</a>';
                 }
 
                 echo '</div></td>';
@@ -1190,16 +1449,16 @@ final class UAPM_Admin {
         $class = 'uapm-status-' . $status;
 
         $labels = array(
-            'active' => 'Активний',
-            'development' => 'У розробці',
-            'paused' => 'Призупинений',
-            'archived' => 'Архівний',
-            'pending' => 'Очікує',
-            'partial' => 'Частково оплачено',
-            'paid' => 'Оплачено',
-            'revoked' => 'Скасовано',
-            'provisional' => 'Попередній',
-            'confirmed' => 'Підтверджено',
+            'active'      => self::t('Активний', 'Active'),
+            'development' => self::t('У розробці', 'In development'),
+            'paused'      => self::t('Призупинений', 'Paused'),
+            'archived'    => self::t('Архівний', 'Archived'),
+            'pending'     => self::t('Очікує', 'Pending'),
+            'partial'     => self::t('Частково оплачено', 'Partial'),
+            'paid'        => self::t('Оплачено', 'Paid'),
+            'revoked'     => self::t('Скасовано', 'Revoked'),
+            'provisional' => self::t('Очікує', 'Pending'),
+            'confirmed'   => self::t('Підтверджено', 'Confirmed'),
         );
         $label = isset($labels[$status]) ? $labels[$status] : ucfirst($status);
         return '<span class="uapm-status ' . esc_attr($class) . '">' . esc_html($label) . '</span>';
@@ -1207,19 +1466,24 @@ final class UAPM_Admin {
 
     public static function render_payments() {
         if (!self::can_manage_payments()) {
-            wp_die(esc_html__('You do not have permission to access this page.', 'ua-project-manager'));
+            wp_die(esc_html(self::t('У вас немає доступу до цієї сторінки.', 'You do not have permission to access this page.')));
         }
 
         self::header(
-            __('Платежі', 'ua-project-manager'),
-            __('Record actual receipts. PRO access is confirmed only after manual verification.', 'ua-project-manager'),
-            'Оплати'
+            self::t('Платежі та Приват Конверт', 'Payments & Privat Konvert'),
+            self::t('Облік фактичних надходжень. Доступ PRO активується лише після ручного підтвердження оплати.', 'Record actual receipts. PRO access is confirmed only after manual verification.'),
+            self::t('Оплати', 'Payments')
         );
 
+        echo '<p><a class="button button-secondary" href="' . esc_url(admin_url('admin.php?page=uapm-paybox-services')) . '">💳 ' . esc_html(self::t('Послуги Pay Box', 'Pay Box Services')) . '</a> ';
+        echo '<a class="button button-secondary" href="' . esc_url(admin_url('admin.php?page=uapm-paybox-premiums')) . '">🎁 ' . esc_html(self::t('PRO-ліцензії / Подарувати PRO', 'PRO Licenses / Gift PRO')) . '</a> ';
+        if (class_exists('UACC_Embedded')) {
+            echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uacc')) . '">⬇️ ' . esc_html(self::t('Кнопки завантаження (Click Counter)', 'Download Buttons (Click Counter)')) . '</a>';
+        }
+        echo '</p>';
+
         $status = isset($_GET['status']) ? sanitize_key(wp_unslash($_GET['status'])) : '';
-
         $allowed_statuses = array('pending', 'partial', 'paid', 'revoked');
-
         if (!in_array($status, $allowed_statuses, true)) {
             $status = '';
         }
@@ -1232,18 +1496,24 @@ final class UAPM_Admin {
         echo '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" style="margin:15px 0">';
         echo '<input type="hidden" name="page" value="uapm-payments">';
         echo '<select name="status">';
-        echo '<option value="">' . esc_html__('All statuses', 'ua-project-manager') . '</option>';
+        echo '<option value="">' . esc_html(self::t('Усі статуси', 'All statuses')) . '</option>';
 
+        $status_names = array(
+            'pending' => self::t('Очікує', 'Pending'),
+            'partial' => self::t('Частково', 'Partial'),
+            'paid'    => self::t('Оплачено', 'Paid'),
+            'revoked' => self::t('Скасовано', 'Revoked'),
+        );
         foreach ($allowed_statuses as $item) {
-            echo '<option value="' . esc_attr($item) . '" ' . selected($status, $item, false) . '>' . esc_html(ucfirst($item)) . '</option>';
+            echo '<option value="' . esc_attr($item) . '" ' . selected($status, $item, false) . '>' . esc_html($status_names[$item] ?? $item) . '</option>';
         }
 
         echo '</select> ';
-        echo '<button class="button">' . esc_html__('Filter', 'ua-project-manager') . '</button>';
+        echo '<button class="button">' . esc_html(self::t('Фільтр', 'Filter')) . '</button>';
         echo '</form>';
 
         if (empty($payments)) {
-            echo '<div class="uapm-card"><p>' . esc_html__('No payment requests found.', 'ua-project-manager') . '</p></div>';
+            echo '<div class="uapm-card"><p>' . esc_html(self::t('Запитів на оплату поки немає.', 'No payment requests found.')) . '</p></div>';
             self::footer();
             return;
         }
@@ -1252,18 +1522,18 @@ final class UAPM_Admin {
         echo '<table class="uapm-table">';
         echo '<thead><tr>';
         echo '<th>ID</th>';
-        echo '<th>' . esc_html__('Project', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Customer', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Amount', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Received', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Статус', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Activation', 'ua-project-manager') . '</th>';
-        echo '<th>' . esc_html__('Дії', 'ua-project-manager') . '</th>';
+        echo '<th>' . esc_html(self::t('Проєкт', 'Project')) . '</th>';
+        echo '<th>' . esc_html(self::t('Покупець / Ціль', 'Customer / Target')) . '</th>';
+        echo '<th>' . esc_html(self::t('Сума', 'Amount')) . '</th>';
+        echo '<th>' . esc_html(self::t('Отримано', 'Received')) . '</th>';
+        echo '<th>' . esc_html(self::t('Статус', 'Status')) . '</th>';
+        echo '<th>' . esc_html(self::t('Активація PRO', 'PRO Activation')) . '</th>';
+        echo '<th>' . esc_html(self::t('Дії', 'Actions')) . '</th>';
         echo '</tr></thead><tbody>';
 
         foreach ($payments as $payment) {
             $project = UAPM_Projects::get((int) $payment->project_id);
-            $project_name = $project ? $project->name : __('Unknown project', 'ua-project-manager');
+            $project_name = $project ? $project->name : self::t('Невідомий проєкт', 'Unknown project');
 
             $customer = isset($payment->customer_email) ? $payment->customer_email : '';
             $target = isset($payment->activation_target) ? $payment->activation_target : '';
@@ -1281,13 +1551,7 @@ final class UAPM_Admin {
 
             if (in_array($payment->payment_status, array('pending', 'partial'), true)) {
                 self::render_receipt_form($payment);
-
-                self::render_payment_action(
-                    'uapm_confirm_payment',
-                    'uapm_confirm_payment',
-                    $payment->id,
-                    __('Confirm PRO', 'ua-project-manager')
-                );
+                self::render_payment_action('uapm_confirm_payment', 'uapm_confirm_payment', $payment->id, self::t('Підтвердити і активувати PRO', 'Confirm & Activate PRO'));
             }
 
             if ($payment->payment_status !== 'revoked') {
@@ -1301,8 +1565,8 @@ final class UAPM_Admin {
         echo '</tbody></table></div>';
 
         echo '<div class="uapm-card" style="margin-top:18px">';
-        echo '<strong>' . esc_html__('Important:', 'ua-project-manager') . '</strong> ';
-        echo esc_html__('A redirect to Privat Envelope or another payment page does not prove that money was received. Record the actual amount first, then confirm PRO manually after verification.', 'ua-project-manager');
+        echo '<strong>' . esc_html(self::t('Важливо:', 'Important:')) . '</strong> ';
+        echo esc_html(self::t('Перехід на сторінку Приват Конверту не активує PRO автоматично. Спочатку перевірте надходження коштів на карту, після чого натисніть «Підтвердити і активувати PRO».', 'Redirecting to Privat Konvert does not activate PRO automatically. Verify the transfer first, then click Confirm & Activate PRO.'));
         echo '</div>';
 
         self::footer();
@@ -1313,8 +1577,8 @@ final class UAPM_Admin {
         echo '<input type="hidden" name="action" value="uapm_record_payment">';
         echo '<input type="hidden" name="payment_id" value="' . esc_attr((int) $payment->id) . '">';
         wp_nonce_field('uapm_record_payment');
-        echo '<input type="number" name="amount" min="0.01" step="0.01" required placeholder="' . esc_attr__('Received', 'ua-project-manager') . '">';
-        echo '<button class="button button-small">' . esc_html__('Record receipt', 'ua-project-manager') . '</button>';
+        echo '<input type="number" name="amount" min="0.01" step="0.01" required placeholder="' . esc_attr(self::t('Отримано', 'Received')) . '">';
+        echo '<button class="button button-small">' . esc_html(self::t('Записати суму', 'Record receipt')) . '</button>';
         echo '</form>';
     }
 
@@ -1328,11 +1592,185 @@ final class UAPM_Admin {
     }
 
     private static function render_revoke_form($payment) {
-        echo '<form class="uapm-inline-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" onsubmit="return confirm(' . esc_attr(wp_json_encode(__('Revoke PRO access for this payment?', 'ua-project-manager'))) . ')">';
+        echo '<form class="uapm-inline-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" onsubmit="return confirm(' . esc_attr(wp_json_encode(self::t('Скасувати PRO-доступ для цього платежу?', 'Revoke PRO access for this payment?'))) . ')">';
         echo '<input type="hidden" name="action" value="uapm_revoke_payment">';
         echo '<input type="hidden" name="payment_id" value="' . esc_attr((int) $payment->id) . '">';
         wp_nonce_field('uapm_revoke_payment');
-        echo '<button class="button button-small">' . esc_html__('Revoke PRO', 'ua-project-manager') . '</button>';
+        echo '<button class="button button-small">' . esc_html(self::t('Скасувати PRO', 'Revoke PRO')) . '</button>';
         echo '</form>';
+    }
+
+    /* ================================================================== */
+    /* Звіт про проєкти (uapm-project-report)                             */
+    /* ================================================================== */
+    private static function fetch_github_release_version($repo, $refresh = false) {
+        $repo = trim((string) $repo);
+        if (!$repo) {
+            return '—';
+        }
+        if (preg_match('~github\.com/([^/]+/[^/]+)~i', $repo, $m)) {
+            $repo = preg_replace('/\.git$/i', '', $m[1]);
+        }
+        if (!preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~', $repo)) {
+            return '—';
+        }
+        $key = 'uapm_rep_gh_' . md5($repo);
+        if (!$refresh) {
+            $cached = get_transient($key);
+            if ($cached !== false) {
+                return (string) $cached;
+            }
+        }
+        $r = wp_remote_get('https://api.github.com/repos/' . $repo . '/releases/latest', array(
+            'timeout' => 8,
+            'headers' => array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager/' . UAPM_VERSION),
+        ));
+        if (is_wp_error($r) || (int) wp_remote_retrieve_response_code($r) !== 200) {
+            return '—';
+        }
+        $body = json_decode(wp_remote_retrieve_body($r), true);
+        $tag = !empty($body['tag_name']) ? sanitize_text_field($body['tag_name']) : '—';
+        set_transient($key, $tag, HOUR_IN_SECONDS);
+        return $tag;
+    }
+
+    public static function handle_refresh_report_github() {
+        if (!self::can_manage_projects()) {
+            wp_die('Недостатньо прав.');
+        }
+        check_admin_referer('uapm_refresh_report_github');
+        $projects = UAPM_Projects::get_all(array('limit' => 200));
+        foreach ((array) $projects as $p) {
+            if (!empty($p->github_repository)) {
+                self::fetch_github_release_version($p->github_repository, true);
+            }
+        }
+        wp_safe_redirect(admin_url('admin.php?page=uapm-project-report&gh_refreshed=1'));
+        exit;
+    }
+
+    public static function handle_save_report_row() {
+        if (!self::can_manage_projects()) {
+            wp_die('Недостатньо прав.');
+        }
+        $project_id = absint($_POST['project_id'] ?? 0);
+        check_admin_referer('uapm_save_report_row_' . $project_id);
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) {
+            wp_die('Проєкт не знайдено.');
+        }
+        $upd = array();
+        if (isset($_POST['version'])) {
+            $upd['version'] = sanitize_text_field(wp_unslash($_POST['version']));
+        }
+        if (isset($_POST['website_url'])) {
+            $upd['website_url'] = esc_url_raw(trim(wp_unslash($_POST['website_url'])));
+        }
+        if ($upd) {
+            UAPM_Projects::update($project_id, $upd);
+        }
+        UAPM_Projects::save_meta($project_id, 'wporg_url', esc_url_raw(trim(wp_unslash($_POST['wporg_url'] ?? ''))));
+        UAPM_Projects::save_meta($project_id, 'email_template_id', absint($_POST['email_template_id'] ?? 0));
+        UAPM_Projects::save_meta($project_id, 'mailing_attached', !empty($_POST['mailing_attached']) ? '1' : '0');
+        UAPM_Projects::save_meta($project_id, 'mailing_email_attached', !empty($_POST['mailing_email_attached']) ? '1' : '0');
+
+        wp_safe_redirect(admin_url('admin.php?page=uapm-project-report&row_saved=' . $project_id));
+        exit;
+    }
+
+    public static function render_project_report() {
+        if (!self::can_manage_projects()) {
+            wp_die('Недостатньо прав.');
+        }
+        self::header(
+            self::t('Звіт про проєкти', 'Projects Report'),
+            self::t('Повна зведена таблиця всіх проєктів із швидким редагуванням версій, посилань, шаблонів та статусів розсилок.', 'Complete overview of all projects with inline editing for versions, URLs, email templates and mailing statuses.'),
+            self::t('Проєкти', 'Projects')
+        );
+
+        if (!empty($_GET['gh_refreshed'])) {
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(self::t('Версії GitHub оновлено.', 'GitHub versions refreshed.')) . '</p></div>';
+        }
+        if (!empty($_GET['row_saved'])) {
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(self::t('Рядок проєкту #' . absint($_GET['row_saved']) . ' збережено.', 'Project row #' . absint($_GET['row_saved']) . ' saved.')) . '</p></div>';
+        }
+
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-bottom:14px;">';
+        echo '<input type="hidden" name="action" value="uapm_refresh_report_github">';
+        wp_nonce_field('uapm_refresh_report_github');
+        echo '<button type="submit" class="button button-secondary">🔄 ' . esc_html(self::t('Оновити версії з GitHub', 'Refresh GitHub versions')) . '</button>';
+        echo '</form>';
+
+        $projects = UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC'));
+        $tpl_opts = self::email_template_options();
+        $pb_map = get_option('uapm_paybox_project_map', array());
+
+        echo '<div class="uapm-table-wrap"><table class="widefat striped uapm-table">';
+        echo '<thead><tr>';
+        echo '<th>ID / ' . esc_html(self::t('Назва', 'Name')) . '</th>';
+        echo '<th>' . esc_html(self::t('Версія / GitHub', 'Version / GitHub')) . '</th>';
+        echo '<th>Freemius (Product / Plan / ' . esc_html(self::t('Ціна', 'Price')) . ')</th>';
+        echo '<th>' . esc_html(self::t('Приват Конверт', 'Privat Konvert')) . '</th>';
+        echo '<th>' . esc_html(self::t('Сайт / WP.org', 'Website / WP.org')) . '</th>';
+        echo '<th>' . esc_html(self::t('Email-шаблон', 'Email Template')) . '</th>';
+        echo '<th>' . esc_html(self::t('Web Finder (сайти / email / розсилка)', 'Web Finder (sites / emails / mailing)')) . '</th>';
+        echo '<th>' . esc_html(self::t('Збереження', 'Save')) . '</th>';
+        echo '</tr></thead><tbody>';
+
+        foreach ((array) $projects as $p) {
+            $pid = (int) $p->id;
+            $form_id = 'uapm-rep-form-' . $pid;
+            $wporg_url = (string) UAPM_Projects::get_meta($pid, 'wporg_url', '');
+            $tpl_id    = absint(UAPM_Projects::get_meta($pid, 'email_template_id', 0));
+            $site_mail = UAPM_Projects::get_meta($pid, 'mailing_attached', '');
+            $mail_mail = UAPM_Projects::get_meta($pid, 'mailing_email_attached', '');
+
+            $gh_ver = !empty($p->github_repository) ? self::fetch_github_release_version($p->github_repository, false) : '—';
+
+            // Pay Box info
+            $sid = is_array($pb_map) && isset($pb_map[$pid]) ? absint($pb_map[$pid]) : 0;
+            $svc = ($sid && class_exists('\\UAPM\\PayBox\\UPB_Services')) ? \UAPM\PayBox\UPB_Services::get($sid) : null;
+            $fs_txt = '—';
+            $pk_txt = '—';
+            if ($svc) {
+                $pr = class_exists('\\UAPM\\PayBox\\UPB_Freemius') ? \UAPM\PayBox\UPB_Freemius::service_pricing($svc) : array();
+                $p_str = !empty($pr['usd_price']) ? '$' . number_format((float) $pr['usd_price'], 2) . ' (' . number_format((float) $pr['uah_price'], 0, '.', '') . ' грн)' : ($svc['price'] ?: '—');
+                $fs_txt = (!empty($svc['freemius_product_id']) ? 'Prod: ' . esc_html($svc['freemius_product_id']) . '<br>Plan: ' . esc_html($svc['freemius_plan_id']) : 'Не налаштовано') . '<br><strong>' . esc_html($p_str) . '</strong>';
+                $pk_on = !empty($svc['privat_konvert_enabled']);
+                $pk_txt = $pk_on ? '<strong style="color:#166534">✓ Увімкнено</strong><br><small>' . (int) ($svc['privat_konvert_term'] ?? 9999) . ' дн.</small>' : '<span class="uapm-muted">Вимкнено</span>';
+            }
+
+            $finder = class_exists('UAPM_Shared_Sync') ? UAPM_Shared_Sync::project_finder_summary($pid) : array('sites' => 0, 'emails' => 0, 'campaigns' => 0);
+            $edit_url = admin_url('admin.php?page=uapm-projects&edit_project=' . $pid);
+
+            echo '<tr>';
+            echo '<td><strong>#' . $pid . '</strong> <a href="' . esc_url($edit_url) . '"><strong>' . esc_html($p->name) . '</strong></a><br><small class="uapm-muted">' . esc_html($p->slug) . '</small>';
+            echo '<form id="' . esc_attr($form_id) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+            echo '<input type="hidden" name="action" value="uapm_save_report_row"><input type="hidden" name="project_id" value="' . $pid . '">';
+            wp_nonce_field('uapm_save_report_row_' . $pid);
+            echo '</form></td>';
+
+            echo '<td><input form="' . esc_attr($form_id) . '" type="text" name="version" value="' . esc_attr($p->version) . '" style="width:90px"><br><small>GitHub: <strong>' . esc_html($gh_ver) . '</strong></small></td>';
+            echo '<td>' . $fs_txt . '</td>';
+            echo '<td>' . $pk_txt . '</td>';
+            echo '<td><input form="' . esc_attr($form_id) . '" type="url" name="website_url" value="' . esc_attr($p->website_url) . '" placeholder="Сайт URL" style="width:180px;margin-bottom:4px"><br><input form="' . esc_attr($form_id) . '" type="url" name="wporg_url" value="' . esc_attr($wporg_url) . '" placeholder="WordPress.org URL" style="width:180px"></td>';
+
+            echo '<td><select form="' . esc_attr($form_id) . '" name="email_template_id" style="max-width:160px"><option value="0">—</option>';
+            foreach ($tpl_opts as $tid => $tname) {
+                echo '<option value="' . (int) $tid . '" ' . selected($tpl_id, $tid, false) . '>' . esc_html($tname) . '</option>';
+            }
+            echo '</select></td>';
+
+            echo '<td>';
+            echo '<div><small>Сайтів: <strong>' . (int) ($finder['sites'] ?? 0) . '</strong> · Email: <strong>' . (int) ($finder['emails'] ?? 0) . '</strong> · Кампаній: <strong>' . (int) ($finder['campaigns'] ?? 0) . '</strong></small></div>';
+            echo '<label style="display:block;margin-top:4px;font-size:12px;"><input form="' . esc_attr($form_id) . '" type="checkbox" name="mailing_attached" value="1" ' . checked($site_mail === '1' || (!empty($finder['sites']) && $site_mail === ''), true, false) . '> ' . esc_html(self::t('Розсилка по сайтах', 'Site mailing')) . '</label>';
+            echo '<label style="display:block;font-size:12px;"><input form="' . esc_attr($form_id) . '" type="checkbox" name="mailing_email_attached" value="1" ' . checked($mail_mail === '1' || (!empty($finder['campaigns']) && $mail_mail === ''), true, false) . '> ' . esc_html(self::t('Розсилка по email', 'Email mailing')) . '</label>';
+            echo '</td>';
+
+            echo '<td><button form="' . esc_attr($form_id) . '" type="submit" class="button button-primary button-small">' . esc_html(self::t('Зберегти', 'Save')) . '</button></td>';
+            echo '</tr>';
+        }
+        echo '</tbody></table></div>';
+        self::footer();
     }
 }

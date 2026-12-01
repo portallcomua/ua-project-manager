@@ -86,8 +86,8 @@ final class UAPM_Projects {
                 'author' => $prepared['author'],
                 'website_url' => $prepared['website_url'],
                 'documentation_url' => $prepared['documentation_url'],
-                'github_repository' => $prepared['github_repository'],
-                'github_branch' => $prepared['github_branch'],
+                'github_repository' => array_key_exists('github_repository', $data) ? $prepared['github_repository'] : (string) $existing->github_repository,
+                'github_branch' => array_key_exists('github_branch', $data) ? $prepared['github_branch'] : ((string) $existing->github_branch !== '' ? (string) $existing->github_branch : 'main'),
                 'logo_url' => $prepared['logo_url'],
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -236,6 +236,52 @@ final class UAPM_Projects {
      * @param int $project_id Project ID.
      * @return object|null
      */
+
+    public static function get_meta($project_id, $key, $default = '') {
+        global $wpdb;
+        $project_id = absint($project_id);
+        $key = sanitize_key($key);
+        if (!$project_id || !$key) return $default;
+        $table = $wpdb->prefix . 'uapm_pro_meta';
+        $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($found !== $table) return $default;
+        $val = $wpdb->get_var($wpdb->prepare("SELECT meta_value FROM {$table} WHERE project_id=%d AND meta_key=%s", $project_id, $key));
+        return null === $val ? $default : maybe_unserialize($val);
+    }
+
+    public static function save_meta($project_id, $key, $value) {
+        global $wpdb;
+        $project_id = absint($project_id);
+        $key = sanitize_key($key);
+        if (!$project_id || !$key) return false;
+        $table = $wpdb->prefix . 'uapm_pro_meta';
+        $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($found !== $table && class_exists('UAPM_PRO_Core')) {
+            UAPM_PRO_Core::activate();
+        }
+        $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($found !== $table) {
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+            $charset = $wpdb->get_charset_collate();
+            dbDelta("CREATE TABLE {$table} (
+                id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                project_id bigint(20) unsigned NOT NULL,
+                meta_key varchar(100) NOT NULL,
+                meta_value longtext NULL,
+                updated_at datetime NOT NULL,
+                PRIMARY KEY (id),
+                UNIQUE KEY project_meta (project_id,meta_key),
+                KEY project_id (project_id)
+            ) {$charset};");
+        }
+        return false !== $wpdb->replace($table, array(
+            'project_id' => $project_id,
+            'meta_key'   => $key,
+            'meta_value' => maybe_serialize($value),
+            'updated_at' => current_time('mysql'),
+        ), array('%d', '%s', '%s', '%s'));
+    }
+
     public static function get($project_id) {
         global $wpdb;
 
@@ -672,9 +718,9 @@ final class UAPM_Projects {
             'version' => isset($data['version'])
                 ? sanitize_text_field($data['version'])
                 : '1.0.0',
-            'author' => isset($data['author'])
+            'author' => (isset($data['author']) && trim((string) $data['author']) !== '')
                 ? sanitize_text_field($data['author'])
-                : '',
+                : 'UAServer',
             'website_url' => isset($data['website_url'])
                 ? esc_url_raw($data['website_url'])
                 : '',
@@ -826,6 +872,14 @@ final class UAPM_Projects {
         $saved_project_id = $project_id ? $project_id : absint($result);
         if ($saved_project_id && class_exists('UAPM_Advertising')) {
             UAPM_Advertising::save_project_extras($saved_project_id, $data);
+        }
+        if ($saved_project_id) {
+            if (array_key_exists('wporg_url', $data)) {
+                self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
+            }
+            if (array_key_exists('email_template_id', $data)) {
+                self::save_meta($saved_project_id, 'email_template_id', absint($data['email_template_id']));
+            }
         }
 
         self::redirect_with_notice('success', __('Проєкт успішно збережено.', 'ua-project-manager'), 'uapm-projects');

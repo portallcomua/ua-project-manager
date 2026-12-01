@@ -6,8 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * REST: перевірка PRO для зовнішніх клієнтів (Android, Chrome, інші сайти).
- * GET /wp-json/upb/v1/check?service=<id|slug>&username=<login>&api_key=<ключ>
+ * REST: перевірка PRO та оплати (Freemius + Privat Konvert) для сайтів, плагінів, Android та Chrome.
  */
 class UPB_Rest {
 
@@ -27,6 +26,7 @@ class UPB_Rest {
 	public static function routes() {
 		register_rest_route( 'upb/v1', '/service', array( 'methods' => 'GET', 'permission_callback' => '__return_true', 'callback' => array( __CLASS__, 'service' ) ) );
 		register_rest_route( 'upb/v1', '/status', array( 'methods' => 'GET', 'permission_callback' => '__return_true', 'callback' => array( __CLASS__, 'status' ) ) );
+		register_rest_route( 'upb/v1', '/privat/request', array( 'methods' => 'POST', 'permission_callback' => '__return_true', 'callback' => array( __CLASS__, 'privat_request' ) ) );
 		register_rest_route(
 			'upb/v1',
 			'/check',
@@ -44,66 +44,181 @@ class UPB_Rest {
 		return $sid ? UPB_Services::get( $sid ) : null;
 	}
 
-	/** GET service — публічні дані проекту для вікна оплати. */
+	public static function project_id_for_service( $service_id ) {
+		$map = get_option( 'uapm_paybox_project_map', array() );
+		if ( is_array( $map ) ) {
+			foreach ( $map as $pid => $sid ) {
+				if ( (int) $sid === (int) $service_id ) {
+					return (int) $pid;
+				}
+			}
+		}
+		return 0;
+	}
+
+	/** GET service — публічні дані проєкту для вікна оплати. */
 	public static function service( \WP_REST_Request $req ) {
 		$svc = self::svc_by_param( $req );
 		if ( ! $svc || empty( $svc['enabled'] ) ) {
-			return new \WP_REST_Response( array( 'message' => 'Проект не знайдено на сервері Pay Box.' ), 404 );
+			return new \WP_REST_Response( array( 'message' => 'Проєкт не знайдено на сервері Pay Box.' ), 404 );
 		}
-		$pricing = UPB_Freemius::service_pricing( $svc );
-		$checkout = UPB_Freemius::checkout_url( $svc );
+		$pricing     = UPB_Freemius::service_pricing( $svc );
+		$checkout    = UPB_Freemius::checkout_url( $svc );
 		$buyer_email = sanitize_email( (string) $req->get_param( 'email' ) );
 		if ( $checkout && is_email( $buyer_email ) ) {
 			$checkout = add_query_arg( array( 'user_email' => $buyer_email, 'readonly_user' => 'true' ), $checkout );
 		}
 		$locale = sanitize_text_field( (string) $req->get_param( 'locale' ) );
-		$is_uk = 0 === strpos( strtolower( $locale ), 'uk' );
-		// Freemius price has priority. Keep the editable Pay Box price as a
-		// fallback for existing services if Freemius pricing is temporarily unavailable.
+		$is_uk  = 0 === strpos( strtolower( $locale ), 'uk' );
 		$price_display = $is_uk && ! empty( $pricing['uah_price'] )
 			? number_format( (float) $pricing['uah_price'], 0, '.', ' ' ) . ' грн'
 			: ( ! empty( $pricing['usd_price'] )
 				? chr( 36 ) . number_format( (float) $pricing['usd_price'], 2, '.', '' )
-				: (string) $svc['price'] );
+				: (string) ( $svc['price'] ?? '' ) );
+		$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
+		$privat_ready = ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url;
 		return new \WP_REST_Response(
 			array(
-				'id' => (int) $svc['id'],
-				'slug' => $svc['slug'],
-				'name' => $svc['name'],
-				'price' => $price_display,
-				'price_usd' => (float) $pricing['usd_price'],
-				'price_uah' => (int) $pricing['uah_price'],
-				'currency' => $pricing['currency'],
-				'exchange_rate' => (float) $pricing['exchange_rate'],
-				'price_updated' => (int) $pricing['updated_at'],
-				'url' => $checkout,
-				'checkout_url' => $checkout,
-				'days' => (int) $svc['days'],
-				'lifetime' => ! empty( $svc['freemius_product_id'] ) && ! empty( $svc['freemius_plan_id'] ),
+				'id'                   => (int) $svc['id'],
+				'slug'                 => $svc['slug'],
+				'name'                 => $svc['name'],
+				'price'                => $price_display,
+				'price_usd'            => (float) $pricing['usd_price'],
+				'price_uah'            => (int) $pricing['uah_price'],
+				'currency'             => $pricing['currency'],
+				'exchange_rate'        => (float) $pricing['exchange_rate'],
+				'price_updated'        => (int) $pricing['updated_at'],
+				'payment_mode'         => $svc['payment_mode'] ?? 'freemius',
+				'url'                  => $checkout,
+				'checkout_url'         => $checkout,
+				'privat_enabled'       => $privat_ready,
+				'privat_url'           => $privat_ready ? esc_url_raw( $privat_url ) : '',
+				'privat_payee'         => (string) ( $svc['privat_konvert_payee'] ?: UPB_Settings::get( 'privat_default_payee' ) ),
+				'privat_details'       => (string) ( $svc['privat_konvert_details'] ?: UPB_Settings::get( 'privat_default_details' ) ),
+				'privat_comment'       => $svc['privat_konvert_comment'] ?? 'email',
+				'privat_identity'      => $svc['privat_konvert_identity'] ?? 'email',
+				'privat_term'          => (int) ( $svc['privat_konvert_term'] ?? 9999 ),
+				'privat_block_russian' => ! empty( $svc['privat_konvert_block_russian'] ),
+				'days'                 => (int) ( $svc['days'] ?? 9999 ),
+				'lifetime'             => ! empty( $svc['freemius_product_id'] ) && ! empty( $svc['freemius_plan_id'] ),
 			),
 			200
 		);
 	}
 
-	/** GET status — стан PRO домену. */
+	/** GET status — стан PRO по email або домену. */
 	public static function status( \WP_REST_Request $req ) {
-		$svc = self::svc_by_param( $req );
-		$email = sanitize_email( (string) $req->get_param( 'email' ) );
-		if ( ! $svc || ! is_email( $email ) ) {
-			return new \WP_REST_Response( array( 'state' => 'free', 'premium' => false, 'message' => 'Valid purchaser email is required.' ), 200 );
+		$svc    = self::svc_by_param( $req );
+		$email  = sanitize_email( (string) $req->get_param( 'email' ) );
+		$domain = UPB_Freemius::normalize_domain( (string) $req->get_param( 'domain' ) );
+		if ( ! $svc || ( ! is_email( $email ) && '' === $domain ) ) {
+			return new \WP_REST_Response( array( 'state' => 'free', 'premium' => false, 'message' => 'Valid purchaser email or domain is required.' ), 200 );
 		}
-		$license = UPB_Freemius::get_email_license( (int) $svc['id'], $email );
-		$expires = $license ? (int) $license->expires : 0;
+		$license = is_email( $email ) ? UPB_Freemius::get_email_license( (int) $svc['id'], $email ) : null;
+		if ( ! $license && '' !== $domain ) {
+			$license = UPB_Freemius::get_domain_license( (int) $svc['id'], $domain );
+		}
+		$expires   = $license ? (int) $license->expires : 0;
 		$days_left = $expires ? (int) ceil( ( $expires - time() ) / DAY_IN_SECONDS ) : 0;
 		return new \WP_REST_Response( array(
-			'state' => $license ? ( $expires ? 'active' : 'unlimited' ) : 'free',
-			'premium' => (bool) $license,
-			'expires' => $expires,
-			'days_left' => $days_left,
-			'lifetime' => $license ? ( 0 === $expires ) : false,
-			'environment' => $license && ! empty( $license->environment ) ? $license->environment : 'production',
+			'state'        => $license ? ( $expires ? 'active' : 'unlimited' ) : 'free',
+			'premium'      => (bool) $license,
+			'expires'      => $expires,
+			'days_left'    => $days_left,
+			'lifetime'     => $license ? ( 0 === $expires ) : false,
+			'environment'  => $license && ! empty( $license->environment ) ? $license->environment : 'production',
 			'checkout_url' => UPB_Freemius::checkout_url( $svc ),
 		), 200 );
+	}
+
+	/**
+	 * POST /upb/v1/privat/request
+	 * Перевірка «Чий Крим?» та реєстрація заявки на оплату через Приват Конверт.
+	 * PRO активується ТІЛЬКИ після ручного підтвердження оплати адміністратором.
+	 */
+	public static function privat_request( \WP_REST_Request $req ) {
+		$svc = self::svc_by_param( $req );
+		if ( ! $svc || empty( $svc['enabled'] ) || empty( $svc['privat_konvert_enabled'] ) ) {
+			return new \WP_REST_Response( array( 'blocked' => false, 'message' => 'Оплата через Приват Конверт для цієї послуги недоступна.' ), 404 );
+		}
+
+		$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
+		if ( '' === $privat_url ) {
+			return new \WP_REST_Response( array( 'blocked' => false, 'message' => 'Посилання Приват Конверта не налаштоване.' ), 400 );
+		}
+
+		if ( ! empty( $svc['privat_konvert_block_russian'] ) ) {
+			$answer = mb_strtolower( trim( sanitize_text_field( (string) $req->get_param( 'crimea' ) ) ), 'UTF-8' );
+			$allowed = array( 'ukrainian', 'український', 'україна', 'ua' );
+			if ( ! in_array( $answer, $allowed, true ) ) {
+				$msg   = ! empty( $svc['block_message'] ) ? $svc['block_message'] : (string) UPB_Settings::get( 'privat_block_message' );
+				$audio = ! empty( $svc['block_audio_url'] ) ? $svc['block_audio_url'] : (string) UPB_Settings::get( 'privat_block_audio_url' );
+				return new \WP_REST_Response(
+					array(
+						'blocked'   => true,
+						'message'   => $msg ?: 'Оплата заблокована.',
+						'audio_url' => esc_url_raw( $audio ),
+					),
+					403
+				);
+			}
+		}
+
+		$identity_mode = ( ( $svc['privat_konvert_identity'] ?? 'email' ) === 'domain' ) ? 'domain' : 'email';
+		$raw_identity  = trim( sanitize_text_field( (string) $req->get_param( 'identity' ) ) );
+		$buyer_email   = sanitize_email( (string) $req->get_param( 'email' ) );
+
+		if ( 'domain' === $identity_mode ) {
+			$target = UPB_Freemius::normalize_domain( $raw_identity );
+			if ( '' === $target ) {
+				return new \WP_REST_Response( array( 'message' => 'Вкажіть коректний домен сайту (наприклад, mysite.com.ua).' ), 400 );
+			}
+		} else {
+			$target = sanitize_email( $raw_identity ?: $buyer_email );
+			if ( ! is_email( $target ) ) {
+				return new \WP_REST_Response( array( 'message' => 'Вкажіть коректний email покупця.' ), 400 );
+			}
+			$buyer_email = $target;
+		}
+
+		$project_id = self::project_id_for_service( (int) $svc['id'] );
+		$pricing    = UPB_Freemius::service_pricing( $svc );
+		$amount     = ! empty( $pricing['uah_price'] ) ? (float) $pricing['uah_price'] : (float) preg_replace( '/[^0-9.]/', '', (string) ( $svc['price'] ?? '0' ) );
+		if ( $amount <= 0 ) {
+			$amount = 100.0;
+		}
+		$payment_id = 0;
+		if ( $project_id && class_exists( '\\UAPM_Payments' ) ) {
+			$created = \UAPM_Payments::create_request( array(
+				'project_id'        => $project_id,
+				'customer_email'    => $buyer_email,
+				'activation_target' => $target,
+				'activation_type'   => $identity_mode,
+				'amount'            => $amount,
+				'currency'          => ! empty( $pricing['uah_price'] ) ? 'UAH' : ( ! empty( $pricing['usd_price'] ) ? 'USD' : 'UAH' ),
+				'payment_method'    => 'privat_envelope',
+			) );
+			if ( ! is_wp_error( $created ) ) {
+				$payment_id = (int) $created;
+			}
+		}
+
+		$term = (int) ( $svc['privat_konvert_term'] ?? 9999 );
+		$term_label = ( 30 === $term ) ? '1 місяць' : ( ( 365 === $term ) ? '1 рік' : 'Безстроково (9999 днів)' );
+
+		return new \WP_REST_Response(
+			array(
+				'ok'          => true,
+				'payment_id'  => $payment_id,
+				'payment_url' => esc_url_raw( $privat_url ),
+				'payee'       => (string) ( $svc['privat_konvert_payee'] ?: UPB_Settings::get( 'privat_default_payee' ) ),
+				'details'     => (string) ( $svc['privat_konvert_details'] ?: UPB_Settings::get( 'privat_default_details' ) ),
+				'target'      => $target,
+				'term_label'  => $term_label,
+				'notice'      => 'Заявку створено (очікує оплати). Вкажіть у коментарі до переказу: ' . $target . '. Після надходження коштів адміністратор підтвердить платіж і PRO активується.',
+			),
+			200
+		);
 	}
 
 	public static function check( \WP_REST_Request $req ) {

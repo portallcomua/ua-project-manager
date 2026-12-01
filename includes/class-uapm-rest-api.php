@@ -63,6 +63,339 @@ final class UAPM_REST_API {
                 ),
             ),
         ));
+    
+
+        register_rest_route(self::NAMESPACE, '/mobile/sync', array(
+            array(
+                'methods' => WP_REST_Server::READABLE,
+                'callback' => array(__CLASS__, 'mobile_sync_get'),
+                'permission_callback' => array(__CLASS__, 'mobile_permissions'),
+            ),
+            array(
+                'methods' => WP_REST_Server::CREATABLE,
+                'callback' => array(__CLASS__, 'mobile_sync_post'),
+                'permission_callback' => array(__CLASS__, 'mobile_permissions'),
+            ),
+        ));
+    }
+
+    public static function mobile_permissions() {
+        if (!is_user_logged_in()) {
+            return new WP_Error('uapm_mobile_auth', 'Потрібна авторизація WordPress.', array('status' => 401));
+        }
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            return new WP_Error('uapm_mobile_forbidden', 'Недостатньо прав доступу.', array('status' => 403));
+        }
+        return true;
+    }
+
+    private static function mobile_snapshot() {
+        global $wpdb;
+        $projects = array();
+        if (class_exists('UAPM_Projects')) {
+            foreach ((array) UAPM_Projects::get_all(array('limit' => 300, 'orderby' => 'name', 'order' => 'ASC')) as $p) {
+                $projects[] = array(
+                    'id' => (int) $p->id,
+                    'project_key' => (string) ($p->project_key ?? $p->slug),
+                    'name' => (string) $p->name,
+                    'description' => (string) ($p->description ?? ''),
+                    'project_type' => (string) ($p->project_type ?? 'plugin'),
+                    'status' => (string) ($p->status ?? 'active'),
+                    'version' => (string) ($p->version ?? '1.0.0'),
+                    'website_url' => (string) ($p->website_url ?? ''),
+                    'wporg_url' => UAPM_Projects::get_meta((int) $p->id, 'wporg_url', ''),
+                    'updated_at' => (string) ($p->updated_at ?? ''),
+                );
+            }
+        }
+
+        $tasks = array();
+        $tasks_table = $wpdb->prefix . 'uapm_tasks';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($tasks_table))) === $tasks_table) {
+            $rows = $wpdb->get_results("SELECT * FROM {$tasks_table} WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 500", ARRAY_A);
+            foreach ((array) $rows as $row) {
+                $tasks[] = array(
+                    'id' => (int) $row['id'],
+                    'uuid' => (string) ($row['task_uuid'] ?? ''),
+                    'project_id' => (int) ($row['project_id'] ?? 0),
+                    'title' => (string) ($row['title'] ?? ''),
+                    'description' => (string) ($row['description'] ?? ''),
+                    'notes' => (string) ($row['notes'] ?? ''),
+                    'executor' => (string) ($row['executor'] ?? ''),
+                    'status' => (string) ($row['status'] ?? 'pending'),
+                    'due_date' => (string) ($row['due_date'] ?? ''),
+                    'completed_at' => (string) ($row['completed_at'] ?? ''),
+                    'revision' => (int) ($row['revision'] ?? 1),
+                    'updated_at' => (string) ($row['updated_at'] ?? ''),
+                );
+            }
+        }
+
+        $advertising = array();
+        $ad_blocks = $wpdb->prefix . 'uapm_ad_blocks';
+        $ad_adv = $wpdb->prefix . 'uapm_ad_advertisers';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($ad_blocks))) === $ad_blocks) {
+            $rows = $wpdb->get_results("SELECT b.*, a.name AS advertiser_name, a.website AS advertiser_website, a.email AS advertiser_email FROM {$ad_blocks} b LEFT JOIN {$ad_adv} a ON a.id = b.advertiser_id ORDER BY b.id DESC LIMIT 300", ARRAY_A);
+            foreach ((array) $rows as $row) {
+                $advertising[] = array(
+                    'id' => (int) $row['id'],
+                    'advertiser_id' => (int) ($row['advertiser_id'] ?? 0),
+                    'advertiser_name' => (string) ($row['advertiser_name'] ?? ''),
+                    'advertiser_email' => (string) ($row['advertiser_email'] ?? ''),
+                    'target_url' => (string) ($row['target_url'] ?? ''),
+                    'banner_image' => (string) ($row['banner_image'] ?? ''),
+                    'banner_html' => (string) ($row['banner_html'] ?? ''),
+                    'monthly_price' => (string) ($row['monthly_price'] ?? '0'),
+                    'currency' => (string) ($row['currency'] ?? 'UAH'),
+                    'status' => (string) ($row['status'] ?? 'active'),
+                    'start_date' => (string) ($row['start_date'] ?? ''),
+                    'end_date' => (string) ($row['end_date'] ?? ''),
+                    'updated_at' => (string) ($row['updated_at'] ?? ''),
+                );
+            }
+        }
+
+        $payments = array();
+        $pay_table = $wpdb->prefix . 'uapm_payments';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($pay_table))) === $pay_table) {
+            $rows = $wpdb->get_results("SELECT * FROM {$pay_table} ORDER BY id DESC LIMIT 300", ARRAY_A);
+            foreach ((array) $rows as $row) {
+                $payments[] = array(
+                    'id' => (int) $row['id'],
+                    'project_id' => (int) ($row['project_id'] ?? 0),
+                    'customer_email' => (string) ($row['customer_email'] ?? ''),
+                    'activation_target' => (string) ($row['activation_target'] ?? ''),
+                    'activation_type' => (string) ($row['activation_type'] ?? 'domain'),
+                    'amount' => (string) ($row['amount'] ?? '0'),
+                    'received_amount' => (string) ($row['received_amount'] ?? '0'),
+                    'currency' => (string) ($row['currency'] ?? 'UAH'),
+                    'payment_status' => (string) ($row['payment_status'] ?? 'pending'),
+                    'activation_status' => (string) ($row['activation_status'] ?? 'pending'),
+                    'updated_at' => (string) ($row['updated_at'] ?? ''),
+                );
+            }
+        }
+
+        $templates = array();
+        $tpl_table = $wpdb->prefix . 'cmsf_templates';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($tpl_table))) === $tpl_table) {
+            $rows = $wpdb->get_results("SELECT * FROM {$tpl_table} ORDER BY topic ASC, name ASC LIMIT 200", ARRAY_A);
+            foreach ((array) $rows as $row) {
+                $templates[] = array(
+                    'id' => (int) $row['id'],
+                    'name' => (string) ($row['name'] ?? ''),
+                    'topic' => (string) ($row['topic'] ?? ''),
+                    'subject' => (string) ($row['subject'] ?? ''),
+                    'body' => (string) ($row['body'] ?? ''),
+                    'is_html' => !empty($row['is_html']) ? 1 : 0,
+                    'updated_at' => (string) ($row['updated_at'] ?? ''),
+                );
+            }
+        }
+
+        return array(
+            'success' => true,
+            'server_time' => current_time('mysql'),
+            'projects' => $projects,
+            'tasks' => $tasks,
+            'advertising' => $advertising,
+            'payments' => $payments,
+            'email_templates' => $templates,
+        );
+    }
+
+    public static function mobile_sync_get($request) {
+        return rest_ensure_response(self::mobile_snapshot());
+    }
+
+    public static function mobile_sync_post($request) {
+        global $wpdb;
+        $payload = $request->get_json_params();
+        if (!is_array($payload)) {
+            $payload = array();
+        }
+        $applied = 0;
+        $conflicts = array();
+        $now = current_time('mysql');
+
+        // 1. Projects
+        if (!empty($payload['projects']) && is_array($payload['projects']) && class_exists('UAPM_Projects')) {
+            foreach ($payload['projects'] as $p) {
+                if (!is_array($p)) continue;
+                $pid = absint($p['server_id'] ?? $p['id'] ?? 0);
+                $name = sanitize_text_field($p['name'] ?? '');
+                if ($name === '') continue;
+                $data = array(
+                    'name' => $name,
+                    'description' => sanitize_textarea_field($p['description'] ?? ''),
+                    'project_type' => sanitize_key($p['project_type'] ?? 'plugin'),
+                    'status' => sanitize_key($p['status'] ?? 'active'),
+                    'version' => sanitize_text_field($p['version'] ?? '1.0.0'),
+                    'website_url' => esc_url_raw($p['website_url'] ?? ''),
+                );
+                if ($pid > 0 && UAPM_Projects::get($pid)) {
+                    UAPM_Projects::update($pid, $data);
+                    $applied++;
+                } else {
+                    $created = UAPM_Projects::create($data + array('author' => 'UAServer'));
+                    if (!is_wp_error($created)) $applied++;
+                }
+            }
+        }
+
+        // 2. Tasks
+        $tasks_table = $wpdb->prefix . 'uapm_tasks';
+        if (!empty($payload['tasks']) && is_array($payload['tasks']) && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($tasks_table))) === $tasks_table) {
+            foreach ($payload['tasks'] as $t) {
+                if (!is_array($t)) continue;
+                $uuid = sanitize_text_field($t['uuid'] ?? '');
+                $title = sanitize_text_field($t['title'] ?? '');
+                if ($title === '') continue;
+                $status = in_array($t['status'] ?? 'pending', array('pending', 'in_progress', 'completed'), true) ? $t['status'] : 'pending';
+                $existing = $uuid ? $wpdb->get_row($wpdb->prepare("SELECT * FROM {$tasks_table} WHERE task_uuid=%s LIMIT 1", $uuid), ARRAY_A) : null;
+                $fields = array(
+                    'project_id' => absint($t['project_id'] ?? 0),
+                    'title' => $title,
+                    'description' => sanitize_textarea_field($t['description'] ?? ''),
+                    'notes' => sanitize_textarea_field($t['notes'] ?? ''),
+                    'executor' => sanitize_text_field($t['executor'] ?? ''),
+                    'status' => $status,
+                    'completed_at' => $status === 'completed' ? $now : null,
+                    'updated_at' => $now,
+                );
+                if ($existing) {
+                    $fields['revision'] = ((int) ($existing['revision'] ?? 1)) + 1;
+                    $wpdb->update($tasks_table, $fields, array('id' => (int) $existing['id']));
+                    $applied++;
+                } else {
+                    if ($uuid === '') $uuid = wp_generate_uuid4();
+                    $fields['task_uuid'] = $uuid;
+                    $fields['revision'] = 1;
+                    $fields['created_by'] = get_current_user_id();
+                    $fields['created_at'] = $now;
+                    $wpdb->insert($tasks_table, $fields);
+                    $applied++;
+                }
+            }
+        }
+
+        // 3. Advertising (blocks / advertisers)
+        $ad_blocks = $wpdb->prefix . 'uapm_ad_blocks';
+        $ad_adv = $wpdb->prefix . 'uapm_ad_advertisers';
+        if (!empty($payload['advertising']) && is_array($payload['advertising']) && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($ad_blocks))) === $ad_blocks) {
+            foreach ($payload['advertising'] as $ad) {
+                if (!is_array($ad)) continue;
+                $bid = absint($ad['server_id'] ?? $ad['id'] ?? 0);
+                $adv_name = sanitize_text_field($ad['advertiser_name'] ?? '');
+                $target_url = esc_url_raw($ad['target_url'] ?? '');
+                if ($bid > 0) {
+                    $wpdb->update($ad_blocks, array(
+                        'target_url' => $target_url,
+                        'banner_image' => esc_url_raw($ad['banner_image'] ?? ''),
+                        'monthly_price' => (float) ($ad['monthly_price'] ?? 0),
+                        'status' => sanitize_key($ad['status'] ?? 'active'),
+                        'updated_at' => $now,
+                    ), array('id' => $bid));
+                    $applied++;
+                } elseif ($adv_name !== '') {
+                    $wpdb->insert($ad_adv, array(
+                        'name' => $adv_name,
+                        'email' => sanitize_email($ad['advertiser_email'] ?? ''),
+                        'website' => $target_url,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ));
+                    $adv_id = (int) $wpdb->insert_id;
+                    if ($adv_id > 0) {
+                        $wpdb->insert($ad_blocks, array(
+                            'advertiser_id' => $adv_id,
+                            'target_url' => $target_url,
+                            'banner_image' => esc_url_raw($ad['banner_image'] ?? ''),
+                            'monthly_price' => (float) ($ad['monthly_price'] ?? 0),
+                            'currency' => sanitize_text_field($ad['currency'] ?? 'UAH'),
+                            'start_date' => gmdate('Y-m-d'),
+                            'end_date' => gmdate('Y-m-d', strtotime('+30 days')),
+                            'status' => sanitize_key($ad['status'] ?? 'active'),
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ));
+                        $applied++;
+                    }
+                }
+            }
+        }
+
+        // 4. Payments
+        $pay_table = $wpdb->prefix . 'uapm_payments';
+        if (!empty($payload['payments']) && is_array($payload['payments']) && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($pay_table))) === $pay_table) {
+            foreach ($payload['payments'] as $pay) {
+                if (!is_array($pay)) continue;
+                $pay_id = absint($pay['server_id'] ?? $pay['id'] ?? 0);
+                if ($pay_id > 0) {
+                    $want_act = sanitize_key($pay['activation_status'] ?? '');
+                    if ($want_act === 'active' && class_exists('UAPM_Payments')) {
+                        UAPM_Payments::confirm_payment($pay_id, true);
+                        $applied++;
+                    } elseif ($want_act === 'revoked' && class_exists('UAPM_Payments')) {
+                        UAPM_Payments::revoke_payment($pay_id);
+                        $applied++;
+                    }
+                } else {
+                    $email = sanitize_email($pay['customer_email'] ?? '');
+                    $target = sanitize_text_field($pay['activation_target'] ?? $email);
+                    if ($target !== '') {
+                        $act = sanitize_key($pay['activation_status'] ?? 'pending');
+                        $wpdb->insert($pay_table, array(
+                            'project_id' => absint($pay['project_id'] ?? 0),
+                            'customer_email' => $email,
+                            'activation_target' => $target,
+                            'activation_type' => sanitize_key($pay['activation_type'] ?? (strpos($target, '@') !== false ? 'email' : 'domain')),
+                            'amount' => (float) ($pay['amount'] ?? 0),
+                            'received_amount' => (float) ($pay['received_amount'] ?? $pay['amount'] ?? 0),
+                            'currency' => sanitize_text_field($pay['currency'] ?? 'UAH'),
+                            'payment_status' => $act === 'active' ? 'paid' : 'pending',
+                            'activation_status' => $act,
+                            'payment_method' => 'mobile_sync',
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ));
+                        $applied++;
+                    }
+                }
+            }
+        }
+
+        // 5. Email templates
+        $tpl_table = $wpdb->prefix . 'cmsf_templates';
+        if (!empty($payload['email_templates']) && is_array($payload['email_templates']) && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($tpl_table))) === $tpl_table) {
+            foreach ($payload['email_templates'] as $tpl) {
+                if (!is_array($tpl)) continue;
+                $tid = absint($tpl['server_id'] ?? $tpl['id'] ?? 0);
+                $name = sanitize_text_field($tpl['name'] ?? '');
+                if ($name === '') continue;
+                $data = array(
+                    'name' => $name,
+                    'topic' => sanitize_text_field($tpl['topic'] ?? 'Mobile'),
+                    'subject' => sanitize_text_field($tpl['subject'] ?? ''),
+                    'body' => wp_kses_post($tpl['body'] ?? ''),
+                    'is_html' => !empty($tpl['is_html']) ? 1 : 0,
+                    'updated_at' => $now,
+                );
+                if ($tid > 0) {
+                    $wpdb->update($tpl_table, $data, array('id' => $tid));
+                    $applied++;
+                } else {
+                    $data['created_at'] = $now;
+                    $wpdb->insert($tpl_table, $data);
+                    $applied++;
+                }
+            }
+        }
+
+        $resp = self::mobile_snapshot();
+        $resp['applied'] = $applied;
+        $resp['conflicts'] = $conflicts;
+        return rest_ensure_response($resp);
     }
 
     public static function status() {

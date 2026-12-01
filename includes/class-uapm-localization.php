@@ -15,6 +15,36 @@ if (!class_exists('UAPM_Localization')) {
 
         private static $translations = array(
             'Dashboard' => 'Панель керування',
+            'Central management of projects, releases, installations and payments.' => 'Централізоване керування проєктами, релізами, встановленнями та оплатами.',
+            'All projects' => 'Усі проєкти',
+            'Active projects' => 'Активні проєкти',
+            'Pending payments' => 'Очікувані платежі',
+            'Partial payments' => 'Часткові платежі',
+            'Confirmed payments' => 'Підтверджені платежі',
+            'Create and manage your products and applications.' => 'Створюйте та керуйте своїми продуктами, плагінами й додатками.',
+            'Open projects' => 'Відкрити проєкти',
+            'Record received amounts and manually confirm or revoke PRO access.' => 'Облік отриманих оплат та ручне підтвердження або скасування PRO-доступу.',
+            'Open payments' => 'Відкрити платежі',
+            'Latest projects' => 'Останні проєкти',
+            'You do not have permission to access this page.' => 'У вас недостатньо прав для доступу до цієї сторінки.',
+            'Record actual receipts. PRO access is confirmed only after manual verification.' => 'Фіксуйте фактичні надходження. PRO-доступ активується лише після ручного підтвердження оплати.',
+            'All statuses' => 'Усі статуси',
+            'No payment requests found.' => 'Запитів на оплату не знайдено.',
+            'Customer' => 'Клієнт',
+            'Received' => 'Отримано',
+            'Activation' => 'Активація',
+            'Unknown project' => 'Невідомий проєкт',
+            'Confirm PRO' => 'Підтвердити PRO',
+            'Record receipt' => 'Записати оплату',
+            'Revoke PRO' => 'Скасувати PRO',
+            'Revoke PRO access for this payment?' => 'Скасувати PRO-доступ для цього платежу?',
+            'Important:' => 'Важливо:',
+            'A redirect to Privat Envelope or another payment page does not prove that money was received. Record the actual amount first, then confirm PRO manually after verification.' => 'Перехід на Приват Конверт або іншу сторінку оплати не підтверджує отримання коштів. Спочатку зафіксуйте фактичну суму, а потім підтвердьте PRO вручну.',
+            'Проєкти' => 'Projects',
+            'Платежі' => 'Payments',
+            'Статус' => 'Status',
+            'Дії' => 'Actions',
+
             'Projects' => 'Проєкти',
             'Project' => 'Проєкт',
             'Payments' => 'Платежі',
@@ -817,36 +847,57 @@ if (!class_exists('UAPM_Localization')) {
         public static function get_language() {
             if (isset($_GET['uapm_language'])) {
                 $language = sanitize_key(wp_unslash($_GET['uapm_language']));
-
                 if (in_array($language, array('uk', 'en'), true)) {
                     return $language;
                 }
             }
-
             if (is_user_logged_in()) {
                 $user_language = get_user_meta(
                     get_current_user_id(),
                     'uapm_language',
                     true
                 );
-
                 if (in_array($user_language, array('uk', 'en'), true)) {
                     return $user_language;
                 }
             }
+            $locale = function_exists('determine_locale') ? determine_locale() : get_locale();
+            $locale = strtolower((string) $locale);
+            return strpos($locale, 'uk') === 0 ? 'uk' : 'en';
+        }
 
-            // Ukrainian is the product default; English is enabled only by an explicit user choice.
-            return 'uk';
+        public static function is_ukrainian() {
+            return self::get_language() === 'uk';
+        }
+
+        public static function t($uk, $en = '') {
+            if (self::get_language() === 'uk' || $en === '') {
+                return $uk;
+            }
+            return $en;
         }
 
         public static function translate($translated, $text, $domain) {
-            if ($domain !== 'ua-project-manager' || self::get_language() !== 'uk') {
+            if ($domain !== 'ua-project-manager') {
                 return $translated;
             }
-
-            return isset(self::$translations[$text])
-                ? self::$translations[$text]
-                : $translated;
+            $lang = self::get_language();
+            if ($lang === 'uk') {
+                return isset(self::$translations[$text])
+                    ? self::$translations[$text]
+                    : $translated;
+            }
+            // For non-Ukrainian WordPress locales, return English if $text is a Ukrainian key
+            static $uk_to_en = null;
+            if ($uk_to_en === null) {
+                $uk_to_en = array();
+                foreach (self::$translations as $en_key => $uk_val) {
+                    if (!isset($uk_to_en[$uk_val]) && preg_match('/[A-Za-z]/', (string) $en_key)) {
+                        $uk_to_en[$uk_val] = $en_key;
+                    }
+                }
+            }
+            return isset($uk_to_en[$text]) ? $uk_to_en[$text] : $translated;
         }
 
         public static function translate_context($translated, $text, $context, $domain) {
@@ -857,11 +908,9 @@ if (!class_exists('UAPM_Localization')) {
             if (!is_object($admin_bar)) {
                 return;
             }
-
             $current = self::get_language();
             $target = $current === 'uk' ? 'en' : 'uk';
             $label = $current === 'uk' ? 'English' : 'Українська';
-
             $url = add_query_arg(
                 array(
                     'uapm_language' => $target,
@@ -869,7 +918,6 @@ if (!class_exists('UAPM_Localization')) {
                 ),
                 remove_query_arg(array('uapm_language', '_wpnonce'))
             );
-
             $admin_bar->add_node(array(
                 'id' => 'uapm-language',
                 'title' => esc_html($label),
@@ -881,30 +929,35 @@ if (!class_exists('UAPM_Localization')) {
             if (!isset($_GET['uapm_language'], $_GET['_wpnonce'])) {
                 return;
             }
-
             $language = sanitize_key(wp_unslash($_GET['uapm_language']));
-
-            if (!in_array($language, array('uk', 'en'), true)) {
+            if (!in_array($language, array('uk', 'en', 'auto'), true)) {
                 return;
             }
-
             if (!wp_verify_nonce(
                 sanitize_text_field(wp_unslash($_GET['_wpnonce'])),
                 'uapm_language_switch'
             )) {
                 return;
             }
-
             if (is_user_logged_in()) {
-                update_user_meta(
-                    get_current_user_id(),
-                    'uapm_language',
-                    $language
-                );
+                if ($language === 'auto') {
+                    delete_user_meta(get_current_user_id(), 'uapm_language');
+                } else {
+                    update_user_meta(
+                        get_current_user_id(),
+                        'uapm_language',
+                        $language
+                    );
+                }
             }
-
             wp_safe_redirect(remove_query_arg(array('uapm_language', '_wpnonce')));
             exit;
+        }
+    }
+
+    if (!function_exists('uapm_t')) {
+        function uapm_t($uk, $en = '') {
+            return UAPM_Localization::t($uk, $en);
         }
     }
 

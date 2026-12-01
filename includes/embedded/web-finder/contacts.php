@@ -354,6 +354,22 @@ function cmsfc_fetch_page($url, $root_domain) {
 function cmsfc_extract_emails($html) {
     $found = [];
 
+    // Декодуємо Cloudflare email-protection (data-cfemail XOR).
+    if (preg_match_all('/data-cfemail=["\']([0-9a-f]{4,})["\']|\/cdn-cgi\/l\/email-protection#([0-9a-f]{4,})/i', (string)$html, $cf)) {
+        foreach (array_merge($cf[1], $cf[2]) as $hx) {
+            $hx = preg_replace('/[^0-9a-f]/i', '', (string)$hx);
+            if (strlen($hx) >= 4 && strlen($hx) % 2 === 0) {
+                $key = hexdec(substr($hx, 0, 2));
+                $dec = '';
+                for ($i = 2; $i < strlen($hx); $i += 2) {
+                    $dec .= chr(hexdec(substr($hx, $i, 2)) ^ $key);
+                }
+                $dec = strtolower(trim($dec));
+                if (is_email($dec)) $found[$dec] = $dec;
+            }
+        }
+    }
+
     // Декодуємо HTML-сутності, щоб знайти адреси в тексті та mailto.
     $text = html_entity_decode((string)$html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
@@ -583,16 +599,26 @@ function cmsfc_scan_step($list_id) {
             );
         }
 
-        // Додаємо посилання на наступні сторінки, якщо не перевищено глибину.
+        // Додаємо посилання на наступні сторінки; контактні сторінки ставимо в пріоритет черги.
         if ($depth < (int)$list['max_depth']) {
+            $priority_q = [];
+            $normal_q = [];
+            $seen_q = [];
+            foreach ($queue as $qi) {
+                if (!empty($qi['url'])) $seen_q[$qi['url']] = true;
+            }
             foreach (cmsfc_extract_links($html, $url, $list['domain']) as $link) {
-                if (!isset($visited[$link])) {
-                    $queue[] = [
-                        'url' => $link,
-                        'depth' => $depth + 1
-                    ];
+                if (isset($visited[$link]) || isset($seen_q[$link])) continue;
+                $seen_q[$link] = true;
+                $item_q = ['url' => $link, 'depth' => $depth + 1];
+                if (preg_match('/(contact|kontact|kontakt|about|pro-nas|feedback|support|team)/i', $link)) {
+                    $priority_q[] = $item_q;
+                } else {
+                    $normal_q[] = $item_q;
                 }
             }
+            if ($priority_q) $queue = array_merge($priority_q, $queue);
+            if ($normal_q) $queue = array_merge($queue, $normal_q);
         }
 
         $pages_processed++;
@@ -699,6 +725,39 @@ add_action('wp_ajax_uapm_cmsfc_step', function () {
     } catch (\Throwable $e) {
         wp_send_json_error('Помилка кроку сканування: ' . $e->getMessage());
     }
+});
+
+add_action('wp_ajax_uapm_cmsfc_rescan', function () {
+    cmsfc_ajax_guard();
+    global $wpdb;
+    $id = (int)($_POST['list_id'] ?? 0);
+    $extra_pages = max(10, min(5000, (int)($_POST['extra_pages'] ?? 100)));
+    $list = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . cmsfc_table('lists') . " WHERE id=%d", $id), ARRAY_A);
+    if (!$list) wp_send_json_error('Список контактів не знайдено.');
+    $queue = json_decode($list['queue'], true);
+    $visited = json_decode($list['visited'], true);
+    if (!is_array($queue)) $queue = [];
+    if (!is_array($visited)) $visited = [];
+    $base = 'https://' . $list['domain'];
+    $seed_paths = ['/', '/contacts', '/contact', '/kontakty', '/about', '/pro-nas'];
+    foreach ($seed_paths as $sp) {
+        $u = $base . $sp;
+        if (!isset($visited[$u])) {
+            $queue[] = ['url' => $u, 'depth' => 0];
+        }
+    }
+    $new_max = max((int)$list['max_pages'], (int)$list['pages_done'] + $extra_pages);
+    $wpdb->update(
+        cmsfc_table('lists'),
+        [
+            'queue' => wp_json_encode(array_values($queue)),
+            'max_pages' => $new_max,
+            'status' => 'running',
+            'updated_at' => current_time('mysql'),
+        ],
+        ['id' => $id]
+    );
+    wp_send_json_success(['list_id' => $id, 'max_pages' => $new_max, 'queued' => count($queue)]);
 });
 
 add_action('wp_ajax_uapm_cmsfc_control', function () {
@@ -1356,6 +1415,7 @@ function cmsfc_admin_page() {
                             <th>Сторінок</th>
                             <th>Email</th>
                             <th>Статус</th>
+                            <th>Дії</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
