@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.2.9
+Stable tag: 1.2.11
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,13 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.11 =
+* Fixed Click Counter admin page registration order so its submenu is registered after the UA Project Manager parent menu.
+* Added administrator fallback for the main menu when the custom capability is missing.
+* Removed the separate Edit Button menu entry; clicking a button title opens its edit form in the Buttons list.
+* Preserved existing button posts, click counters, and collected email tables.
+
 
 = 1.2.9 =
 * Export & Import: custom project CSV fields, fixed `wporg_url` export, template load/save/delete fixes, plus CSV export/import for payments and Pay Box services.
