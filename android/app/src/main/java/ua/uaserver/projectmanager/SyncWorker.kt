@@ -6,6 +6,7 @@ import android.content.Context
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 
 class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
@@ -15,34 +16,81 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         val user = prefs.getString("user", "") ?: ""
         val pass = prefs.getString("pass", "") ?: ""
         if (!site.startsWith("https://") || user.isBlank() || pass.isBlank()) return Result.success()
+
         val auth = "Basic " + Base64.getEncoder().encodeToString("$user:$pass".toByteArray())
-        val store = TaskStore(applicationContext)
+        val projects = ProjectStore(applicationContext)
+        val tasks = TaskStore(applicationContext)
+
         return try {
-            val get = URL("$site/wp-json/uapm/v1/tasks").openConnection() as HttpURLConnection
-            get.requestMethod = "GET"; get.setRequestProperty("Authorization", auth); get.connectTimeout = 15000; get.readTimeout = 20000
-            val response = get.inputStream.bufferedReader().readText(); get.disconnect()
-            val serverTasks = JSONObject(response).optJSONArray("tasks")
-            if (serverTasks != null) for (i in 0 until serverTasks.length()) store.mergeServer(serverTasks.getJSONObject(i))
-            for (task in store.pending()) {
-                val post = URL("$site/wp-json/uapm/v1/tasks").openConnection() as HttpURLConnection
-                post.requestMethod = "POST"; post.doOutput = true; post.setRequestProperty("Authorization", auth)
-                post.setRequestProperty("Content-Type", "application/json; charset=utf-8"); post.connectTimeout = 15000; post.readTimeout = 20000
-                post.outputStream.use { it.write(task.toString().toByteArray()) }
-                val code = post.responseCode
-                if (code in 200..299) {
-                    val body = post.inputStream.bufferedReader().readText()
-                    val saved = JSONObject(body).optJSONObject("task")
-                    if (saved != null) store.markSynced(task.getString("uuid"), saved.optInt("revision",1))
-                } else if (code == 409) {
-                    post.disconnect()
-                    return Result.retry()
-                } else {
-                    post.disconnect()
-                    return if (code >= 500) Result.retry() else Result.failure()
-                }
-                post.disconnect()
+            val snapshotText = request("$site/wp-json/uapm/v1/mobile/sync", "GET", auth, null)
+                ?: return Result.retry()
+            val snapshot = JSONObject(snapshotText)
+            snapshot.optJSONArray("projects")?.let { rows ->
+                for (i in 0 until rows.length()) projects.mergeServer(rows.getJSONObject(i))
+            }
+            snapshot.optJSONArray("tasks")?.let { rows ->
+                for (i in 0 until rows.length()) tasks.mergeServer(rows.getJSONObject(i))
+            }
+
+            val pendingProjects = projects.pending()
+            val pendingTasks = JSONArray()
+            for (task in tasks.pending()) pendingTasks.put(task)
+
+            if (pendingProjects.length() == 0 && pendingTasks.length() == 0) return Result.success()
+
+            val payload = JSONObject()
+                .put("projects", pendingProjects)
+                .put("tasks", pendingTasks)
+            val savedText = request("$site/wp-json/uapm/v1/mobile/sync", "POST", auth, payload.toString())
+                ?: return Result.retry()
+            val saved = JSONObject(savedText)
+
+            val projectMappings = saved.optJSONArray("project_sync") ?: JSONArray()
+            for (i in 0 until projectMappings.length()) {
+                val mapping = projectMappings.getJSONObject(i)
+                val uuid = mapping.optString("client_uuid")
+                val serverId = mapping.optInt("server_id", 0)
+                if (uuid.isNotBlank() && serverId > 0) projects.markSynced(uuid, serverId)
+            }
+
+            val savedTasks = saved.optJSONArray("tasks") ?: JSONArray()
+            for (i in 0 until savedTasks.length()) {
+                val task = savedTasks.getJSONObject(i)
+                val uuid = task.optString("uuid")
+                if (uuid.isNotBlank()) tasks.markSynced(uuid, task.optInt("revision", 1))
+                tasks.mergeServer(task)
+            }
+
+            saved.optJSONArray("projects")?.let { rows ->
+                for (i in 0 until rows.length()) projects.mergeServer(rows.getJSONObject(i))
             }
             Result.success()
-        } catch (_: Exception) { Result.retry() }
+        } catch (_: SecurityException) {
+            Result.failure()
+        } catch (_: Exception) {
+            Result.retry()
+        }
+    }
+
+    private fun request(url: String, method: String, auth: String, body: String?): String? {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.setRequestProperty("Authorization", auth)
+            connection.setRequestProperty("Accept", "application/json")
+            connection.connectTimeout = 15000
+            connection.readTimeout = 20000
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            return if (code in 200..299) text else if (code >= 500 || code == 408 || code == 429) null else throw IllegalStateException("HTTP $code")
+        } finally {
+            connection.disconnect()
+        }
     }
 }
