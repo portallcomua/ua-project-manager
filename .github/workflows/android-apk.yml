@@ -7,8 +7,11 @@ on:
       - next-1.1.0-shared-sync-advertising
       - test-1.1.1-integrated
       - main
+      - feature/mobile-offline-full-suite
     paths:
       - "android/**"
+      - "includes/**"
+      - "ua-project-manager.php"
       - ".github/workflows/android-apk.yml"
 
 permissions:
