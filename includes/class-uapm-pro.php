@@ -408,7 +408,11 @@ final class UAPM_PRO_Core {
             echo '<p><label>Сторінка оплати / URL переказу <input class="large-text" type="url" name="privat_konvert_url" value="'.esc_attr($s['privat_konvert_url']??'').'"></label></p>';
             echo '<p><label>Отримувач <input class="regular-text" name="privat_konvert_payee" value="'.esc_attr($s['privat_konvert_payee']??'').'"></label></p>';
             echo '<p><label>Реквізити / інструкція <textarea class="large-text" rows="2" name="privat_konvert_details">'.esc_textarea($s['privat_konvert_details']??'').'</textarea></label></p>';
-            echo '<p><label>До чого прив’язати ліцензію <select name="privat_konvert_identity"><option value="domain" '.selected(($s['privat_konvert_identity']??'domain'),'domain',false).'>Домен сайту (1 сайт)</option><option value="email" '.selected(($s['privat_konvert_identity']??'domain'),'email',false).'>Email покупця</option></select></label></p>';
+            if (($s['slug'] ?? '') === 'ua-admin-menu') {
+                echo '<p><strong>Ліцензія прив’язується до домену — один сайт + localhost.</strong><input type="hidden" name="privat_konvert_identity" value="domain"></p>';
+            } else {
+                echo '<p><label>До чого прив’язати ліцензію <select name="privat_konvert_identity"><option value="domain" '.selected(($s['privat_konvert_identity']??'domain'),'domain',false).'>Домен сайту</option><option value="email" '.selected(($s['privat_konvert_identity']??'domain'),'email',false).'>Email покупця</option></select></label></p>';
+            }
             echo '<p><label>Що покупець має вказати в коментарі <select name="privat_konvert_comment"><option value="email" '.selected(($s['privat_konvert_comment']??'email'),'email',false).'>Email</option><option value="domain" '.selected(($s['privat_konvert_comment']??'email'),'domain',false).'>Домен сайту</option></select></label></p>';
             echo '<p class="description">До email або домену автоматично додається назва плагіна/послуги. Покупець копіює весь текст однією кнопкою. Для ліцензії на один сайт вибирайте прив’язку до домену.</p>';
             echo '<p><label>Термін <select name="privat_konvert_term"><option value="9999" '.selected((int)($s['privat_konvert_term']??9999),9999,false).'>Безстроково</option><option value="30" '.selected((int)($s['privat_konvert_term']??9999),30,false).'>1 місяць</option><option value="365" '.selected((int)($s['privat_konvert_term']??9999),365,false).'>1 рік</option></select></label> ';
@@ -583,7 +587,7 @@ final class UAPM_PRO_Core {
         $service['privat_konvert_payee']=sanitize_text_field(wp_unslash($_POST['privat_konvert_payee']??''));
         $service['privat_konvert_details']=sanitize_textarea_field(wp_unslash($_POST['privat_konvert_details']??''));
         $service['privat_konvert_comment']=($_POST['privat_konvert_comment']??'email')==='domain'?'domain':'email';
-        $service['privat_konvert_identity']=($_POST['privat_konvert_identity']??'email')==='domain'?'domain':'email';
+        $service['privat_konvert_identity']=(($service['slug']??'')==='ua-admin-menu')?'domain':(($_POST['privat_konvert_identity']??'email')==='domain'?'domain':'email');
         $term=(int)($_POST['privat_konvert_term']??9999); $service['privat_konvert_term']=in_array($term,array(30,365,9999),true)?$term:9999;
         $service['privat_konvert_block_russian']=empty($_POST['privat_konvert_block_russian'])?0:1;
         \UAPM\PayBox\UPB_Services::save($id,$service);
