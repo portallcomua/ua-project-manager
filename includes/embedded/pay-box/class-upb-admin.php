@@ -478,10 +478,14 @@ class UPB_Admin {
 					<tr>
 						<th><label for="upb-pk-identity">До чого прив’язати ліцензію</label></th>
 						<td>
-							<select id="upb-pk-identity" name="svc[privat_konvert_identity]">
-								<option value="domain" <?php selected( $v['privat_konvert_identity'], 'domain' ); ?>>Домен сайту (1 сайт)</option>
-								<option value="email" <?php selected( $v['privat_konvert_identity'], 'email' ); ?>>Email покупця</option>
-							</select>
+							<?php if ( ( $v['slug'] ?? '' ) === 'ua-admin-menu' ) : ?>
+								<input type="hidden" name="svc[privat_konvert_identity]" value="domain"><strong>Домен сайту — один сайт + localhost</strong>
+							<?php else : ?>
+								<select id="upb-pk-identity" name="svc[privat_konvert_identity]">
+									<option value="domain" <?php selected( $v['privat_konvert_identity'], 'domain' ); ?>>Домен сайту</option>
+									<option value="email" <?php selected( $v['privat_konvert_identity'], 'email' ); ?>>Email покупця</option>
+								</select>
+							<?php endif; ?>
 							<p class="description">Для ліцензії на один сайт вибирайте домен. Це поле визначає, до чого буде прив’язана активація PRO.</p>
 						</td>
 					</tr>
@@ -639,6 +643,7 @@ class UPB_Admin {
 		$raw  = isset( $_POST['svc'] ) && is_array( $_POST['svc'] ) ? wp_unslash( $_POST['svc'] ) : array();
 		$old  = $id ? UPB_Services::get( $id ) : null;
 		$data = UPB_Services::sanitize( $raw );
+		if ( ( $data['slug'] ?? '' ) === 'ua-admin-menu' ) { $data['privat_konvert_identity'] = 'domain'; }
 
 		if ( $old ) {
 			$data = array_merge( UPB_Services::defaults(), $old, $data );
