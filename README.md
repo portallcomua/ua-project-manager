@@ -1,12 +1,12 @@
-# UA Project Manager 1.2.16
+# UA Project Manager 1.2.17
 
 Єдиний WordPress-плагін для керування проєктами, платіжними послугами, пошуком сайтів, контактами, email-розсилками та рекламними розміщеннями.
 
 ## Pay Box device registration — 1.2.16
 
 - Public REST endpoint: `POST /wp-json/upb/v1/device/register`.
-- Registers a stable installation UUID in a local network group for a configured PRO service.
-- FREE permits two active devices per group; a third device is denied unless its email/domain has an active Freemius or Privat Konvert PRO entitlement.
+- Registers a stable installation UUID in a public network for a configured PRO service.
+- FREE permits two active devices on the same public network; a third device is denied unless its email/domain has an active Freemius or Privat Konvert PRO entitlement.
 - Device activity expires after 30 days without a heartbeat, so retired computers eventually release their slot.
 - No Freemius secret or Privat Konvert credentials are sent to the desktop application.
 
