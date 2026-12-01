@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 
 final class UPB_Devices {
 
-    const DB_VERSION = '1.0.0';
+    const DB_VERSION = '1.1.0';
     const FREE_DEVICE_LIMIT = 2;
     const DEVICE_TTL_DAYS = 30;
 
@@ -40,7 +40,8 @@ final class UPB_Devices {
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             service_id bigint(20) unsigned NOT NULL,
             device_id char(36) NOT NULL,
-            group_id char(36) NOT NULL,
+            group_id char(36) NOT NULL DEFAULT '',
+            network_id char(64) NOT NULL DEFAULT '',
             device_name varchar(120) NOT NULL DEFAULT '',
             app_version varchar(32) NOT NULL DEFAULT '',
             slot smallint(5) unsigned NOT NULL DEFAULT 0,
@@ -49,12 +50,15 @@ final class UPB_Devices {
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY service_device (service_id,device_id),
-            KEY service_group_status (service_id,group_id,status),
+            KEY service_network_status (service_id,network_id,status),
             KEY last_seen (last_seen)
         ) {$charset};";
 
         dbDelta($sql);
-        update_option('upb_devices_db_version', self::DB_VERSION, false);
+        $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($exists === $table) {
+            update_option('upb_devices_db_version', self::DB_VERSION, false);
+        }
     }
 
     public static function register_routes() {
@@ -72,14 +76,14 @@ final class UPB_Devices {
         );
     }
 
-    private static function response($allowed, $premium, $count, $group_id, $slot = 0, $message = '') {
+    private static function response($allowed, $premium, $count, $network_id, $slot = 0, $message = '') {
         return new \WP_REST_Response(array(
             'success' => true,
             'allowed' => (bool) $allowed,
             'premium' => (bool) $premium,
             'device_count' => (int) $count,
             'device_limit' => self::FREE_DEVICE_LIMIT,
-            'group_id' => (string) $group_id,
+            'network_id' => (string) $network_id,
             'slot' => (int) $slot,
             'message' => (string) $message,
         ), 200);
@@ -106,13 +110,29 @@ final class UPB_Devices {
         }
 
         $device_id = strtolower(sanitize_text_field((string) $request->get_param('device_id')));
-        $group_id = strtolower(sanitize_text_field((string) $request->get_param('group_id')));
-        if (!self::is_uuid($device_id) || !self::is_uuid($group_id)) {
+        if (!self::is_uuid($device_id)) {
             return new \WP_REST_Response(array(
                 'success' => false,
-                'message' => 'Valid device_id and group_id UUID values are required.',
+                'message' => 'A valid device_id UUID value is required.',
             ), 400);
         }
+
+        $group_id = strtolower(sanitize_text_field((string) $request->get_param('group_id')));
+        if (!self::is_uuid($group_id)) {
+            $group_id = '';
+        }
+
+        $remote_ip = isset($_SERVER['REMOTE_ADDR'])
+            ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']))
+            : '';
+        if (!filter_var($remote_ip, FILTER_VALIDATE_IP)) {
+            return new \WP_REST_Response(array(
+                'success' => false,
+                'message' => 'The server could not identify the network address.',
+            ), 503);
+        }
+        // Store only a salted hash, never the visitor's raw public IP address.
+        $network_id = hash_hmac('sha256', $remote_ip, wp_salt('auth'));
 
         $device_name = sanitize_text_field((string) $request->get_param('device_name'));
         $device_name = function_exists('mb_substr') ? mb_substr($device_name, 0, 120) : substr($device_name, 0, 120);
@@ -141,17 +161,17 @@ final class UPB_Devices {
 
         $other_count = (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM {$table}
-             WHERE service_id = %d AND group_id = %s AND device_id <> %s
+             WHERE service_id = %d AND network_id = %s AND device_id <> %s
              AND status = 'active' AND last_seen >= %s",
             (int) $service_id,
-            $group_id,
+            $network_id,
             $device_id,
             $cutoff
         ));
 
-        $same_group = $existing && hash_equals((string) $existing->group_id, $group_id);
+        $same_network = $existing && hash_equals((string) $existing->network_id, $network_id);
         $fresh = $existing && (string) $existing->last_seen >= $cutoff;
-        $existing_slot = $same_group && $fresh && 'active' === $existing->status
+        $existing_slot = $same_network && $fresh && 'active' === $existing->status
             ? (int) $existing->slot
             : 0;
 
@@ -168,9 +188,9 @@ final class UPB_Devices {
                     false,
                     false,
                     $other_count,
-                    $group_id,
+                    $network_id,
                     $existing_slot,
-                    'The FREE plan allows two computers. Activate PRO to add another device.'
+                    'The FREE plan allows two computers on the same network. Activate PRO to add another device.'
                 );
             }
             $existing_slot = $other_count + 1;
@@ -180,9 +200,14 @@ final class UPB_Devices {
             if ($existing) {
                 $wpdb->update(
                     $table,
-                    array('status' => 'blocked', 'last_seen' => $now),
+                    array(
+                        'network_id' => $network_id,
+                        'group_id' => $group_id,
+                        'status' => 'blocked',
+                        'last_seen' => $now,
+                    ),
                     array('id' => (int) $existing->id),
-                    array('%s', '%s'),
+                    array('%s', '%s', '%s', '%s'),
                     array('%d')
                 );
             }
@@ -190,20 +215,18 @@ final class UPB_Devices {
                 false,
                 false,
                 $other_count,
-                $group_id,
+                $network_id,
                 0,
-                'The FREE plan allows two computers. Activate PRO to add another device.'
+                'The FREE plan allows two computers on the same network. Activate PRO to add another device.'
             );
         }
 
-        $slot = $premium
-            ? ($existing_slot ?: ($other_count + 1))
-            : ($existing_slot ?: ($other_count + 1));
-
+        $slot = $existing_slot ?: ($other_count + 1);
         $record = array(
             'service_id' => (int) $service_id,
             'device_id' => $device_id,
             'group_id' => $group_id,
+            'network_id' => $network_id,
             'device_name' => $device_name,
             'app_version' => $app_version,
             'slot' => $slot,
@@ -216,7 +239,7 @@ final class UPB_Devices {
                 $table,
                 $record,
                 array('id' => (int) $existing->id),
-                array('%d', '%s', '%s', '%s', '%s', '%d', '%s', '%s'),
+                array('%d', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s'),
                 array('%d')
             );
         } else {
@@ -224,7 +247,7 @@ final class UPB_Devices {
             $saved = $wpdb->insert(
                 $table,
                 $record,
-                array('%d', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s')
+                array('%d', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s')
             );
         }
 
@@ -239,7 +262,7 @@ final class UPB_Devices {
             true,
             $premium,
             $other_count + 1,
-            $group_id,
+            $network_id,
             $slot,
             $premium
                 ? 'PRO device registered.'
