@@ -122,9 +122,19 @@ final class UPB_Devices {
             $group_id = '';
         }
 
-        $remote_ip = isset($_SERVER['REMOTE_ADDR'])
-            ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']))
-            : '';
+        $remote_ip = '';
+        foreach (array('HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP') as $proxy_header) {
+            if (!empty($_SERVER[$proxy_header])) {
+                $candidate_ip = sanitize_text_field(wp_unslash($_SERVER[$proxy_header]));
+                if (filter_var($candidate_ip, FILTER_VALIDATE_IP)) {
+                    $remote_ip = $candidate_ip;
+                    break;
+                }
+            }
+        }
+        if ('' === $remote_ip && isset($_SERVER['REMOTE_ADDR'])) {
+            $remote_ip = sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']));
+        }
         if (!filter_var($remote_ip, FILTER_VALIDATE_IP)) {
             return new \WP_REST_Response(array(
                 'success' => false,
