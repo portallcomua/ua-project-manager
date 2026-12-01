@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.14
+Stable tag: 1.2.15
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,11 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.15 =
+* Enforce a single production-domain activation for UA Admin Menu licenses, with the purchaser's localhost copy allowed.
+* Allow all administrators on the licensed domain to use the same active PRO entitlement.
+* Add a non-destructive Pay Box database migration for domain-bound Freemius licenses.
 
 = 1.2.11 =
 * Fixed Click Counter admin page registration order so its submenu is registered after the UA Project Manager parent menu.
