@@ -1224,7 +1224,6 @@ final class UAPM_Admin {
         echo '</select></div>';
 
         if (($v['slug'] ?? '') === 'ua-admin-menu') {
-            if (($v['slug'] ?? '') === 'ua-admin-menu') {
             echo '<div class="uapm-field"><label>' . esc_html(self::t('Прив’язка ліцензії до', 'License bound to')) . '</label><input type="hidden" name="privat_konvert_identity" value="domain"><strong>Домен сайту — один сайт + localhost</strong></div>';
         } else {
             echo '<div class="uapm-field"><label>' . esc_html(self::t('Прив’язка ліцензії до', 'License bound to')) . '</label><select name="privat_konvert_identity">';
