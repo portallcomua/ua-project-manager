@@ -465,7 +465,7 @@ class UPB_Admin {
 					</tr>
 					<tr>
 						<th><label for="upb-pk-url">Посилання Приват Конверт</label></th>
-						<td><input id="upb-pk-url" name="svc[privat_konvert_url]" type="url" class="large-text" value="<?php echo esc_attr( $v['privat_konvert_url'] ); ?>" placeholder="https://www.privat24.ua/send/..."></td>
+						<td><input id="upb-pk-url" name="svc[privat_konvert_url]" type="url" class="large-text" value="<?php echo esc_attr( $v['privat_konvert_url'] ); ?>" placeholder="https://www.privat24.ua/send/..."><p class="description">Залиште URL порожнім, щоб використовувати один спільний Приват Конверт із загальних налаштувань Pay Box для всіх плагінів.</p></td>
 					</tr>
 					<tr>
 						<th><label for="upb-pk-payee">Отримувач / примітка карти</label></th>
