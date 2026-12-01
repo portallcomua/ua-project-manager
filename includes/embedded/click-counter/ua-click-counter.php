@@ -310,10 +310,10 @@ JS;
 
     /* ---------- Admin menu ---------- */
     function menu() {
-        add_submenu_page('uapm', 'Кнопки завантаження та статистика', 'Кнопки завантаження', 'manage_options', 'uacc', [$this, 'admin_list']);
-        add_submenu_page('uapm', 'Створити кнопку завантаження', 'Створити кнопку', 'manage_options', 'uacc_new', [$this, 'admin_form']);
-        add_submenu_page('uapm', 'Редагувати кнопку', 'Редагувати кнопку', 'manage_options', 'uacc_edit', [$this, 'admin_form']);
-        add_submenu_page('uapm', 'Розсилка для кнопок завантаження', 'Розсилка кнопок', 'manage_options', 'uacc_newsletter', [$this, 'admin_newsletter']);
+        add_submenu_page('uapm', 'Кнопки завантаження та статистика', 'Кнопки завантаження', 'manage_options', 'admin.php?page=uacc', [$this, 'admin_list']);
+        add_submenu_page('uapm', 'Створити кнопку завантаження', 'Створити кнопку', 'manage_options', 'admin.php?page=uacc_new', [$this, 'admin_form']);
+        add_submenu_page('uapm', 'Редагувати кнопку', 'Редагувати кнопку', 'manage_options', 'admin.php?page=uacc_edit', [$this, 'admin_form']);
+        add_submenu_page('uapm', 'Розсилка для кнопок завантаження', 'Розсилка кнопок', 'manage_options', 'admin.php?page=uacc_newsletter', [$this, 'admin_newsletter']);
     }
 
     function admin_assets($hook) {
