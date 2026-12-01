@@ -59,8 +59,8 @@ class UPB_Rest {
 	/** GET service — публічні дані проєкту для вікна оплати. */
 	public static function service( \WP_REST_Request $req ) {
 		$svc = self::svc_by_param( $req );
-		if ( ! $svc || empty( $svc['enabled'] ) ) {
-			return new \WP_REST_Response( array( 'message' => 'Проєкт не знайдено на сервері Pay Box.' ), 404 );
+		if ( ! $svc ) {
+			return new \WP_REST_Response( array( 'message' => 'Послугу зі вказаним slug не знайдено в Pay Box.' ), 404 );
 		}
 		$enabled     = ! empty( $svc['enabled'] );
 		$pricing     = UPB_Freemius::service_pricing( $svc );
