@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/mobile-offline-full-suite
     paths:
       - 'ua-project-manager.php'
       - 'includes/**'
@@ -63,6 +64,7 @@ jobs:
           unzip -t "../ua-project-manager-${{ steps.meta.outputs.version }}.zip"
 
       - name: Refresh permanent download on current release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
