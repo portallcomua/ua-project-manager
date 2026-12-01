@@ -454,7 +454,7 @@ class UPB_Freemius {
 
 		// First activation binds the paid email license to this site's domain.
 		$candidate = $wpdb->get_row( $wpdb->prepare(
-			"SELECT id, status, expires, environment FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND domain='' AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','gift','0','') OR environment IS NULL) ORDER BY updated_at DESC, id DESC LIMIT 1",
+			"SELECT id, status, expires, environment FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND domain='' AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','manual','gift','0','') OR environment IS NULL) ORDER BY updated_at DESC, id DESC LIMIT 1",
 			$service_id, $email, time()
 		) );
 		if ( ! $candidate ) {
