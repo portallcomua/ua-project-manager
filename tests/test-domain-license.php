@@ -3,14 +3,16 @@
  * Regression tests for UA Admin Menu's one-domain-plus-localhost license policy.
  * Run with: php tests/test-domain-license.php
  */
-define('ABSPATH', __DIR__ . '/');
+namespace {
+    define('ABSPATH', __DIR__ . '/');
 
-function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
-function sanitize_email($value) { return filter_var((string) $value, FILTER_SANITIZE_EMAIL); }
-function is_email($value) { return (bool) filter_var((string) $value, FILTER_VALIDATE_EMAIL); }
-function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
-function absint($value) { return abs((int) $value); }
-function current_time($type, $gmt = false) { return gmdate('Y-m-d H:i:s'); }
+    function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
+    function sanitize_email($value) { return filter_var((string) $value, FILTER_SANITIZE_EMAIL); }
+    function is_email($value) { return (bool) filter_var((string) $value, FILTER_VALIDATE_EMAIL); }
+    function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
+    function absint($value) { return abs((int) $value); }
+    function current_time($type, $gmt = false) { return gmdate('Y-m-d H:i:s'); }
+}
 
 namespace UAPM\PayBox {
     class UPB_Services {
