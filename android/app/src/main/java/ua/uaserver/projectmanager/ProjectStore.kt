@@ -109,12 +109,18 @@ class ProjectStore(context: Context) : SQLiteOpenHelper(context, "uapm_projects.
     fun mergeServer(project: JSONObject) {
         val id = project.optInt("id", 0)
         if (id <= 0) return
+        var existingUuid: String? = null
         val localPending = readableDatabase.rawQuery(
-            "SELECT pending FROM projects WHERE server_id=? LIMIT 1", arrayOf(id.toString())
-        ).use { it.moveToFirst() && it.getInt(0) == 1 }
+            "SELECT local_uuid, pending FROM projects WHERE server_id=? LIMIT 1", arrayOf(id.toString())
+        ).use {
+            if (it.moveToFirst()) {
+                existingUuid = it.getString(0)
+                it.getInt(1) == 1
+            } else false
+        }
         if (localPending) return
 
-        val uuid = "server-$id"
+        val uuid = existingUuid ?: "server-$id"
         val values = ContentValues().apply {
             put("local_uuid", uuid)
             put("server_id", id)
