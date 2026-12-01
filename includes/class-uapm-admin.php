@@ -271,13 +271,8 @@ final class UAPM_Admin {
 
                     li.classList.add('uapm-menu-child');
                     li.setAttribute('data-uapm-group', currentGroupKey);
-                    var isHiddenEdit = (slug === 'uacc_edit');
                     var isCurrent = li.classList.contains('current') || !!li.querySelector('a.current');
-                    if (isHiddenEdit && !isCurrent) {
-                        li.classList.add('uapm-menu-hidden-item');
-                    } else {
-                        groups[currentGroupKey].visibleCount++;
-                    }
+                    groups[currentGroupKey].visibleCount++;
                     groups[currentGroupKey].children.push(li);
                     if (isCurrent) {
                         activeGroupKey = currentGroupKey;
@@ -1309,12 +1304,12 @@ final class UAPM_Admin {
             foreach ($buttons as $b) {
                 $del_url = wp_nonce_url(add_query_arg(array('action' => 'uacc_delete', 'id' => $b['id'], 'redirect_to' => $back_url), admin_url('admin-post.php')), 'uacc_delete_' . $b['id']);
                 echo '<tr>';
-                echo '<td><strong>' . esc_html($b['title']) . '</strong></td>';
+                echo '<td><strong><a href="' . esc_url(admin_url('admin.php?page=uacc&id=' . (int) $b['id'])) . '">' . esc_html($b['title']) . '</a></strong></td>';
                 echo '<td>' . esc_html($b['text']) . '</td>';
                 echo '<td><strong>' . (int) $b['clicks'] . '</strong></td>';
                 echo '<td><strong>' . (int) $b['emails'] . '</strong></td>';
                 echo '<td><input type="text" readonly class="code" value="[ua_click_counter id=&quot;' . (int) $b['id'] . '&quot;]" onclick="this.select()"></td>';
-                echo '<td><a href="' . esc_url(admin_url('admin.php?page=uacc_edit&id=' . (int) $b['id'])) . '">Редагувати</a> | <a href="' . esc_url(admin_url('admin.php?page=uacc_newsletter&id=' . (int) $b['id'])) . '">Розсилка</a> | <a href="' . esc_url($del_url) . '" style="color:#b32d2e" onclick="return confirm(\'Видалити кнопку?\')">Видалити</a></td>';
+                echo '<td><a href="' . esc_url(admin_url('admin.php?page=uacc_newsletter&id=' . (int) $b['id'])) . '">Розсилка</a> | <a href="' . esc_url($del_url) . '" style="color:#b32d2e" onclick="return confirm(\'Видалити кнопку?\')">Видалити</a></td>';
                 echo '</tr>';
             }
             echo '</tbody></table>';
