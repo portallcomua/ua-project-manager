@@ -25,9 +25,31 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             val snapshotText = request("$site/wp-json/uapm/v1/mobile/sync", "GET", auth, null)
                 ?: return Result.retry()
             val snapshot = JSONObject(snapshotText)
-            snapshot.optJSONArray("projects")?.let { rows ->
-                for (i in 0 until rows.length()) projects.mergeServer(rows.getJSONObject(i))
+            val remoteProjects = snapshot.optJSONArray("projects") ?: JSONArray()
+
+            // Reconcile a locally queued new project with the server before sending.
+            // This also prevents duplicate creation if a previous POST reached WordPress
+            // but the phone lost the response before it could mark the project as synced.
+            val queuedProjects = projects.pending()
+            for (i in 0 until queuedProjects.length()) {
+                val local = queuedProjects.getJSONObject(i)
+                if (local.optInt("server_id", 0) > 0) continue
+                for (j in 0 until remoteProjects.length()) {
+                    val remote = remoteProjects.getJSONObject(j)
+                    val same = remote.optString("name") == local.optString("name") &&
+                        remote.optString("description") == local.optString("description") &&
+                        remote.optString("project_type") == local.optString("project_type") &&
+                        remote.optString("status") == local.optString("status") &&
+                        remote.optString("version") == local.optString("version") &&
+                        remote.optString("website_url") == local.optString("website_url")
+                    if (same && remote.optInt("id", 0) > 0) {
+                        projects.markSynced(local.optString("client_uuid"), remote.optInt("id"))
+                        break
+                    }
+                }
             }
+
+            for (i in 0 until remoteProjects.length()) projects.mergeServer(remoteProjects.getJSONObject(i))
             snapshot.optJSONArray("tasks")?.let { rows ->
                 for (i in 0 until rows.length()) tasks.mergeServer(rows.getJSONObject(i))
             }
