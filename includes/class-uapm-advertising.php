@@ -388,8 +388,9 @@ final class UAPM_Advertising {
         $booked = $exclude_booked ? self::booked_project_ids() : array();
         $out = array();
         foreach ($projects as $p) {
-            $extra = self::get_project_extras($p->id);
-            if (!$extra['ads_available'] || in_array((int)$p->id, $booked, true)) continue;
+            // Every active project can be selected for an advertising placement.
+            // The explicit booked-project check prevents overlapping active/pending placements.
+            if (in_array((int)$p->id, $booked, true)) continue;
             $out[(int)$p->id] = $p->name . ' (' . $p->project_type . ')';
         }
         return $out;
