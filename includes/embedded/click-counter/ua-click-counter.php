@@ -17,7 +17,7 @@ class UACC_Embedded {
         add_shortcode('ua_click_counter', [$this, 'shortcode']);
         add_action('wp_ajax_uacc_go', [$this, 'go']);
         add_action('wp_ajax_nopriv_uacc_go', [$this, 'go']);
-        add_action('admin_menu', [$this, 'menu']);
+        add_action('admin_menu', [$this, 'menu'], 30);
         add_action('admin_post_uacc_save', [$this, 'save_button']);
         add_action('admin_post_uacc_delete', [$this, 'delete_button']);
         add_action('admin_post_uacc_send', [$this, 'send_newsletter']);
@@ -318,7 +318,7 @@ JS;
 
         add_submenu_page('uapm', 'Кнопки завантаження та статистика', 'Кнопки завантаження', $capability, 'uacc', [$this, 'admin_list']);
         add_submenu_page('uapm', 'Створити кнопку завантаження', 'Створити кнопку', $capability, 'uacc_new', [$this, 'admin_form']);
-        add_submenu_page('uapm', 'Редагувати кнопку', 'Редагувати кнопку', $capability, 'uacc_edit', [$this, 'admin_form']);
+        // Редагування виконується в межах списку через admin.php?page=uacc&id=<ID>.
         add_submenu_page('uapm', 'Розсилка для кнопок завантаження', 'Розсилка кнопок', $capability, 'uacc_newsletter', [$this, 'admin_newsletter']);
     }
 
@@ -330,7 +330,16 @@ JS;
 
     /* ---------- Список кнопок ---------- */
     function admin_list() {
-        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) return;
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_die('Недостатньо прав для керування кнопками завантаження.');
+        }
+
+        // Клік по назві кнопки відкриває її форму в цьому ж розділі.
+        if (!empty($_GET['id'])) {
+            $this->admin_form();
+            return;
+        }
+
         $buttons = get_posts(['post_type' => self::CPT, 'numberposts' => -1, 'post_status' => 'any']);
         $notice = isset($_GET['uacc_msg']) ? sanitize_text_field(wp_unslash($_GET['uacc_msg'])) : '';
         ?>
@@ -354,14 +363,13 @@ JS;
                     $emails = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->prefix}uacc_emails WHERE button_id=%d", $b->ID));
                     ?>
                     <tr>
-                        <td><strong><?php echo esc_html($b->post_title); ?></strong></td>
+                        <td><strong><a href="<?php echo esc_url(admin_url('admin.php?page=uacc&id=' . absint($b->ID))); ?>"><?php echo esc_html($b->post_title); ?></a></strong></td>
                         <td><?php echo esc_html(get_post_meta($b->ID, '_uacc_text', true)); ?></td>
                         <td style="word-break:break-all"><?php echo esc_html(get_post_meta($b->ID, '_uacc_url', true)); ?></td>
                         <td><?php echo absint($clicks); ?></td>
                         <td><?php echo absint($emails); ?></td>
                         <td><code>[ua_click_counter id="<?php echo absint($b->ID); ?>"]</code></td>
                         <td>
-                            <a href="<?php echo esc_url(admin_url('admin.php?page=uacc_edit&id=' . $b->ID)); ?>">Редагувати</a> |
                             <a href="<?php echo esc_url(admin_url('admin.php?page=uacc_newsletter&id=' . $b->ID)); ?>">Розсилка</a> |
                             <a href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uacc_delete&id=' . $b->ID), 'uacc_delete_' . $b->ID)); ?>"
                                onclick="return confirm('Видалити кнопку та всі її email?');" style="color:#b00020">Видалити</a>
@@ -391,9 +399,11 @@ JS;
         <div class="wrap">
             <?php if (class_exists('\\UAPM_Admin')) { \UAPM_Admin::render_breadcrumb('Реклама', $post ? 'Редагувати кнопку' : 'Створити кнопку'); } ?>
             <h1><?php echo $post ? 'Редагувати кнопку' : 'Створити кнопку'; ?></h1>
+            <p><a class="button button-secondary" href="<?php echo esc_url(admin_url('admin.php?page=uacc')); ?>">← До списку кнопок</a></p>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width:640px">
                 <input type="hidden" name="action" value="uacc_save">
                 <input type="hidden" name="id" value="<?php echo absint($id); ?>">
+                <input type="hidden" name="redirect_to" value="<?php echo esc_url(admin_url('admin.php?page=uacc')); ?>">
                 <?php wp_nonce_field('uacc_save'); ?>
                 <table class="form-table">
                     <tr><th><label for="uacc_title">Назва для адмінки</label></th>
