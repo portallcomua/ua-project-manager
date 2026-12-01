@@ -75,8 +75,11 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             git tag -f "$TAG" "$GITHUB_SHA"
             git push origin "refs/tags/$TAG" --force
-            gh release upload "$TAG" "$VERSIONED" --clobber
-            gh release upload "$TAG" ua-project-manager.zip --clobber
+            # Delete old assets explicitly before uploading replacements.
+            gh release delete-asset "$TAG" "$VERSIONED" --yes >/dev/null 2>&1 || true
+            gh release delete-asset "$TAG" ua-project-manager.zip --yes >/dev/null 2>&1 || true
+            gh release upload "$TAG" "$VERSIONED"
+            gh release upload "$TAG" ua-project-manager.zip
           else
             gh release create "$TAG" "$VERSIONED" ua-project-manager.zip --title "UA Project Manager $VERSION" --notes "Automatically built installable WordPress plugin ZIP."
           fi
