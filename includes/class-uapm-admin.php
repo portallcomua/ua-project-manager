@@ -151,9 +151,6 @@ final class UAPM_Admin {
             #toplevel_page_uapm .wp-submenu.uapm-acc-ready > li.uapm-menu-child.uapm-acc-open {
                 display:list-item !important;
             }
-            #toplevel_page_uapm .wp-submenu > li.uapm-menu-hidden-item:not(.current) {
-                display:none !important;
-            }
             #toplevel_page_uapm .wp-submenu > li.uapm-menu-child > a {
                 padding:5px 10px 5px 18px !important;
                 margin-left:9px !important;
