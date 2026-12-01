@@ -44,6 +44,7 @@ jobs:
           set -e
           php -l ua-project-manager.php
           find includes -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+          node --check includes/embedded/pay-box/assets/js/frontend.js
 
       - name: Build plugin ZIP
         shell: bash
