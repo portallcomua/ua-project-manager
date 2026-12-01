@@ -520,7 +520,7 @@ class UPB_Freemius {
 			$row = UPB_Premium::is_local_domain( $domain )
 				? ( ( $email && is_email( $email ) ) ? self::get_email_license( $service_id, $email ) : null )
 				: self::get_domain_bound_license( $service_id, $domain, $email );
-			return new \\WP_REST_Response( array(
+			return new \WP_REST_Response( array(
 				'valid'       => (bool) $row,
 				'status'      => $row ? $row->status : 'not_found',
 				'expires'     => $row && (int) $row->expires ? (int) $row->expires : 0,
