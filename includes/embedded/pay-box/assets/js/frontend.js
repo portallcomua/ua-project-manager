@@ -7,7 +7,7 @@
 	function paymentComment() {
 		var identity = (els.pkIdentity && els.pkIdentity.value || '').trim();
 		if (currentService && currentService.privatIdentity === 'domain') {
-			identity = identity.replace(/^https?:\\/\\//i, '').replace(/^www\\./i, '').split(/[/?#]/)[0].split(':')[0].trim().toLowerCase();
+			identity = identity.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split(/[/?#]/)[0].split(':')[0].trim().toLowerCase();
 		}
 		var serviceName = currentService && currentService.name || '';
 		return identity ? identity + ' — ' + serviceName : '';
