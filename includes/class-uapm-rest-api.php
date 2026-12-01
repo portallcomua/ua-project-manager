@@ -216,6 +216,7 @@ final class UAPM_REST_API {
         }
         $applied = 0;
         $conflicts = array();
+        $project_sync = array();
         $now = current_time('mysql');
 
         // 1. Projects
@@ -233,12 +234,23 @@ final class UAPM_REST_API {
                     'version' => sanitize_text_field($p['version'] ?? '1.0.0'),
                     'website_url' => esc_url_raw($p['website_url'] ?? ''),
                 );
+                $client_uuid = sanitize_text_field($p['client_uuid'] ?? '');
                 if ($pid > 0 && UAPM_Projects::get($pid)) {
-                    UAPM_Projects::update($pid, $data);
-                    $applied++;
+                    $updated = UAPM_Projects::update($pid, $data);
+                    if (!is_wp_error($updated)) {
+                        $applied++;
+                        if ($client_uuid !== '') {
+                            $project_sync[] = array('client_uuid' => $client_uuid, 'server_id' => $pid);
+                        }
+                    }
                 } else {
                     $created = UAPM_Projects::create($data + array('author' => 'UAServer'));
-                    if (!is_wp_error($created)) $applied++;
+                    if (!is_wp_error($created) && absint($created) > 0) {
+                        $applied++;
+                        if ($client_uuid !== '') {
+                            $project_sync[] = array('client_uuid' => $client_uuid, 'server_id' => absint($created));
+                        }
+                    }
                 }
             }
         }
@@ -395,6 +407,7 @@ final class UAPM_REST_API {
         $resp = self::mobile_snapshot();
         $resp['applied'] = $applied;
         $resp['conflicts'] = $conflicts;
+        $resp['project_sync'] = $project_sync;
         return rest_ensure_response($resp);
     }
 
