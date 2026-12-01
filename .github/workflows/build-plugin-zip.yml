@@ -73,6 +73,8 @@ jobs:
           VERSIONED="ua-project-manager-$VERSION.zip"
           cp "$VERSIONED" ua-project-manager.zip
           if gh release view "$TAG" >/dev/null 2>&1; then
+            git tag -f "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG" --force
             gh release upload "$TAG" "$VERSIONED" --clobber
             gh release upload "$TAG" ua-project-manager.zip --clobber
           else
