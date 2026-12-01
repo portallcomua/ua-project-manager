@@ -13,7 +13,7 @@ class UPB_Premium {
 		return in_array( $st['state'], array( 'active', 'expiring', 'unlimited' ), true );
 	}
 
-	private static function is_local_domain( $domain ) {
+	public static function is_local_domain( $domain ) {
 		$domain = strtolower( trim( (string) $domain ) );
 		return in_array( $domain, array( 'localhost', '127.0.0.1', '::1' ), true )
 			|| (bool) preg_match( '/\\.(?:local|test|localhost)$/', $domain );
