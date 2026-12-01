@@ -10,7 +10,6 @@ on:
       - android-offline-projects
     paths:
       - "android/**"
-      - "includes/class-uapm-rest-api.php"
       - ".github/workflows/android-apk.yml"
 
 permissions:
