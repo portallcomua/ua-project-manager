@@ -324,7 +324,7 @@ JS;
 
     /* ---------- Список кнопок ---------- */
     function admin_list() {
-        if (!current_user_can('uapm_manage_projects') || current_user_can('manage_options')) return;
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) return;
         $buttons = get_posts(['post_type' => self::CPT, 'numberposts' => -1, 'post_status' => 'any']);
         $notice = isset($_GET['uacc_msg']) ? sanitize_text_field(wp_unslash($_GET['uacc_msg'])) : '';
         ?>
@@ -370,7 +370,7 @@ JS;
 
     /* ---------- Форма створення / редагування ---------- */
     function admin_form() {
-        if (!current_user_can('uapm_manage_projects') || current_user_can('manage_options')) return;
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) return;
         $id = absint($_GET['id'] ?? 0);
         $post = $id ? get_post($id) : null;
         if ($post && $post->post_type !== self::CPT) $post = null;
@@ -411,7 +411,7 @@ JS;
     }
 
     function save_button() {
-        if (!current_user_can('uapm_manage_projects') || current_user_can('manage_options')) wp_die('Немає прав');
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) wp_die('Немає прав');
         check_admin_referer('uacc_save');
         $id    = absint($_POST['id'] ?? 0);
         $title = sanitize_text_field(wp_unslash($_POST['title'] ?? ''));
@@ -441,7 +441,7 @@ JS;
     }
 
     function delete_button() {
-        if (!current_user_can('uapm_manage_projects') || current_user_can('manage_options')) wp_die('Немає прав');
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) wp_die('Немає прав');
         $id = absint($_GET['id'] ?? 0);
         check_admin_referer('uacc_delete_' . $id);
         if (!$id || get_post_type($id) !== self::CPT) wp_die('Кнопку не знайдено.');
@@ -460,7 +460,7 @@ JS;
 
     /* ---------- Сторінка розсилки ---------- */
     function admin_newsletter() {
-        if (!current_user_can('uapm_manage_projects') || current_user_can('manage_options')) return;
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) return;
         $id = absint($_GET['id'] ?? 0);
         $post = $id ? get_post($id) : null;
         if (!$post || $post->post_type !== self::CPT) { echo '<div class="wrap"><h1>Кнопку не знайдено</h1></div>'; return; }
@@ -512,7 +512,7 @@ JS;
     }
 
     function send_newsletter() {
-        if (!current_user_can('uapm_manage_projects') || current_user_can('manage_options')) wp_die('Немає прав');
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) wp_die('Немає прав');
         check_admin_referer('uacc_send');
         $id  = absint($_POST['id'] ?? 0);
         $sub = sanitize_text_field(wp_unslash($_POST['subject'] ?? ''));
