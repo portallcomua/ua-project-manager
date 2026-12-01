@@ -51,7 +51,7 @@ class MainActivity : Activity() {
             text = "Зберегти доступ і синхронізувати"
             setOnClickListener {
                 val address = site.text.toString().trim().trimEnd('/')
-                if (!address.startsWith("https://")) {
+                if (!address.startsWith("https://", ignoreCase = true)) {
                     status.text = "Потрібна HTTPS-адреса сайту."
                     return@setOnClickListener
                 }
@@ -59,7 +59,7 @@ class MainActivity : Activity() {
                     status.text = "Вкажіть логін і пароль застосунку WordPress."
                     return@setOnClickListener
                 }
-                prefs.edit().putString("site", address)
+                prefs.edit().putString("site", address.replaceFirst(Regex("^https://", RegexOption.IGNORE_CASE), "https://"))
                     .putString("user", username.text.toString().trim())
                     .putString("pass", password.text.toString()).apply()
                 scheduleSync()
