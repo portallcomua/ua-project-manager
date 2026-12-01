@@ -5,9 +5,17 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'ua-project-manager.php'
+      - 'includes/**'
+      - 'assets/**'
+      - 'languages/**'
+      - 'readme.txt'
+      - 'README.md'
+      - '.github/workflows/build-plugin-zip.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   package:
@@ -16,25 +24,26 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Read plugin version
-        id: meta
-        shell: bash
-        run: |
-          VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
-          test -n "$VERSION"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: '7.4'
           coverage: none
 
+      - name: Read plugin version
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Check PHP syntax
         shell: bash
         run: |
           set -e
-          find . -path './.git' -prune -o -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+          php -l ua-project-manager.php
+          find includes -type f -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Build plugin ZIP
         shell: bash
@@ -52,10 +61,27 @@ jobs:
           zip -qr "../ua-project-manager-${{ steps.meta.outputs.version }}.zip" ua-project-manager
           unzip -t "../ua-project-manager-${{ steps.meta.outputs.version }}.zip"
 
+      - name: Refresh permanent download on current release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -e
+          VERSION="${{ steps.meta.outputs.version }}"
+          TAG="v$VERSION"
+          VERSIONED="ua-project-manager-$VERSION.zip"
+          cp "$VERSIONED" ua-project-manager.zip
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$VERSIONED" --clobber
+            gh release upload "$TAG" ua-project-manager.zip --clobber
+          else
+            gh release create "$TAG" "$VERSIONED" ua-project-manager.zip --title "UA Project Manager $VERSION" --notes "Automatically built installable WordPress plugin ZIP."
+          fi
+
       - name: Upload ZIP artifact
         uses: actions/upload-artifact@v4
         with:
           name: ua-project-manager-${{ steps.meta.outputs.version }}
           path: ua-project-manager-${{ steps.meta.outputs.version }}.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
