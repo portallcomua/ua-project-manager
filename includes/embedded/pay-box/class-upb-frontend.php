@@ -165,6 +165,14 @@ class UPB_Frontend {
 								<span data-upb-pk-id-label>Ваш email (вкажіть його ж у коментарі до переказу):</span>
 								<input type="text" data-upb-pk-identity required style="width:100%;padding:8px;margin-top:4px;border:1px solid #cbd5e1;border-radius:6px">
 							</label>
+							<div class="upb-pk-comment" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px">
+								<strong style="font-size:13px">Коментар до платежу:</strong>
+								<code data-upb-pk-comment style="font-size:13px;white-space:normal;overflow-wrap:anywhere"></code>
+								<button type="button" data-upb-pk-copy class="button" aria-label="Скопіювати коментар" title="Скопіювати коментар">
+									<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="13" height="13" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>
+								</button>
+								<span data-upb-pk-copy-status style="font-size:12px;color:#15803d"></span>
+							</div>
 							<div data-upb-pk-crimea-wrap style="margin-bottom:10px;font-size:13px">
 								<strong>Перевірка: Чий Крим?</strong><br>
 								<label style="display:inline-block;margin-right:10px"><input type="radio" name="upb_crimea" value="ukrainian"> Український</label>
