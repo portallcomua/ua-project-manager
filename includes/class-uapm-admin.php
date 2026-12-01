@@ -1419,8 +1419,8 @@ final class UAPM_Admin {
                     echo '<strong>' . esc_html($ad['advertiser']) . '</strong><br>' . esc_html(self::t('Покази', 'Views')) . ': ' . (int)$ad['impressions'] . ' · ' . esc_html(self::t('Кліки', 'Clicks')) . ': ' . (int)$ad['clicks'] . '<br>';
                 }
             }
-            if (class_exists('UACC_Embedded')) {
-                $cc = UACC_Embedded::project_summary_counts($project->id);
+            if (class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
+                $cc = \\UAPM\\ClickCounter\\UACC_Embedded::project_summary_counts($project->id);
                 if ($cc['buttons'] > 0) {
                     echo '<small>⬇️ ' . esc_html(self::t('Кнопок', 'Buttons')) . ': <strong>' . (int) $cc['buttons'] . '</strong> · ' . esc_html(self::t('Кліків', 'Clicks')) . ': <strong>' . (int) $cc['clicks'] . '</strong> · Email: <strong>' . (int) $cc['emails'] . '</strong></small>';
                 }
@@ -1488,7 +1488,7 @@ final class UAPM_Admin {
 
         echo '<p><a class="button button-secondary" href="' . esc_url(admin_url('admin.php?page=uapm-paybox-services')) . '">💳 ' . esc_html(self::t('Послуги Pay Box', 'Pay Box Services')) . '</a> ';
         echo '<a class="button button-secondary" href="' . esc_url(admin_url('admin.php?page=uapm-paybox-premiums')) . '">🎁 ' . esc_html(self::t('PRO-ліцензії / Подарувати PRO', 'PRO Licenses / Gift PRO')) . '</a> ';
-        if (class_exists('UACC_Embedded')) {
+        if (class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
             echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uacc')) . '">⬇️ ' . esc_html(self::t('Кнопки завантаження (Click Counter)', 'Download Buttons (Click Counter)')) . '</a>';
         }
         echo '</p>';
