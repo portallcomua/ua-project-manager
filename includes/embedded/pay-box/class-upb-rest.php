@@ -62,8 +62,9 @@ class UPB_Rest {
 		if ( ! $svc || empty( $svc['enabled'] ) ) {
 			return new \WP_REST_Response( array( 'message' => 'Проєкт не знайдено на сервері Pay Box.' ), 404 );
 		}
+		$enabled     = ! empty( $svc['enabled'] );
 		$pricing     = UPB_Freemius::service_pricing( $svc );
-		$checkout    = UPB_Freemius::checkout_url( $svc );
+		$checkout    = $enabled ? UPB_Freemius::checkout_url( $svc ) : '';
 		$buyer_email = sanitize_email( (string) $req->get_param( 'email' ) );
 		if ( $checkout && is_email( $buyer_email ) ) {
 			$checkout = add_query_arg( array( 'user_email' => $buyer_email, 'readonly_user' => 'true' ), $checkout );
@@ -86,10 +87,11 @@ class UPB_Rest {
 			}
 		}
 		$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
-		$privat_ready = ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url;
+		$privat_ready = $enabled && ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url;
 		return new \WP_REST_Response(
 			array(
 				'id'                   => (int) $svc['id'],
+				'enabled'              => $enabled,
 				'slug'                 => $svc['slug'],
 				'name'                 => $svc['name'],
 				'price'                => $price_display,
