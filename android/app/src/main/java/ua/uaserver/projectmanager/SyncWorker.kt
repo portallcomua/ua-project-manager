@@ -46,11 +46,48 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             val saved = JSONObject(savedText)
 
             val projectMappings = saved.optJSONArray("project_sync") ?: JSONArray()
+            val savedProjects = saved.optJSONArray("projects") ?: JSONArray()
+            val mappedUuids = mutableSetOf<String>()
             for (i in 0 until projectMappings.length()) {
                 val mapping = projectMappings.getJSONObject(i)
                 val uuid = mapping.optString("client_uuid")
                 val serverId = mapping.optInt("server_id", 0)
-                if (uuid.isNotBlank() && serverId > 0) projects.markSynced(uuid, serverId)
+                if (uuid.isNotBlank() && serverId > 0) {
+                    projects.markSynced(uuid, serverId)
+                    mappedUuids.add(uuid)
+                }
+            }
+
+            // Backward-compatible mapping for WordPress installations that have the
+            // mobile/sync endpoint but do not yet return project_sync IDs.
+            val pendingRows = pendingProjects
+            val usedServerIds = mutableSetOf<Int>()
+            for (i in 0 until pendingRows.length()) {
+                val local = pendingRows.getJSONObject(i)
+                val uuid = local.optString("client_uuid")
+                if (uuid.isBlank() || mappedUuids.contains(uuid)) continue
+                val existingServerId = local.optInt("server_id", 0)
+                var matchedId = 0
+                for (j in 0 until savedProjects.length()) {
+                    val remote = savedProjects.getJSONObject(j)
+                    val remoteId = remote.optInt("id", 0)
+                    if (remoteId <= 0 || usedServerIds.contains(remoteId)) continue
+                    val same = remote.optString("name") == local.optString("name") &&
+                        remote.optString("description") == local.optString("description") &&
+                        remote.optString("project_type") == local.optString("project_type") &&
+                        remote.optString("status") == local.optString("status") &&
+                        remote.optString("version") == local.optString("version") &&
+                        remote.optString("website_url") == local.optString("website_url")
+                    if ((existingServerId > 0 && remoteId == existingServerId) ||
+                        (existingServerId == 0 && same)) {
+                        matchedId = remoteId
+                        break
+                    }
+                }
+                if (matchedId > 0) {
+                    projects.markSynced(uuid, matchedId)
+                    usedServerIds.add(matchedId)
+                }
             }
 
             val savedTasks = saved.optJSONArray("tasks") ?: JSONArray()
