@@ -310,13 +310,16 @@ JS;
 
     /* ---------- Admin menu ---------- */
     function menu() {
-        // Передаємо WordPress лише slug. Він сам формує admin.php?page=<slug>.
-        // Повний URL тут неприпустимий: через нього сторінка реєструється
-        // під іншим внутрішнім ключем і WordPress відмовляє у доступі.
-        add_submenu_page('uapm', 'Кнопки завантаження та статистика', 'Кнопки завантаження', 'uapm_manage_projects', 'uacc', [$this, 'admin_list']);
-        add_submenu_page('uapm', 'Створити кнопку завантаження', 'Створити кнопку', 'uapm_manage_projects', 'uacc_new', [$this, 'admin_form']);
-        add_submenu_page('uapm', 'Редагувати кнопку', 'Редагувати кнопку', 'uapm_manage_projects', 'uacc_edit', [$this, 'admin_form']);
-        add_submenu_page('uapm', 'Розсилка для кнопок завантаження', 'Розсилка кнопок', 'uapm_manage_projects', 'uacc_newsletter', [$this, 'admin_newsletter']);
+        // Єдина адреса сторінки в WordPress: /wp-admin/admin.php?page=uacc.
+        // Не використовуємо /wp-admin/uacc — такого стандартного admin endpoint немає.
+        // Якщо кастомна capability ще не призначена адміністратору, не блокуємо
+        // доступ власнику сайту, який має стандартне manage_options.
+        $capability = current_user_can('uapm_manage_projects') ? 'uapm_manage_projects' : 'manage_options';
+
+        add_submenu_page('uapm', 'Кнопки завантаження та статистика', 'Кнопки завантаження', $capability, 'uacc', [$this, 'admin_list']);
+        add_submenu_page('uapm', 'Створити кнопку завантаження', 'Створити кнопку', $capability, 'uacc_new', [$this, 'admin_form']);
+        add_submenu_page('uapm', 'Редагувати кнопку', 'Редагувати кнопку', $capability, 'uacc_edit', [$this, 'admin_form']);
+        add_submenu_page('uapm', 'Розсилка для кнопок завантаження', 'Розсилка кнопок', $capability, 'uacc_newsletter', [$this, 'admin_newsletter']);
     }
 
     function admin_assets($hook) {
