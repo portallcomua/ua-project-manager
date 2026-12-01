@@ -1223,10 +1223,14 @@ final class UAPM_Admin {
         echo '<option value="9999" ' . selected((int) $v['privat_konvert_term'], 9999, false) . '>' . esc_html(self::t('Безстроково (9999)', 'Lifetime (9999)')) . '</option>';
         echo '</select></div>';
 
-        echo '<div class="uapm-field"><label>' . esc_html(self::t('Прив’язка ліцензії до', 'License bound to')) . '</label><select name="privat_konvert_identity">';
-        echo '<option value="email" ' . selected($v['privat_konvert_identity'], 'email', false) . '>Email</option>';
-        echo '<option value="domain" ' . selected($v['privat_konvert_identity'], 'domain', false) . '>' . esc_html(self::t('Домен сайту', 'Site domain')) . '</option>';
-        echo '</select></div>';
+        if (($v['slug'] ?? '') === 'ua-admin-menu') {
+            echo '<div class="uapm-field"><label>' . esc_html(self::t('Прив’язка ліцензії до', 'License bound to')) . '</label><input type="hidden" name="privat_konvert_identity" value="domain"><strong>Домен сайту — один сайт + localhost</strong></div>';
+        } else {
+            echo '<div class="uapm-field"><label>' . esc_html(self::t('Прив’язка ліцензії до', 'License bound to')) . '</label><select name="privat_konvert_identity">';
+            echo '<option value="email" ' . selected($v['privat_konvert_identity'], 'email', false) . '>Email</option>';
+            echo '<option value="domain" ' . selected($v['privat_konvert_identity'], 'domain', false) . '>' . esc_html(self::t('Домен сайту', 'Site domain')) . '</option>';
+            echo '</select></div>';
+        }
         echo '<div class="uapm-field"><label>' . esc_html(self::t('Що покупець має вказати в коментарі до платежу', 'What the buyer should put in the payment comment')) . '</label><select name="privat_konvert_comment">';
         echo '<option value="email" ' . selected($v['privat_konvert_comment'] ?? 'email', 'email', false) . '>Email</option>';
         echo '<option value="domain" ' . selected($v['privat_konvert_comment'] ?? 'email', 'domain', false) . '>' . esc_html(self::t('Домен сайту', 'Site domain')) . '</option>';
@@ -1264,7 +1268,7 @@ final class UAPM_Admin {
         }
         $mode = sanitize_key(wp_unslash($_POST['payment_mode'] ?? 'freemius'));
         $term = absint($_POST['privat_konvert_term'] ?? 9999);
-        $ident = (sanitize_key(wp_unslash($_POST['privat_konvert_identity'] ?? 'domain')) === 'domain') ? 'domain' : 'email';
+        $ident = (($svc['slug'] ?? '') === 'ua-admin-menu') ? 'domain' : ((sanitize_key(wp_unslash($_POST['privat_konvert_identity'] ?? 'domain')) === 'domain') ? 'domain' : 'email');
         $comment = (sanitize_key(wp_unslash($_POST['privat_konvert_comment'] ?? 'email')) === 'domain') ? 'domain' : 'email';
 
         $svc['payment_mode'] = in_array($mode, array('freemius', 'privat', 'both'), true) ? $mode : 'freemius';
