@@ -205,6 +205,7 @@ class UPB_Rest {
 
 		$term = (int) ( $svc['privat_konvert_term'] ?? 9999 );
 		$term_label = ( 30 === $term ) ? '1 місяць' : ( ( 365 === $term ) ? '1 рік' : 'Безстроково (9999 днів)' );
+		$payment_comment = $target . ' — ' . sanitize_text_field( (string) ( $svc['name'] ?? 'Плагін' ) );
 
 		return new \WP_REST_Response(
 			array(
@@ -214,8 +215,9 @@ class UPB_Rest {
 				'payee'       => (string) ( $svc['privat_konvert_payee'] ?: UPB_Settings::get( 'privat_default_payee' ) ),
 				'details'     => (string) ( $svc['privat_konvert_details'] ?: UPB_Settings::get( 'privat_default_details' ) ),
 				'target'      => $target,
+				'comment'     => $payment_comment,
 				'term_label'  => $term_label,
-				'notice'      => 'Заявку створено (очікує оплати). Вкажіть у коментарі до переказу: ' . $target . '. Після надходження коштів адміністратор підтвердить платіж і PRO активується.',
+				'notice'      => 'Заявку створено (очікує оплати). Вкажіть у коментарі до переказу: ' . $payment_comment . '. Після надходження коштів адміністратор підтвердить платіж і PRO активується.',
 			),
 			200
 		);
