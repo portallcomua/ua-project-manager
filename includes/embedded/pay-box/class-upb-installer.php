@@ -7,7 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class UPB_Installer {
 
-	const DB_VERSION = '5';
+	const DB_VERSION = '6';
 
 	public static function activate() {
 		self::create_table();
@@ -45,6 +45,7 @@ class UPB_Installer {
 			license_id VARCHAR(191) NOT NULL,
 			license_hash CHAR(64) NOT NULL DEFAULT '',
 			email VARCHAR(191) NOT NULL DEFAULT '',
+			domain VARCHAR(191) NOT NULL DEFAULT '',
 			status VARCHAR(20) NOT NULL DEFAULT 'active',
 			expires BIGINT(20) NOT NULL DEFAULT 0,
 			environment VARCHAR(20) NOT NULL DEFAULT 'production',
@@ -56,7 +57,8 @@ class UPB_Installer {
 			UNIQUE KEY service_license (service_id,license_id),
 			KEY license_hash (license_hash),
 			KEY status (status),
-			KEY service_email (service_id,email)
+			KEY service_email (service_id,email),
+			KEY service_domain (service_id,domain)
 		) {$charset};";
 		dbDelta( $sql );
 	}
@@ -70,6 +72,9 @@ class UPB_Installer {
 		}
 		$cols = $wpdb->get_col( "SHOW COLUMNS FROM {$licenses}", 0 );
 		$cols = is_array( $cols ) ? $cols : array();
+		if ( ! in_array( 'domain', $cols, true ) ) {
+			$wpdb->query( "ALTER TABLE {$licenses} ADD COLUMN domain VARCHAR(191) NOT NULL DEFAULT '' AFTER email" );
+		}
 		if ( ! in_array( 'environment', $cols, true ) ) {
 			$wpdb->query( "ALTER TABLE {$licenses} ADD COLUMN environment VARCHAR(20) NOT NULL DEFAULT 'production'" );
 		}

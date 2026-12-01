@@ -313,6 +313,9 @@ class UPB_Freemius {
 			return '';
 		}
 		$host = strtolower( preg_replace( '/^www\./i', '', trim( $host, '.' ) ) );
+		if ( in_array( $host, array( 'localhost', '127.0.0.1', '::1' ), true ) || preg_match( '/\.(?:local|test|localhost)$/', $host ) ) {
+			return $host;
+		}
 		if ( ! preg_match( '/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i', $host ) ) {
 			return '';
 		}
@@ -397,6 +400,83 @@ class UPB_Freemius {
 		) );
 	}
 
+	/**
+	 * Resolve a license bound to exactly one production domain.
+	 *
+	 * The first authenticated purchaser email to check a valid UA Admin Menu
+	 * Freemius license claims the current domain. Further administrators on
+	 * that domain are authorized by the domain column, while another production
+	 * domain cannot reuse the same license.
+	 */
+	public static function get_domain_bound_license( $service_id, $domain, $email = '' ) {
+		global $wpdb;
+		$service_id = absint( $service_id );
+		$domain     = self::normalize_domain( $domain );
+		$email      = sanitize_email( (string) $email );
+		if ( ! $service_id || '' === $domain ) {
+			return null;
+		}
+		if ( self::is_whitelisted( $service_id, '', $domain ) ) {
+			return (object) array( 'status' => 'active', 'expires' => 0, 'environment' => 'whitelist' );
+		}
+
+		$table = self::license_table();
+		$valid = "service_id=%d AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','privat_konvert','manual','gift','whitelist','0','') OR environment IS NULL)";
+
+		// Already claimed: every administrator on the licensed domain passes.
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT status, expires, environment FROM {$table} WHERE {$valid} AND LOWER(domain)=LOWER(%s) ORDER BY updated_at DESC, id DESC LIMIT 1",
+			$service_id, time(), $domain
+		) );
+		if ( $row ) {
+			return $row;
+		}
+
+		// Backward compatibility for existing Privat Konvert domain licenses.
+		$legacy = self::get_domain_license( $service_id, $domain );
+		if ( $legacy ) {
+			return $legacy;
+		}
+
+		if ( ! is_email( $email ) ) {
+			return null;
+		}
+
+		// Never let an email that already owns a different production domain
+		// claim a second one, even if another unused license row exists.
+		$claimed_elsewhere = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND domain<>'' AND LOWER(domain)<>LOWER(%s) AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','privat_konvert','manual','gift','whitelist','0','') OR environment IS NULL) LIMIT 1",
+			$service_id, $email, $domain, time()
+		) );
+		if ( $claimed_elsewhere ) {
+			return null;
+		}
+
+		// First activation binds the paid email license to this site's domain.
+		$candidate = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, status, expires, environment FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND domain='' AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','manual','gift','0','') OR environment IS NULL) ORDER BY updated_at DESC, id DESC LIMIT 1",
+			$service_id, $email, time()
+		) );
+		if ( ! $candidate ) {
+			return null;
+		}
+
+		$updated = $wpdb->query( $wpdb->prepare(
+			"UPDATE {$table} SET domain=%s, updated_at=%s WHERE id=%d AND domain=''",
+			$domain, current_time( 'mysql', true ), (int) $candidate->id
+		) );
+		if ( false !== $updated && 1 === (int) $updated ) {
+			unset( $candidate->id );
+			return $candidate;
+		}
+
+		// Another request may have claimed it concurrently; re-check this domain.
+		return $wpdb->get_row( $wpdb->prepare(
+			"SELECT status, expires, environment FROM {$table} WHERE {$valid} AND LOWER(domain)=LOWER(%s) ORDER BY updated_at DESC, id DESC LIMIT 1",
+			$service_id, time(), $domain
+		) );
+	}
+
 	/** Return the newest currently valid license for a domain and service. */
 	public static function get_domain_license( $service_id, $domain ) {
 		global $wpdb;
@@ -437,6 +517,21 @@ class UPB_Freemius {
 		$domain = self::normalize_domain( (string) $request->get_param( 'domain' ) );
 		global $wpdb;
 		$table = self::license_table();
+
+		$service = UPB_Services::get( $service_id );
+		if ( $service && 'ua-admin-menu' === ( $service['slug'] ?? '' ) ) {
+			$row = UPB_Premium::is_local_domain( $domain )
+				? ( ( $email && is_email( $email ) ) ? self::get_email_license( $service_id, $email ) : null )
+				: self::get_domain_bound_license( $service_id, $domain, $email );
+			return new \WP_REST_Response( array(
+				'valid'       => (bool) $row,
+				'status'      => $row ? $row->status : 'not_found',
+				'expires'     => $row && (int) $row->expires ? (int) $row->expires : 0,
+				'lifetime'    => $row ? ( 0 === (int) $row->expires ) : false,
+				'environment' => $row && ! empty( $row->environment ) ? $row->environment : 'production',
+				'method'      => 'domain',
+			), 200 );
+		}
 
 		if ( $email && is_email( $email ) ) {
 			$row = self::get_email_license( $service_id, $email );
