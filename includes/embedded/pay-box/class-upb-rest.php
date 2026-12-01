@@ -213,7 +213,7 @@ class UPB_Rest {
 			}
 		}
 		if ( $amount <= 0 ) {
-			return new \\WP_REST_Response( array( 'message' => 'Не вдалося визначити вартість послуги. Перевірте ціну або Freemius Plan у Pay Box.' ), 400 );
+			return new \WP_REST_Response( array( 'message' => 'Не вдалося визначити вартість послуги. Перевірте ціну або Freemius Plan у Pay Box.' ), 400 );
 		}
 		$payment_id = 0;
 		if ( $project_id && class_exists( '\\UAPM_Payments' ) ) {
