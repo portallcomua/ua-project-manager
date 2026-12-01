@@ -75,6 +75,16 @@ class UPB_Rest {
 			: ( ! empty( $pricing['usd_price'] )
 				? chr( 36 ) . number_format( (float) $pricing['usd_price'], 2, '.', '' )
 				: (string) ( $svc['price'] ?? '' ) );
+		if ( $is_uk && empty( $pricing['uah_price'] ) && empty( $pricing['usd_price'] ) ) {
+			$raw_price = (string) ( $svc['price'] ?? '' );
+			if ( preg_match( '/(?:\\$|USD)/i', $raw_price ) ) {
+				$raw_amount = (float) preg_replace( '/[^0-9.]/', '', $raw_price );
+				$rate = UPB_Freemius::nbu_usd_rate();
+				if ( $raw_amount > 0 && $rate > 0 ) {
+					$price_display = number_format( ceil( ( $raw_amount * $rate ) / 10 ) * 10, 0, '.', ' ' ) . ' грн';
+				}
+			}
+		}
 		$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
 		$privat_ready = ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url;
 		return new \WP_REST_Response(
@@ -183,9 +193,27 @@ class UPB_Rest {
 
 		$project_id = self::project_id_for_service( (int) $svc['id'] );
 		$pricing    = UPB_Freemius::service_pricing( $svc );
-		$amount     = ! empty( $pricing['uah_price'] ) ? (float) $pricing['uah_price'] : (float) preg_replace( '/[^0-9.]/', '', (string) ( $svc['price'] ?? '0' ) );
+		$raw_price  = (string) ( $svc['price'] ?? '0' );
+		$amount     = 0.0;
+		$currency   = 'UAH';
+		if ( ! empty( $pricing['uah_price'] ) ) {
+			$amount = (float) $pricing['uah_price'];
+		} elseif ( ! empty( $pricing['usd_price'] ) ) {
+			$amount = (float) $pricing['usd_price'];
+			$currency = 'USD';
+		} else {
+			$amount = (float) preg_replace( '/[^0-9.]/', '', $raw_price );
+			if ( preg_match( '/(?:\\$|USD)/i', $raw_price ) ) {
+				$rate = UPB_Freemius::nbu_usd_rate();
+				if ( $rate > 0 ) {
+					$amount = ceil( ( $amount * $rate ) / 10 ) * 10;
+				} else {
+					$currency = 'USD';
+				}
+			}
+		}
 		if ( $amount <= 0 ) {
-			$amount = 100.0;
+			return new \\WP_REST_Response( array( 'message' => 'Не вдалося визначити вартість послуги. Перевірте ціну або Freemius Plan у Pay Box.' ), 400 );
 		}
 		$payment_id = 0;
 		if ( $project_id && class_exists( '\\UAPM_Payments' ) ) {
@@ -195,7 +223,7 @@ class UPB_Rest {
 				'activation_target' => $target,
 				'activation_type'   => $identity_mode,
 				'amount'            => $amount,
-				'currency'          => ! empty( $pricing['uah_price'] ) ? 'UAH' : ( ! empty( $pricing['usd_price'] ) ? 'USD' : 'UAH' ),
+				'currency'          => $currency,
 				'payment_method'    => 'privat_envelope',
 			) );
 			if ( ! is_wp_error( $created ) ) {
