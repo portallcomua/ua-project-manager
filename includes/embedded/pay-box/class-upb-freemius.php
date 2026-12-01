@@ -313,6 +313,9 @@ class UPB_Freemius {
 			return '';
 		}
 		$host = strtolower( preg_replace( '/^www\./i', '', trim( $host, '.' ) ) );
+		if ( in_array( $host, array( 'localhost', '127.0.0.1', '::1' ), true ) || preg_match( '/\.(?:local|test|localhost)$/', $host ) ) {
+			return $host;
+		}
 		if ( ! preg_match( '/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i', $host ) ) {
 			return '';
 		}
