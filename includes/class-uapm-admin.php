@@ -393,7 +393,7 @@ final class UAPM_Admin {
 
         $groups = array(
             'uapm-hub-projects' => array('uapm-projects', 'uapm-project-report', 'uapm-clients', 'uapm-customers', 'uapm-calendar', 'uapm-notes', 'uapm-comments', 'uapm-attachments', 'uapm-project-activity', 'uapm-activity-feed'),
-            'uapm-hub-advertising' => array('uapm-advertisers', 'uapm-ad-blocks', 'uapm-browzira', 'uapm-ad-reports', 'uacc', 'uacc_new', 'uacc_edit', 'uacc_newsletter'),
+            'uapm-hub-advertising' => array('uapm-advertisers', 'uapm-ad-blocks', 'uapm-browzira', 'uapm-ad-reports', 'uacc', 'uacc_new', 'uacc_newsletter'),
             'uapm-hub-payments' => array('uapm-payments', 'uapm-licenses', 'uapm-paybox-services', 'uapm-paybox-premiums', 'uapm-paybox-settings'),
             'uapm-hub-finder' => array('uapm-finder-search', 'uapm-finder-import', 'uapm-finder-lists', 'uapm-finder-contacts', 'uapm-finder-templates', 'uapm-finder-settings', 'uapm-mailings', 'uapp', 'uapp-resources', 'uapp-campaigns', 'uapp-settings'),
             'uapm-hub-tasks' => array('uapm-tasks', 'uapm-milestones', 'uapm-task-sync'),
@@ -419,7 +419,6 @@ final class UAPM_Admin {
             'uapm-ad-reports' => 'Звіти реклами',
             'uacc' => 'Кнопки завантаження',
             'uacc_new' => 'Створити кнопку',
-            'uacc_edit' => 'Редагувати кнопку',
             'uacc_newsletter' => 'Розсилка кнопок',
             'uapm-payments' => 'Платежі',
             'uapm-licenses' => 'Ліцензії',
@@ -661,10 +660,14 @@ final class UAPM_Admin {
     }
 
     public static function register_menu() {
+        // Гарантуємо наявність батьківського меню для адміністраторів,
+        // навіть якщо кастомна capability була відсутня до оновлення плагіна.
+        $menu_capability = current_user_can('uapm_manage_projects') ? 'uapm_manage_projects' : 'manage_options';
+
         add_menu_page(
             'UA Project Manager',
             'UA Project Manager',
-            'uapm_manage_projects',
+            $menu_capability,
             'uapm',
             array(__CLASS__, 'render_dashboard'),
             'dashicons-screenoptions',
@@ -675,7 +678,7 @@ final class UAPM_Admin {
             'uapm',
             self::t('Головна сторінка', 'Home'),
             self::t('Головна', 'Home'),
-            'uapm_manage_projects',
+            $menu_capability,
             'uapm',
             array(__CLASS__, 'render_dashboard')
         );
