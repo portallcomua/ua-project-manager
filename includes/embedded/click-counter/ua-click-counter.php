@@ -310,12 +310,13 @@ JS;
 
     /* ---------- Admin menu ---------- */
     function menu() {
-        // Явні admin.php?page=... гарантують коректні URL у wp-admin
-        // навіть коли меню UA Project Manager перебудовується власним організатором.
-        add_submenu_page('uapm', 'Кнопки завантаження та статистика', 'Кнопки завантаження', 'uapm_manage_projects', 'admin.php?page=uacc', [$this, 'admin_list']);
-        add_submenu_page('uapm', 'Створити кнопку завантаження', 'Створити кнопку', 'uapm_manage_projects', 'admin.php?page=uacc_new', [$this, 'admin_form']);
-        add_submenu_page('uapm', 'Редагувати кнопку', 'Редагувати кнопку', 'uapm_manage_projects', 'admin.php?page=uacc_edit', [$this, 'admin_form']);
-        add_submenu_page('uapm', 'Розсилка для кнопок завантаження', 'Розсилка кнопок', 'uapm_manage_projects', 'admin.php?page=uacc_newsletter', [$this, 'admin_newsletter']);
+        // Передаємо WordPress лише slug. Він сам формує admin.php?page=<slug>.
+        // Повний URL тут неприпустимий: через нього сторінка реєструється
+        // під іншим внутрішнім ключем і WordPress відмовляє у доступі.
+        add_submenu_page('uapm', 'Кнопки завантаження та статистика', 'Кнопки завантаження', 'uapm_manage_projects', 'uacc', [$this, 'admin_list']);
+        add_submenu_page('uapm', 'Створити кнопку завантаження', 'Створити кнопку', 'uapm_manage_projects', 'uacc_new', [$this, 'admin_form']);
+        add_submenu_page('uapm', 'Редагувати кнопку', 'Редагувати кнопку', 'uapm_manage_projects', 'uacc_edit', [$this, 'admin_form']);
+        add_submenu_page('uapm', 'Розсилка для кнопок завантаження', 'Розсилка кнопок', 'uapm_manage_projects', 'uacc_newsletter', [$this, 'admin_newsletter']);
     }
 
     function admin_assets($hook) {
