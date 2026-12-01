@@ -233,7 +233,9 @@ class UPB_Rest {
 
 		$term = (int) ( $svc['privat_konvert_term'] ?? 9999 );
 		$term_label = ( 30 === $term ) ? '1 місяць' : ( ( 365 === $term ) ? '1 рік' : 'Безстроково (9999 днів)' );
-		$payment_comment = $target . ' — ' . sanitize_text_field( (string) ( $svc['name'] ?? 'Плагін' ) );
+		$comment_mode = ( ( $svc['privat_konvert_comment'] ?? 'email' ) === 'domain' ) ? 'domain' : 'email';
+		$comment_identity = ( 'domain' === $comment_mode ) ? $target : ( $buyer_email ?: $target );
+		$payment_comment = $comment_identity . ' — ' . sanitize_text_field( (string) ( $svc['name'] ?? 'Плагін' ) );
 
 		return new \WP_REST_Response(
 			array(
