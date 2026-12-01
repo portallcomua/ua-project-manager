@@ -4,6 +4,17 @@
 	var D = window.UPB || {};
 	var modal, els = {}, currentService = null;
 
+	function paymentComment() {
+		var identity = (els.pkIdentity && els.pkIdentity.value || '').trim();
+		var serviceName = currentService && currentService.name || '';
+		return identity ? identity + ' — ' + serviceName : '';
+	}
+
+	function updatePaymentComment() {
+		if (els.pkComment) { els.pkComment.textContent = paymentComment(); }
+		if (els.pkCopyStatus) { els.pkCopyStatus.textContent = ''; }
+	}
+
 	function q(selector, root) { return (root || document).querySelector(selector); }
 
 	function showMessage(message, info) {
@@ -41,6 +52,7 @@
 				? 'Домен вашого сайту (вкажіть у коментарі до платежу):'
 				: 'Ваш email (вкажіть у коментарі до платежу):';
 			els.pkIdentity.value = service.privatIdentity === 'domain' ? (D.siteDomain || '') : (D.userEmail || '');
+			updatePaymentComment();
 			els.pkCrimeaWrap.hidden = !service.privatBlockRussian;
 			els.pkFeedback.hidden = true;
 			els.pkFeedback.textContent = '';
@@ -148,6 +160,9 @@
 		els.pkTerm       = q('[data-upb-pk-term]', modal);
 		els.pkIdLabel    = q('[data-upb-pk-id-label]', modal);
 		els.pkIdentity   = q('[data-upb-pk-identity]', modal);
+		els.pkComment    = q('[data-upb-pk-comment]', modal);
+		els.pkCopy       = q('[data-upb-pk-copy]', modal);
+		els.pkCopyStatus = q('[data-upb-pk-copy-status]', modal);
 		els.pkCrimeaWrap = q('[data-upb-pk-crimea-wrap]', modal);
 		els.pkForm       = q('[data-upb-pk-form]', modal);
 		els.pkFeedback   = q('[data-upb-pk-feedback]', modal);
@@ -155,6 +170,30 @@
 
 		if (els.pkForm) {
 			els.pkForm.addEventListener('submit', submitPrivat);
+		}
+		if (els.pkIdentity) {
+			els.pkIdentity.addEventListener('input', updatePaymentComment);
+		}
+		if (els.pkCopy) {
+			els.pkCopy.addEventListener('click', function () {
+				var value = paymentComment();
+				if (!value) {
+					if (els.pkCopyStatus) { els.pkCopyStatus.textContent = 'Спочатку введіть email або домен.'; }
+					return;
+				}
+				function copied() { if (els.pkCopyStatus) { els.pkCopyStatus.textContent = 'Скопійовано'; } }
+				function fallbackCopy() {
+					var field = document.createElement('textarea');
+					field.value = value; field.style.position = 'fixed'; field.style.opacity = '0';
+					document.body.appendChild(field); field.select();
+					try { document.execCommand('copy'); copied(); }
+					catch (e) { if (els.pkCopyStatus) { els.pkCopyStatus.textContent = 'Не вдалося скопіювати'; } }
+					document.body.removeChild(field);
+				}
+				if (navigator.clipboard && navigator.clipboard.writeText) {
+					navigator.clipboard.writeText(value).then(copied).catch(fallbackCopy);
+				} else { fallbackCopy(); }
+			});
 		}
 		document.addEventListener('click', function (event) {
 			var buy = event.target.closest ? event.target.closest('[data-upb-buy]') : null;
