@@ -482,11 +482,7 @@ class UPB_Admin {
 								<option value="email" <?php selected( $v['privat_konvert_identity'], 'email' ); ?>>Email покупця</option>
 								<option value="domain" <?php selected( $v['privat_konvert_identity'], 'domain' ); ?>>Домен сайту</option>
 							</select>
-							&nbsp;&nbsp;Коментар у переказі:
-							<select name="svc[privat_konvert_comment]">
-								<option value="email" <?php selected( $v['privat_konvert_comment'], 'email' ); ?>>Email</option>
-								<option value="domain" <?php selected( $v['privat_konvert_comment'], 'domain' ); ?>>Домен</option>
-							</select>
+<p class="description">Це значення буде автоматично додано до коментаря платежу разом із назвою послуги; покупець зможе скопіювати весь коментар однією кнопкою.</p>
 						</td>
 					</tr>
 					<tr>
