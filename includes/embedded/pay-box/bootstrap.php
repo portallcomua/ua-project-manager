@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define(__NAMESPACE__ . '\\UPB_VERSION', '1.3.13');
+define(__NAMESPACE__ . '\\UPB_VERSION', '1.3.14');
 define(__NAMESPACE__ . '\\UPB_GITHUB', 'portallcomua/UA-Pay-Box');
 define(__NAMESPACE__ . '\\UPB_FILE', \UAPM_FILE);
 define(__NAMESPACE__ . '\\UPB_DIR', __DIR__ . '/');
@@ -21,6 +21,7 @@ $files = array(
     'class-upb-frontend.php',
     'class-upb-rest.php',
     'class-upb-freemius.php',
+    'class-upb-devices.php',
     'functions.php',
     'compat.php',
     'class-upb-admin.php',
@@ -169,6 +170,7 @@ add_action('plugins_loaded', function () {
     UPB_Frontend::init();
     UPB_Rest::init();
     UPB_Freemius::init();
+    UPB_Devices::init();
 
     if (is_admin()) {
         UPB_Admin::init();
