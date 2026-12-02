@@ -35,12 +35,18 @@ class MainActivity : Activity() {
             scheduleSync(); status.text = "Доступ збережено. Синхронізацію заплановано."; refresh()
         }})
         root.addView(Button(this).apply { text = "Додати задачу"; setOnClickListener { addTask() } })
-        root.addView(Button(this).apply { text = "Синхронізувати зараз"; setOnClickListener { scheduleSync(); status.text = "Синхронізація в черзі…" } })
+        root.addView(Button(this).apply { text = "Синхронізувати зараз"; setOnClickListener { status.text = "Запускаю перевірку з'єднання…"; scheduleSync() } })
         val scroll = ScrollView(this)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(list); root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root)
         refresh()
+        status.text = getSharedPreferences("uapm_sync_state", MODE_PRIVATE).getString("message", "Готовий до синхронізації.")
+        WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData("uapm-task-sync").observe(this) { infos ->
+            val state = getSharedPreferences("uapm_sync_state", MODE_PRIVATE)
+            status.text = state.getString("message", "Синхронізація…")
+            if (infos?.firstOrNull()?.state == WorkInfo.State.SUCCEEDED) refresh()
+        }
         scheduleSync()
     }
 
@@ -94,12 +100,11 @@ class MainActivity : Activity() {
     }
 
     private fun scheduleSync() {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(
-            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        ).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-        WorkManager.getInstance(this).enqueueUniqueWork("uapm-task-sync", ExistingWorkPolicy.KEEP, request)
-        val periodic = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
+        // Replace stale queued/retrying work; the worker itself reports real network errors.
+        WorkManager.getInstance(this).enqueueUniqueWork("uapm-task-sync", ExistingWorkPolicy.REPLACE, request)
+        val periodic = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork("uapm-task-periodic", ExistingPeriodicWorkPolicy.KEEP, periodic)
     }
 }
