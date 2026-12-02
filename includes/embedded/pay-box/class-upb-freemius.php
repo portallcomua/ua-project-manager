@@ -323,19 +323,48 @@ class UPB_Freemius {
 	}
 
 	/** Activate a confirmed Privat Konvert or gifted PRO license in upb_licenses. */
-	public static function activate_manual_license( $service_id, $target, $type = 'email', $term_days = 9999, $amount = 0, $currency = 'UAH', $environment = 'privat_konvert' ) {
+	public static function activate_manual_license( $service_id, $target, $type = 'email', $term_days = 9999, $amount = 0, $currency = 'UAH', $environment = 'privat_konvert', $purchaser_email = '' ) {
 		global $wpdb;
 		$service_id = absint( $service_id );
 		$type       = ( 'domain' === $type ) ? 'domain' : 'email';
-		$target_key = ( 'domain' === $type )
-			? ( ( $d = self::normalize_domain( $target ) ) ? 'domain:' . $d : '' )
-			: strtolower( sanitize_email( (string) $target ) );
+		$service    = UPB_Services::get( $service_id );
+		$bound_domain = '';
+		$buyer_email  = sanitize_email( (string) $purchaser_email );
+		$domain_bound = 'domain' === $type
+			&& $service
+			&& 'ua-admin-menu' === ( $service['slug'] ?? '' )
+			&& is_email( $buyer_email );
+
+		if ( $domain_bound ) {
+			$bound_domain = self::normalize_domain( $target );
+			if ( '' === $bound_domain ) {
+				return false;
+			}
+
+			// A purchaser may bind this license to only one public domain.
+			$claimed_elsewhere = $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM " . self::license_table() . " WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND domain<>'' AND LOWER(domain)<>LOWER(%s) AND status='active' AND (expires=0 OR expires>%d) AND (environment IN ('production','live','privat_konvert','manual','gift','whitelist','0','') OR environment IS NULL) LIMIT 1",
+				$service_id,
+				$buyer_email,
+				$bound_domain,
+				time()
+			) );
+			if ( $claimed_elsewhere ) {
+				return false;
+			}
+			$target_key = strtolower( $buyer_email );
+		} else {
+			$target_key = ( 'domain' === $type )
+				? ( ( $d = self::normalize_domain( $target ) ) ? 'domain:' . $d : '' )
+				: strtolower( sanitize_email( (string) $target ) );
+		}
+
 		if ( ! $service_id || '' === $target_key ) {
 			return false;
 		}
 		$term_days  = (int) $term_days;
 		$expires    = ( $term_days <= 0 || $term_days >= 9999 ) ? 0 : ( time() + ( $term_days * DAY_IN_SECONDS ) );
-		$license_id = sanitize_key( $environment ) . '_' . substr( md5( $service_id . '|' . $target_key ), 0, 12 );
+		$license_id = sanitize_key( $environment ) . '_' . substr( md5( $service_id . '|' . $target_key . ( $domain_bound ? '|' . $bound_domain : '' ) ), 0, 12 );
 		$table      = self::license_table();
 		$existing   = $wpdb->get_row( $wpdb->prepare(
 			"SELECT id FROM {$table} WHERE service_id=%d AND LOWER(email)=LOWER(%s) AND license_id=%s LIMIT 1",
@@ -354,6 +383,12 @@ class UPB_Freemius {
 			'payment_currency' => substr( strtoupper( sanitize_text_field( (string) $currency ) ), 0, 10 ),
 			'updated_at'       => current_time( 'mysql', true ),
 		);
+		if ( $domain_bound ) {
+			// Keep the purchaser email on the domain-bound row: the same buyer
+			// can use a localhost copy, while production access remains bound
+			// to this one public domain.
+			$record['domain'] = $bound_domain;
+		}
 		if ( $existing ) {
 			$wpdb->update( $table, $record, array( 'id' => (int) $existing->id ) );
 		} else {
@@ -365,9 +400,27 @@ class UPB_Freemius {
 	}
 
 	/** Revoke manual/Privat Konvert license in upb_licenses. */
-	public static function revoke_manual_license( $service_id, $target, $type = 'email' ) {
+	public static function revoke_manual_license( $service_id, $target, $type = 'email', $purchaser_email = '' ) {
 		global $wpdb;
 		$service_id = absint( $service_id );
+		$service    = UPB_Services::get( $service_id );
+		$buyer_email = sanitize_email( (string) $purchaser_email );
+		if ( 'domain' === $type && $service && 'ua-admin-menu' === ( $service['slug'] ?? '' ) && is_email( $buyer_email ) ) {
+			$domain = self::normalize_domain( $target );
+			if ( '' === $domain ) {
+				return false;
+			}
+			$table = self::license_table();
+			return false !== $wpdb->query( $wpdb->prepare(
+				"UPDATE {$table} SET status='revoked', updated_at=%s WHERE service_id=%d AND ((LOWER(email)=LOWER(%s) AND LOWER(domain)=LOWER(%s)) OR LOWER(email)=LOWER(%s)) AND environment IN ('privat_konvert','manual','whitelist','gift')",
+				current_time( 'mysql', true ),
+				$service_id,
+				$buyer_email,
+				$domain,
+				'domain:' . $domain
+			) );
+		}
+
 		$target_key = ( 'domain' === $type )
 			? ( ( $d = self::normalize_domain( $target ) ) ? 'domain:' . $d : '' )
 			: strtolower( sanitize_email( (string) $target ) );
