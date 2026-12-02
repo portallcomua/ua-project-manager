@@ -1,9 +1,19 @@
 name: Validate Pay Box domain licensing
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'includes/class-uapm-payments.php'
+      - 'includes/embedded/pay-box/class-upb-installer.php'
+      - 'includes/embedded/pay-box/class-upb-premium.php'
+      - 'includes/embedded/pay-box/class-upb-freemius.php'
+      - 'tests/test-domain-license.php'
+      - '.github/workflows/validate-domain-license.yml'
   pull_request:
     branches: [main]
     paths:
+      - 'includes/class-uapm-payments.php'
       - 'includes/embedded/pay-box/class-upb-installer.php'
       - 'includes/embedded/pay-box/class-upb-premium.php'
       - 'includes/embedded/pay-box/class-upb-freemius.php'
