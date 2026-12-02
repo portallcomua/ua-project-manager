@@ -409,21 +409,30 @@ final class UAPM_Payments {
         }
         $svc = \UAPM\PayBox\UPB_Services::get($service_id);
         $term_days = $svc && !empty($svc['privat_konvert_term']) ? absint($svc['privat_konvert_term']) : 9999;
+        $activation_type = $payment->activation_type === 'domain' ? 'domain' : 'email';
+        $buyer_email = sanitize_email((string) ($payment->customer_email ?? ''));
+        $ua_admin_menu_domain_license = $svc
+            && ($svc['slug'] ?? '') === 'ua-admin-menu'
+            && $activation_type === 'domain'
+            && is_email($buyer_email);
+
         if ($active) {
             \UAPM\PayBox\UPB_Freemius::activate_manual_license(
                 $service_id,
                 $payment->activation_target,
-                $payment->activation_type === 'domain' ? 'domain' : 'email',
+                $activation_type,
                 $term_days,
                 (float) $payment->amount,
                 (string) $payment->currency,
-                'privat_konvert'
+                'privat_konvert',
+                $ua_admin_menu_domain_license ? $buyer_email : ''
             );
         } else {
             \UAPM\PayBox\UPB_Freemius::revoke_manual_license(
                 $service_id,
                 $payment->activation_target,
-                $payment->activation_type === 'domain' ? 'domain' : 'email'
+                $activation_type,
+                $ua_admin_menu_domain_license ? $buyer_email : ''
             );
         }
     }
