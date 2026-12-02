@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.18
+Stable tag: 1.2.19
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,11 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.19 =
+* Preserve purchaser email on UA Admin Menu domain-bound Privat Konvert licenses so the same buyer can activate a localhost copy.
+* Enforce the one-public-domain restriction for manually confirmed UA Admin Menu purchases.
+
 
 = 1.2.18 =
 * Restore backward-compatible authenticated task sync endpoints for previously installed Android app versions.
