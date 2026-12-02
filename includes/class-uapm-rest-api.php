@@ -77,6 +77,21 @@ final class UAPM_REST_API {
                 'permission_callback' => array(__CLASS__, 'mobile_permissions'),
             ),
         ));
+
+        // Backward-compatible endpoints used by the installed Android app.
+        // Keep /mobile/sync unchanged for newer clients.
+        register_rest_route(self::NAMESPACE, '/tasks', array(
+            array(
+                'methods' => WP_REST_Server::READABLE,
+                'callback' => array(__CLASS__, 'legacy_tasks_get'),
+                'permission_callback' => array(__CLASS__, 'mobile_permissions'),
+            ),
+            array(
+                'methods' => WP_REST_Server::CREATABLE,
+                'callback' => array(__CLASS__, 'legacy_tasks_post'),
+                'permission_callback' => array(__CLASS__, 'mobile_permissions'),
+            ),
+        ));
     }
 
     public static function mobile_permissions() {
@@ -202,6 +217,118 @@ final class UAPM_REST_API {
             'payments' => $payments,
             'email_templates' => $templates,
         );
+    }
+
+    /**
+     * Compatibility GET endpoint for previously installed Android builds.
+     * The legacy client expects { tasks: [...] } at /uapm/v1/tasks.
+     */
+    public static function legacy_tasks_get($request) {
+        $snapshot = self::mobile_snapshot();
+        return rest_ensure_response(array(
+            'success' => true,
+            'tasks' => isset($snapshot['tasks']) && is_array($snapshot['tasks']) ? $snapshot['tasks'] : array(),
+        ));
+    }
+
+    /**
+     * Compatibility POST endpoint for previously installed Android builds.
+     * Accepts one task and returns { task: {...} }, matching the original app.
+     * UUID-based upserts make retries safe and prevent duplicate tasks.
+     */
+    public static function legacy_tasks_post($request) {
+        global $wpdb;
+
+        $table = $wpdb->prefix . 'uapm_tasks';
+        $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($exists !== $table) {
+            return new WP_Error('uapm_tasks_unavailable', 'Таблиця завдань недоступна.', array('status' => 503));
+        }
+
+        $task = $request->get_json_params();
+        if (!is_array($task)) {
+            return new WP_Error('uapm_task_invalid', 'Некоректні дані завдання.', array('status' => 400));
+        }
+
+        $title = sanitize_text_field($task['title'] ?? '');
+        if ($title === '') {
+            return new WP_Error('uapm_task_title', 'Вкажіть назву завдання.', array('status' => 400));
+        }
+
+        $uuid = sanitize_text_field($task['uuid'] ?? '');
+        if (!preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $uuid)) {
+            $uuid = wp_generate_uuid4();
+        }
+
+        $status = sanitize_key($task['status'] ?? 'pending');
+        if (!in_array($status, array('pending', 'in_progress', 'completed', 'cancelled'), true)) {
+            $status = 'pending';
+        }
+
+        $now = current_time('mysql');
+        $existing = $wpdb->get_row(
+            $wpdb->prepare("SELECT id, revision FROM {$table} WHERE task_uuid = %s ORDER BY id ASC LIMIT 1", $uuid),
+            ARRAY_A
+        );
+
+        $fields = array(
+            'project_id' => absint($task['project_id'] ?? 0),
+            'title' => $title,
+            'description' => wp_kses_post($task['description'] ?? ''),
+            'notes' => sanitize_textarea_field($task['notes'] ?? ''),
+            'executor' => sanitize_text_field($task['executor'] ?? ''),
+            'status' => $status,
+            'completed_at' => $status === 'completed' ? $now : null,
+            'updated_at' => $now,
+        );
+
+        if ($existing) {
+            $fields['revision'] = max(1, (int) ($existing['revision'] ?? 1)) + 1;
+            $saved = $wpdb->update($table, $fields, array('id' => (int) $existing['id']));
+            $task_id = (int) $existing['id'];
+        } else {
+            $fields['task_uuid'] = $uuid;
+            $fields['revision'] = 1;
+            $fields['created_by'] = get_current_user_id();
+            $fields['created_at'] = $now;
+            $fields['priority'] = 'normal';
+            $fields['assigned_user_id'] = 0;
+            $fields['due_date'] = null;
+            $fields['deleted_at'] = null;
+            $fields['device_id'] = '';
+            $saved = $wpdb->insert($table, $fields);
+            $task_id = (int) $wpdb->insert_id;
+        }
+
+        if (false === $saved || $task_id < 1) {
+            return new WP_Error('uapm_task_save_failed', 'Не вдалося зберегти завдання.', array('status' => 500));
+        }
+
+        $row = $wpdb->get_row(
+            $wpdb->prepare("SELECT * FROM {$table} WHERE id = %d", $task_id),
+            ARRAY_A
+        );
+        if (!$row) {
+            return new WP_Error('uapm_task_read_failed', 'Завдання збережено, але не вдалося прочитати його.', array('status' => 500));
+        }
+
+        return rest_ensure_response(array(
+            'success' => true,
+            'task' => array(
+                'id' => (int) $row['id'],
+                'uuid' => (string) $row['task_uuid'],
+                'project_id' => (int) $row['project_id'],
+                'title' => (string) $row['title'],
+                'description' => (string) ($row['description'] ?? ''),
+                'notes' => (string) ($row['notes'] ?? ''),
+                'executor' => (string) ($row['executor'] ?? ''),
+                'status' => (string) $row['status'],
+                'revision' => (int) ($row['revision'] ?? 1),
+                'due_date' => (string) ($row['due_date'] ?? ''),
+                'completed_at' => (string) ($row['completed_at'] ?? ''),
+                'updated_at' => (string) $row['updated_at'],
+            ),
+        ));
     }
 
     public static function mobile_sync_get($request) {
