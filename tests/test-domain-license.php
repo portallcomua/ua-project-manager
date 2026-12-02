@@ -11,6 +11,7 @@ namespace {
     function is_email($value) { return (bool) filter_var((string) $value, FILTER_VALIDATE_EMAIL); }
     function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
     function absint($value) { return abs((int) $value); }
+    function sanitize_key($value) { return strtolower(preg_replace('/[^a-z0-9_\\-]/', '', (string) $value)); }
     function current_time($type, $gmt = false) { return gmdate('Y-m-d H:i:s'); }
 }
 
@@ -34,6 +35,18 @@ namespace {
         public function get_row($prepared) {
             $query = $prepared['query'];
             $args = $prepared['args'];
+
+            if (strpos($query, 'license_id=%s') !== false) {
+                list($service_id, $email, $license_id) = $args;
+                foreach ($this->rows as $row) {
+                    if ((int) $row['service_id'] === (int) $service_id
+                        && strtolower($row['email']) === strtolower($email)
+                        && $row['license_id'] === $license_id) {
+                        return (object) $row;
+                    }
+                }
+                return null;
+            }
 
             if (strpos($query, 'LOWER(domain)=LOWER(%s)') !== false) {
                 list($service_id, $now, $domain) = $args;
@@ -61,17 +74,36 @@ namespace {
                 return null;
             }
 
-            if (strpos($query, 'LOWER(email)=LOWER(%s)') !== false && isset($args[1]) && strpos($args[1], 'domain:') === 0) {
-                list($service_id, $legacy_email, $now) = $args;
+            if (strpos($query, 'LOWER(email)=LOWER(%s)') !== false) {
+                list($service_id, $email, $now) = $args;
                 foreach ($this->rows as $row) {
                     if ((int) $row['service_id'] === (int) $service_id
-                        && strtolower($row['email']) === strtolower($legacy_email)
+                        && strtolower($row['email']) === strtolower($email)
                         && $this->is_valid($row, $now)) {
                         return (object) $row;
                     }
                 }
             }
             return null;
+        }
+
+        public function insert($table, $record) {
+            $record['id'] = count($this->rows) + 1;
+            $record['domain'] = $record['domain'] ?? '';
+            $this->rows[] = $record;
+            return 1;
+        }
+
+        public function update($table, $record, $where) {
+            foreach ($this->rows as &$row) {
+                if ((int) $row['id'] === (int) $where['id']) {
+                    $row = array_merge($row, $record);
+                    unset($row);
+                    return 1;
+                }
+            }
+            unset($row);
+            return 0;
         }
 
         public function get_var($prepared) {
@@ -163,6 +195,29 @@ namespace {
     $GLOBALS['wpdb'] = $legacy_db;
     $legacy = \UAPM\PayBox\UPB_Freemius::get_domain_bound_license(44, 'legacy.example', '');
     upb_assert((bool) $legacy, 'legacy Privat Konvert domain licenses remain valid');
+
+    // Confirmed Privat Konvert for UA Admin Menu stores the purchaser email
+    // on the one-domain license, allowing that same purchaser's localhost copy.
+    $manual_db = new UAAM_Test_WPDB();
+    $GLOBALS['wpdb'] = $manual_db;
+    $activated = \\UAPM\\PayBox\\UPB_Freemius::activate_manual_license(
+        44, 'site-c.example', 'domain', 9999, 9.99, 'UAH', 'privat_konvert', 'buyer@example.com'
+    );
+    upb_assert($activated, 'UA Admin Menu Privat Konvert license activates for a purchaser email and domain');
+    upb_assert(count($manual_db->rows) === 1
+        && strtolower($manual_db->rows[0]['email']) === 'buyer@example.com'
+        && $manual_db->rows[0]['domain'] === 'site-c.example'
+        && (int) $manual_db->rows[0]['expires'] === 0,
+        'Privat Konvert license is lifetime, email-linked, and bound to one public domain');
+
+    $production_copy = \\UAPM\\PayBox\\UPB_Freemius::get_domain_bound_license(44, 'site-c.example', 'admin@example.com');
+    upb_assert((bool) $production_copy, 'all admins on the licensed production domain are authorized');
+    $localhost_copy = \\UAPM\\PayBox\\UPB_Freemius::get_email_license(44, 'buyer@example.com');
+    upb_assert((bool) $localhost_copy, 'the same purchaser email authorizes the localhost copy');
+    $second_manual_domain = \\UAPM\\PayBox\\UPB_Freemius::activate_manual_license(
+        44, 'site-d.example', 'domain', 9999, 9.99, 'UAH', 'privat_konvert', 'buyer@example.com'
+    );
+    upb_assert(!$second_manual_domain, 'the same purchaser cannot activate a second public domain');
 
     echo "UA Pay Box domain license tests: OK" . PHP_EOL;
 }
