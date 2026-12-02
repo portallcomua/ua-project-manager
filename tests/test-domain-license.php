@@ -124,7 +124,27 @@ namespace {
         }
 
         public function query($prepared) {
+            $query = $prepared['query'];
             $args = $prepared['args'];
+            if (strpos($query, "SET status='revoked'") !== false) {
+                list($updated_at, $service_id, $email, $domain, $legacy_email) = $args;
+                $updated = 0;
+                foreach ($this->rows as &$row) {
+                    $same_bound_license = strtolower($row['email']) === strtolower($email)
+                        && strtolower($row['domain']) === strtolower($domain);
+                    $same_legacy_license = strtolower($row['email']) === strtolower($legacy_email);
+                    if ((int) $row['service_id'] === (int) $service_id
+                        && ($same_bound_license || $same_legacy_license)
+                        && in_array($row['environment'], array('privat_konvert','manual','whitelist','gift'), true)) {
+                        $row['status'] = 'revoked';
+                        $row['updated_at'] = $updated_at;
+                        $updated++;
+                    }
+                }
+                unset($row);
+                return $updated;
+            }
+
             list($domain, $updated_at, $id) = $args;
             foreach ($this->rows as &$row) {
                 if ((int) $row['id'] === (int) $id && $row['domain'] === '') {
@@ -218,6 +238,14 @@ namespace {
         44, 'site-d.example', 'domain', 9999, 9.99, 'UAH', 'privat_konvert', 'buyer@example.com'
     );
     upb_assert(!$second_manual_domain, 'the same purchaser cannot activate a second public domain');
+
+    $revoked = \UAPM\PayBox\UPB_Freemius::revoke_manual_license(
+        44, 'site-c.example', 'domain', 'buyer@example.com'
+    );
+    upb_assert($revoked, 'confirmed UA Admin Menu Privat Konvert license can be revoked');
+    upb_assert(!\UAPM\PayBox\UPB_Freemius::get_domain_bound_license(44, 'site-c.example', 'admin@example.com')
+        && !\UAPM\PayBox\UPB_Freemius::get_email_license(44, 'buyer@example.com'),
+        'revocation removes PRO access from both production and localhost copies');
 
     echo "UA Pay Box domain license tests: OK" . PHP_EOL;
 }
