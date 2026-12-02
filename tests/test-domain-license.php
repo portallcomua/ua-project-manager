@@ -200,7 +200,7 @@ namespace {
     // on the one-domain license, allowing that same purchaser's localhost copy.
     $manual_db = new UAAM_Test_WPDB();
     $GLOBALS['wpdb'] = $manual_db;
-    $activated = \\UAPM\\PayBox\\UPB_Freemius::activate_manual_license(
+    $activated = \UAPM\PayBox\UPB_Freemius::activate_manual_license(
         44, 'site-c.example', 'domain', 9999, 9.99, 'UAH', 'privat_konvert', 'buyer@example.com'
     );
     upb_assert($activated, 'UA Admin Menu Privat Konvert license activates for a purchaser email and domain');
@@ -210,11 +210,11 @@ namespace {
         && (int) $manual_db->rows[0]['expires'] === 0,
         'Privat Konvert license is lifetime, email-linked, and bound to one public domain');
 
-    $production_copy = \\UAPM\\PayBox\\UPB_Freemius::get_domain_bound_license(44, 'site-c.example', 'admin@example.com');
+    $production_copy = \UAPM\PayBox\UPB_Freemius::get_domain_bound_license(44, 'site-c.example', 'admin@example.com');
     upb_assert((bool) $production_copy, 'all admins on the licensed production domain are authorized');
-    $localhost_copy = \\UAPM\\PayBox\\UPB_Freemius::get_email_license(44, 'buyer@example.com');
+    $localhost_copy = \UAPM\PayBox\UPB_Freemius::get_email_license(44, 'buyer@example.com');
     upb_assert((bool) $localhost_copy, 'the same purchaser email authorizes the localhost copy');
-    $second_manual_domain = \\UAPM\\PayBox\\UPB_Freemius::activate_manual_license(
+    $second_manual_domain = \UAPM\PayBox\UPB_Freemius::activate_manual_license(
         44, 'site-d.example', 'domain', 9999, 9.99, 'UAH', 'privat_konvert', 'buyer@example.com'
     );
     upb_assert(!$second_manual_domain, 'the same purchaser cannot activate a second public domain');
