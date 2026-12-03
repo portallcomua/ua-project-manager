@@ -1,4 +1,5 @@
 name: Automatic plugin release
+# Refresh the latest package with the current product-page and mailing code
 
 on:
   workflow_dispatch:
