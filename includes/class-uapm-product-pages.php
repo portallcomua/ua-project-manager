@@ -11,8 +11,6 @@ if (!defined('ABSPATH')) {
 final class UAPM_Product_Pages {
 
     public static function init() {
-        add_action('uapm_project_created', array(__CLASS__, 'on_project_saved'), 30, 2);
-        add_action('uapm_project_updated', array(__CLASS__, 'on_project_saved'), 30, 2);
         add_action('admin_post_uapm_generate_product_page', array(__CLASS__, 'handle_generate'));
     }
 
