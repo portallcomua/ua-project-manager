@@ -162,6 +162,9 @@ final class UAPM_Product_Pages {
         if ($existing && $existing->post_status === 'publish') {
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
+            UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
+            UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
+            UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
             return $page_id;
         }
         $post_data = array(
