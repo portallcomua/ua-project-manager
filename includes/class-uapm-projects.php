@@ -880,6 +880,9 @@ final class UAPM_Projects {
             if (array_key_exists('email_template_id', $data)) {
                 self::save_meta($saved_project_id, 'email_template_id', absint($data['email_template_id']));
             }
+            if (class_exists('UAPM_Product_Pages')) {
+                UAPM_Product_Pages::generate($saved_project_id);
+            }
         }
 
         self::redirect_with_notice('success', __('Проєкт успішно збережено.', 'ua-project-manager'), 'uapm-projects');
