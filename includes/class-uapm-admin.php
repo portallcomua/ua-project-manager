@@ -1093,6 +1093,8 @@ final class UAPM_Admin {
         echo '</select></div>';
 
         self::field('project[website_url]', self::t('Посилання на сайт', 'Website URL'), $value('website_url'), 'url');
+        self::field('project[github_repository]', self::t('GitHub репозиторій (повне посилання)', 'GitHub repository (full URL)'), $value('github_repository'), 'url');
+        echo '<p class="description">' . esc_html(self::t('Для WordPress-проєкту після збереження посилання автоматично створиться чернетка сторінки продукту з актуальними посиланнями на ZIP останнього релізу.', 'For a WordPress project, saving the repository URL automatically creates a product-page draft with current ZIP links from the latest release.')) . '</p>';
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
         self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
 
@@ -1147,6 +1149,9 @@ final class UAPM_Admin {
         echo '</div>';
 
         if ($is_edit) {
+            if (class_exists('UAPM_Product_Pages')) {
+                UAPM_Product_Pages::render_project_panel($project);
+            }
             // Quick button: Create Advertiser from Project data
             echo '<div class="uapm-card" style="margin-top:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">';
             echo '<div><strong>' . esc_html(self::t('Рекламодавець із цього проєкту', 'Advertiser from Project')) . '</strong><br><span class="uapm-muted">' . esc_html(self::t('Швидко створити або відкрити картку рекламодавця на основі назви, сайту та контактів проєкту.', 'Quickly create or open an advertiser using this project data.')) . '</span></div>';
