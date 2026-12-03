@@ -96,21 +96,27 @@ final class UAPM_Product_Pages {
         return '';
     }
 
+    private static function download_urls($repository, $repo_slug, $assets) {
+        $free_url = self::asset_url($repository, $assets, array($repo_slug . '.zip', $repo_slug . '-free.zip'));
+        $pro_url = self::asset_url($repository, $assets, array($repo_slug . '-pro.zip', $repo_slug . '-premium.zip'));
+        if ($repo_slug === 'ua-backup') {
+            $free_url = $free_url ?: 'https://github.com/portallcomua/ua-backup/releases/latest/download/ua-backup-free.zip';
+            $pro_url = $pro_url ?: 'https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip';
+        } elseif ($repo_slug === 'ua-backup-pro') {
+            $free_url = '';
+            $pro_url = $pro_url ?: self::asset_url($repository, $assets, array('ua-backup-pro.zip', 'ua-backup-pro-pro.zip'));
+            $pro_url = $pro_url ?: 'https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip';
+        } else {
+            $free_url = $free_url ?: 'https://github.com/' . $repository . '/releases/latest/download/' . rawurlencode($repo_slug . '.zip');
+        }
+        return array($free_url, $pro_url);
+    }
+
     private static function build_content($project, $repository, $release) {
         $repo_parts = explode('/', $repository);
         $repo_slug = sanitize_title(end($repo_parts));
-        $free_names = array($repo_slug . '.zip', $repo_slug . '-free.zip');
-        $pro_names = array($repo_slug . '-pro.zip', $repo_slug . '-premium.zip');
-        $free_url = self::asset_url($repository, $release['assets'] ?? array(), $free_names);
-        $pro_url = self::asset_url($repository, $release['assets'] ?? array(), $pro_names);
+        list($free_url, $pro_url) = self::download_urls($repository, $repo_slug, $release['assets'] ?? array());
         $release_url = !empty($release['release_url']) ? $release['release_url'] : 'https://github.com/' . $repository . '/releases';
-        if ($repo_slug === 'ua-backup') {
-            $pro_url = 'https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip';
-        } elseif ($repo_slug === 'ua-backup-pro') {
-            $free_url = '';
-            $pro_url = self::asset_url($repository, $release['assets'] ?? array(), array('ua-backup-pro.zip', 'ua-backup-pro-pro.zip'));
-        }
-        if (!$free_url && $repo_slug !== 'ua-backup-pro') $free_url = $release_url;
         $wporg_url = UAPM_Projects::get_meta($project->id, 'wporg_url', '');
         $price = '';
         if (class_exists('\\UAPM\\PayBox\\UPB_Services')) {
@@ -163,14 +169,7 @@ final class UAPM_Product_Pages {
         $release = self::release_data($repository);
         $repo_parts = explode('/', $repository);
         $repo_slug = sanitize_title(end($repo_parts));
-        $free_download = self::asset_url($repository, $release['assets'] ?? array(), array($repo_slug . '.zip', $repo_slug . '-free.zip'));
-        $pro_download = self::asset_url($repository, $release['assets'] ?? array(), array($repo_slug . '-pro.zip', $repo_slug . '-premium.zip'));
-        if ($repo_slug === 'ua-backup') {
-            $pro_download = 'https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip';
-        } elseif ($repo_slug === 'ua-backup-pro') {
-            $free_download = '';
-            $pro_download = self::asset_url($repository, $release['assets'] ?? array(), array('ua-backup-pro.zip', 'ua-backup-pro-pro.zip'));
-        }
+        list($free_download, $pro_download) = self::download_urls($repository, $repo_slug, $release['assets'] ?? array());
         $content = self::build_content($project, $repository, $release);
         $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
         $existing = $page_id ? get_post($page_id) : null;
