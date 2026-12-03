@@ -107,8 +107,12 @@ final class UAPM_Product_Pages {
                 $price = sanitize_text_field($service['price']);
             }
         }
-        if ($price === '' && $project->slug === 'ua-admin-menu') {
+        if ($project->slug === 'ua-admin-menu') {
             $price = '$9.99';
+        }
+        $buy_button = '[upb_pay id="' . sanitize_title($project->slug) . '" button="Придбати PRO"]';
+        if (!function_exists('\\UAPM\\PayBox\\upb_service_id')) {
+            $buy_button = '';
         }
         $template = self::fetch_template($repository, $project->github_branch ?? 'main');
         if ($template === '') {
@@ -125,6 +129,7 @@ final class UAPM_Product_Pages {
             '{{REPOSITORY_URL}}' => esc_url('https://github.com/' . $repository),
             '{{RELEASES_URL}}' => esc_url($release_url),
             '{{PRICE}}' => esc_html($price),
+            '{{BUY_BUTTON}}' => $buy_button,
             '{{WPORG_BUTTON}}' => $wporg_button,
         );
         $template = str_replace(array_keys($replacements), array_values($replacements), $template);
