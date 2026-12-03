@@ -322,7 +322,7 @@ class UAPM_Mailings {
                 );
             }
         }
-        $uapm_tpls = get_option('uapm_email_templates', array());
+        $uapm_tpls = class_exists('UAPM_Email_Templates') ? UAPM_Email_Templates::get_all() : get_option('uapm_email_templates', array());
         if (is_array($uapm_tpls)) {
             foreach ($uapm_tpls as $tid => $tpl) {
                 if (!is_array($tpl) || empty($tpl['name'])) continue;
