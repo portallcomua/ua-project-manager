@@ -128,9 +128,6 @@ final class UAPM_Product_Pages {
                 $price = sanitize_text_field($service['price']);
             }
         }
-        if ($project->slug === 'ua-admin-menu') {
-            $price = '$9.99';
-        }
         $buy_button = '[upb_pay id="' . sanitize_title($project->slug) . '" button="Придбати PRO"]';
         if (!function_exists('\\UAPM\\PayBox\\upb_service_id')) {
             $buy_button = '';
