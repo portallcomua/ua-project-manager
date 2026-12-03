@@ -54,42 +54,42 @@ class UAPM_Email_Templates {
             'plugins_general' => array(
                 'name' => 'Каталог плагінів UAServer',
                 'subject' => 'Інструменти UAServer для WordPress',
-                'body' => '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#202124"><h2>Інструменти UAServer для WordPress</h2><p>Вітаємо, {{name}}!</p><p>Перегляньте добірку плагінів UAServer для адміністрування, безпеки, резервного копіювання, автоматизації та роботи з WordPress.</p><p><a href="https://uaserver.pp.ua" target="_blank" rel="noopener">Переглянути всі плагіни UAServer</a></p><p>Деталі та оновлення: <a href="https://github.com/portallcomua">GitHub UAServer</a>.</p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/Hivepress-Shops/main/marketing-assets/icon.svg" alt="plugin_hivepress_shops" width="64" height="64" style="width:64px;height:64px;margin:4px"><img src="https://raw.githubusercontent.com/portallcomua/UA-Forms/main/marketing-assets/icon.svg" alt="plugin_ua_forms" width="64" height="64" style="width:64px;height:64px;margin:4px"><img src="https://raw.githubusercontent.com/portallcomua/ua-backup/main/marketing-assets/icon.svg" alt="plugin_ua_backup" width="64" height="64" style="width:64px;height:64px;margin:4px"><img src="https://raw.githubusercontent.com/portallcomua/UA-Admin-menu/main/marketing-assets/icon.svg" alt="plugin_ua_admin_menu" width="64" height="64" style="width:64px;height:64px;margin:4px"><img src="https://raw.githubusercontent.com/portallcomua/UA-HP-Nova-Poshta/main/marketing-assets/icon.svg" alt="plugin_nova_poshta" width="64" height="64" style="width:64px;height:64px;margin:4px"><img src="https://raw.githubusercontent.com/portallcomua/ua-backup-pro/main/marketing-assets/icon.svg" alt="plugin_ua_backup_pro" width="64" height="64" style="width:64px;height:64px;margin:4px"><img src="https://raw.githubusercontent.com/portallcomua/ua-backdoor-guard/main/marketing-assets/icon.svg" alt="plugin_backdoor_guard" width="64" height="64" style="width:64px;height:64px;margin:4px"></p><div style="font-family:Arial,sans-serif;line-height:1.6;color:#202124"><h2>Інструменти UAServer для WordPress</h2><p>Вітаємо, {{name}}!</p><p>Перегляньте добірку плагінів UAServer для адміністрування, безпеки, резервного копіювання, автоматизації та роботи з WordPress.</p><p><a href="https://uaserver.pp.ua" target="_blank" rel="noopener">Переглянути всі плагіни UAServer</a></p><p>Деталі та оновлення: <a href="https://github.com/portallcomua">GitHub UAServer</a>.</p></div>',
             ),
             'plugin_hivepress_shops' => array(
                 'name' => 'HivePress Shops',
                 'subject' => 'HivePress Shops — каталог магазинів для HivePress',
-                'body' => '<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>HivePress Shops</h2><p>Створіть каталог магазинів на базі HivePress: кабінети продавців, заявки, логотипи, контакти та масове додавання оголошень.</p><p><a href="https://github.com/portallcomua/Hivepress-Shops">Деталі та завантаження HivePress Shops</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/Hivepress-Shops/main/marketing-assets/banner.svg" alt="plugin_hivepress_shops" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>HivePress Shops</h2><p>Створіть каталог магазинів на базі HivePress: кабінети продавців, заявки, логотипи, контакти та масове додавання оголошень.</p><p><a href="https://github.com/portallcomua/Hivepress-Shops">Деталі та завантаження HivePress Shops</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
             ),
             'plugin_ua_forms' => array(
                 'name' => 'UA Forms',
                 'subject' => 'UA Forms — форми, калькулятори та багатокрокові заявки',
-                'body' => '<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Forms</h2><p>Створюйте форми з полями-калькуляторами, багатокроковими сценаріями та гнучкими налаштуваннями на WordPress.</p><p><a href="https://github.com/portallcomua/UA-Forms">Деталі та завантаження UA Forms</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/UA-Forms/main/marketing-assets/banner.svg" alt="plugin_ua_forms" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Forms</h2><p>Створюйте форми з полями-калькуляторами, багатокроковими сценаріями та гнучкими налаштуваннями на WordPress.</p><p><a href="https://github.com/portallcomua/UA-Forms">Деталі та завантаження UA Forms</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
             ),
             'plugin_ua_backup' => array(
                 'name' => 'UA Backup',
                 'subject' => 'UA Backup — резервне копіювання та перенесення WordPress',
-                'body' => '<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Backup</h2><p>Створюйте резервні копії сайту разом із базою даних та відновлюйте WordPress на іншому сервері.</p><p><a href="https://github.com/portallcomua/ua-backup">Деталі та завантаження UA Backup</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/ua-backup/main/marketing-assets/banner.svg" alt="plugin_ua_backup" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Backup</h2><p>Створюйте резервні копії сайту разом із базою даних та відновлюйте WordPress на іншому сервері.</p><p><a href="https://github.com/portallcomua/ua-backup">Деталі та завантаження UA Backup</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
             ),
             'plugin_ua_admin_menu' => array(
                 'name' => 'UA Admin Menu',
                 'subject' => 'UA Admin Menu — зручне керування меню WordPress',
-                'body' => '<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Admin Menu</h2><p>Налаштовуйте порядок пунктів адміністративного меню WordPress та спрощуйте щоденну роботу в адмінці.</p><p><a href="https://github.com/portallcomua/UA-Admin-menu">Деталі та завантаження UA Admin Menu</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/UA-Admin-menu/main/marketing-assets/banner.svg" alt="plugin_ua_admin_menu" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Admin Menu</h2><p>Налаштовуйте порядок пунктів адміністративного меню WordPress та спрощуйте щоденну роботу в адмінці.</p><p><a href="https://github.com/portallcomua/UA-Admin-menu">Деталі та завантаження UA Admin Menu</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
             ),
             'plugin_nova_poshta' => array(
                 'name' => 'UA HP Nova Poshta',
                 'subject' => 'UA HP Nova Poshta — доставка для HivePress',
-                'body' => '<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA HP Nova Poshta</h2><p>Інтегруйте оформлення доставки Новою поштою у ваш сайт на HivePress.</p><p><a href="https://github.com/portallcomua/UA-HP-Nova-Poshta">Деталі та завантаження UA HP Nova Poshta</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/UA-HP-Nova-Poshta/main/marketing-assets/banner.svg" alt="plugin_nova_poshta" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA HP Nova Poshta</h2><p>Інтегруйте оформлення доставки Новою поштою у ваш сайт на HivePress.</p><p><a href="https://github.com/portallcomua/UA-HP-Nova-Poshta">Деталі та завантаження UA HP Nova Poshta</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
             ),
             'plugin_ua_backup_pro' => array(
                 'name' => 'UA Backup PRO',
                 'subject' => 'UA Backup PRO — синхронізація змін між сайтами',
-                'body' => '<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Backup PRO</h2><p>Переносьте зміни з локального WordPress на хостинг за допомогою PRO-можливостей UA Backup.</p><p><a href="https://github.com/portallcomua/ua-backup-pro">Деталі UA Backup PRO</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/ua-backup-pro/main/marketing-assets/banner.svg" alt="plugin_ua_backup_pro" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Backup PRO</h2><p>Переносьте зміни з локального WordPress на хостинг за допомогою PRO-можливостей UA Backup.</p><p><a href="https://github.com/portallcomua/ua-backup-pro">Деталі UA Backup PRO</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
             ),
             'plugin_backdoor_guard' => array(
                 'name' => 'UA Backdoor Guard',
                 'subject' => 'UA Backdoor Guard — перевірка безпеки WordPress',
-                'body' => '<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Backdoor Guard</h2><p>Перевіряйте файли WordPress, адміністративні облікові записи, cron-завдання та підозрілі ознаки втручання.</p><p><a href="https://github.com/portallcomua/ua-backdoor-guard">Деталі та завантаження UA Backdoor Guard</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/ua-backdoor-guard/main/marketing-assets/banner.svg" alt="plugin_backdoor_guard" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Backdoor Guard</h2><p>Перевіряйте файли WordPress, адміністративні облікові записи, cron-завдання та підозрілі ознаки втручання.</p><p><a href="https://github.com/portallcomua/ua-backdoor-guard">Деталі та завантаження UA Backdoor Guard</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
             ),
         );
     }
@@ -122,6 +122,7 @@ class UAPM_Email_Templates {
         }
 
         $templates[$template_key] = array(
+            'name' => isset($templates[$template_key]['name']) ? sanitize_text_field($templates[$template_key]['name']) : '',
             'subject' => sanitize_text_field($subject),
             'body' => wp_kses_post($body),
         );
