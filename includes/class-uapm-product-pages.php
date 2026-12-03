@@ -141,6 +141,10 @@ final class UAPM_Product_Pages {
             return $repository;
         }
         $release = self::release_data($repository);
+        $repo_parts = explode('/', $repository);
+        $repo_slug = sanitize_title(end($repo_parts));
+        $free_download = self::asset_url($repository, $release['assets'] ?? array(), array($repo_slug . '.zip', $repo_slug . '-free.zip'));
+        $pro_download = self::asset_url($repository, $release['assets'] ?? array(), array($repo_slug . '-pro.zip', $repo_slug . '-premium.zip'));
         $content = self::build_content($project, $repository, $release);
         $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
         $existing = $page_id ? get_post($page_id) : null;
@@ -182,6 +186,8 @@ final class UAPM_Product_Pages {
         UAPM_Projects::save_meta($project_id, 'product_page_id', absint($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
+        UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
+        UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
         UAPM_Projects::save_meta($project_id, 'product_page_generated_at', current_time('mysql'));
         return absint($saved_id);
     }
@@ -208,6 +214,8 @@ final class UAPM_Product_Pages {
         $page_url = $page_id ? get_permalink($page_id) : '';
         $edit_url = $page_id ? get_edit_post_link($page_id, 'raw') : '';
         $version = UAPM_Projects::get_meta($project_id, 'product_page_version', '');
+        $free_download = UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
+        $pro_download = UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
         echo '<div class="uapm-form" style="margin-top:16px">';
         echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
         echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки WordPress із описом продукту та посиланнями на останні Free/PRO ZIP у GitHub Releases.', 'Saving the GitHub URL creates a WordPress draft page with product details and links to the latest Free/PRO ZIP assets.')) . '</p>';
@@ -216,6 +224,9 @@ final class UAPM_Product_Pages {
             if ($version) echo ' · ' . esc_html($version);
             echo ' · <a href="' . esc_url($edit_url) . '">' . esc_html(self::label('Редагувати чернетку', 'Edit draft')) . '</a>';
             echo ' · <a href="' . esc_url($page_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Переглянути', 'Preview')) . '</a></p>';
+            if ($free_download) echo '<p><a href="' . esc_url($free_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Постійне посилання Free ZIP', 'Permanent Free ZIP link')) . '</a>';
+            if ($pro_download) echo ' · <a href="' . esc_url($pro_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Постійне посилання PRO ZIP', 'Permanent PRO ZIP link')) . '</a>';
+            if ($free_download || $pro_download) echo '</p>';
         } else {
             echo '<p><span class="uapm-status uapm-status-pending">' . esc_html(self::label('Ще не створено', 'Not created yet')) . '</span></p>';
         }
