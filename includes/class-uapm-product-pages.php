@@ -219,7 +219,7 @@ final class UAPM_Product_Pages {
         }
         $project_id = absint($project->id);
         $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
-        $page_url = $page_id ? get_permalink($page_id) : '';
+        $page_url = $page_id ? (get_post_status($page_id) === 'publish' ? get_permalink($page_id) : get_preview_post_link($page_id)) : '';
         $edit_url = $page_id ? get_edit_post_link($page_id, 'raw') : '';
         $version = UAPM_Projects::get_meta($project_id, 'product_page_version', '');
         $free_download = UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
