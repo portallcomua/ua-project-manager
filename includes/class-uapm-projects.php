@@ -136,13 +136,19 @@ final class UAPM_Projects {
             return new WP_Error('uapm_not_found', __('Project not found.', 'ua-project-manager'));
         }
 
+        $existing = self::get($project_id);
+        if (!array_key_exists('github_repository', $data)) {
+            $data['github_repository'] = (string) $existing->github_repository;
+        }
+        if (!array_key_exists('github_branch', $data)) {
+            $data['github_branch'] = (string) $existing->github_branch !== '' ? (string) $existing->github_branch : 'main';
+        }
         $prepared = self::sanitize_project_data($data);
 
         if (is_wp_error($prepared)) {
             return $prepared;
         }
 
-        $existing = self::get($project_id);
         $slug = $prepared['slug'];
 
         if ($slug !== $existing->slug) {
