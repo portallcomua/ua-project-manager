@@ -106,6 +106,9 @@ final class UAPM_Product_Pages {
             $free_url = '';
             $pro_url = $pro_url ?: self::asset_url($repository, $assets, array('ua-backup-pro.zip', 'ua-backup-pro-pro.zip'));
             $pro_url = $pro_url ?: 'https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip';
+        } elseif (in_array($repo_slug, array('ua-forms', 'ua-admin-menu'), true)) {
+            $free_url = $free_url ?: 'https://github.com/' . $repository . '/releases/latest/download/' . rawurlencode($repo_slug . '.zip');
+            $pro_url = $pro_url ?: 'https://github.com/' . $repository . '/releases/latest/download/' . rawurlencode($repo_slug . '-pro.zip');
         } else {
             $free_url = $free_url ?: 'https://github.com/' . $repository . '/releases/latest/download/' . rawurlencode($repo_slug . '.zip');
         }
