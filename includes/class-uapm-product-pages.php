@@ -80,13 +80,20 @@ final class UAPM_Product_Pages {
 
     private static function fetch_template($repository, $branch) {
         $branch = $branch ? sanitize_text_field($branch) : 'main';
-        $url = 'https://raw.githubusercontent.com/' . $repository . '/' . rawurlencode($branch) . '/product-page.html';
-        $response = wp_remote_get($url, array('timeout' => 12, 'redirection' => 2, 'headers' => array('User-Agent' => 'UA-Project-Manager')));
-        if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
-            return '';
+        $paths = array(
+            'marketing-assets/product-page-wp.html',
+            'product-page-wp.html',
+            'marketing-assets/product-page.html',
+            'product-page.html',
+        );
+        foreach ($paths as $path) {
+            $url = 'https://raw.githubusercontent.com/' . $repository . '/' . rawurlencode($branch) . '/' . $path;
+            $response = wp_remote_get($url, array('timeout' => 12, 'redirection' => 2, 'headers' => array('User-Agent' => 'UA-Project-Manager')));
+            if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) continue;
+            $body = wp_remote_retrieve_body($response);
+            if (is_string($body) && strlen($body) <= 120000 && trim($body) !== '') return $body;
         }
-        $body = wp_remote_retrieve_body($response);
-        return is_string($body) && strlen($body) <= 120000 ? $body : '';
+        return '';
     }
 
     private static function build_content($project, $repository, $release) {
@@ -97,8 +104,13 @@ final class UAPM_Product_Pages {
         $free_url = self::asset_url($repository, $release['assets'] ?? array(), $free_names);
         $pro_url = self::asset_url($repository, $release['assets'] ?? array(), $pro_names);
         $release_url = !empty($release['release_url']) ? $release['release_url'] : 'https://github.com/' . $repository . '/releases';
-        $free_url = $free_url ?: $release_url;
-        $pro_url = $pro_url ?: $release_url;
+        if ($repo_slug === 'ua-backup') {
+            $pro_url = 'https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip';
+        } elseif ($repo_slug === 'ua-backup-pro') {
+            $free_url = '';
+            $pro_url = self::asset_url($repository, $release['assets'] ?? array(), array('ua-backup-pro.zip', 'ua-backup-pro-pro.zip'));
+        }
+        if (!$free_url && $repo_slug !== 'ua-backup-pro') $free_url = $release_url;
         $wporg_url = UAPM_Projects::get_meta($project->id, 'wporg_url', '');
         $price = '';
         if (class_exists('\\UAPM\\PayBox\\UPB_Services')) {
@@ -129,6 +141,9 @@ final class UAPM_Product_Pages {
             '{{REPOSITORY_URL}}' => esc_url('https://github.com/' . $repository),
             '{{RELEASES_URL}}' => esc_url($release_url),
             '{{PRICE}}' => esc_html($price),
+            '{{PRICE_LINE}}' => $price ? '<p><strong>' . esc_html(self::label('Ціна:', 'Price:')) . '</strong> ' . esc_html($price) . '</p>' : '',
+            '{{FREE_DOWNLOAD_BUTTON}}' => $free_url ? '<p><a href="' . esc_url($free_url) . '">' . esc_html(self::label('Завантажити Free', 'Download Free')) . '</a></p>' : '',
+            '{{PRO_DOWNLOAD_BUTTON}}' => $pro_url ? '<p><a href="' . esc_url($pro_url) . '">' . esc_html(self::label('Завантажити PRO', 'Download PRO')) . '</a></p>' : '',
             '{{BUY_BUTTON}}' => $buy_button,
             '{{WPORG_BUTTON}}' => $wporg_button,
         );
@@ -150,6 +165,12 @@ final class UAPM_Product_Pages {
         $repo_slug = sanitize_title(end($repo_parts));
         $free_download = self::asset_url($repository, $release['assets'] ?? array(), array($repo_slug . '.zip', $repo_slug . '-free.zip'));
         $pro_download = self::asset_url($repository, $release['assets'] ?? array(), array($repo_slug . '-pro.zip', $repo_slug . '-premium.zip'));
+        if ($repo_slug === 'ua-backup') {
+            $pro_download = 'https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip';
+        } elseif ($repo_slug === 'ua-backup-pro') {
+            $free_download = '';
+            $pro_download = self::asset_url($repository, $release['assets'] ?? array(), array('ua-backup-pro.zip', 'ua-backup-pro-pro.zip'));
+        }
         $content = self::build_content($project, $repository, $release);
         $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
         $existing = $page_id ? get_post($page_id) : null;
