@@ -5,6 +5,7 @@ on:
     paths:
       - 'includes/class-uapm-email-templates.php'
       - 'includes/class-uapm-mailings.php'
+      - 'includes/class-uapm-product-pages.php'
       - '.github/workflows/validate-mailings.yml'
   workflow_dispatch:
 permissions:
