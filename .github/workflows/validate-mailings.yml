@@ -1,0 +1,24 @@
+name: Validate UAPM mailing templates
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'includes/class-uapm-email-templates.php'
+      - 'includes/class-uapm-mailings.php'
+      - '.github/workflows/validate-mailings.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  php-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - name: Validate mailing PHP files
+        run: |
+          php -l includes/class-uapm-email-templates.php
+          php -l includes/class-uapm-mailings.php
