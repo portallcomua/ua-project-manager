@@ -123,10 +123,16 @@ final class UAPM_Product_Pages {
         $wporg_url = UAPM_Projects::get_meta($project->id, 'wporg_url', '');
         $price = '';
         if (class_exists('\\UAPM\\PayBox\\UPB_Services')) {
-            $service = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
-            if ($service && !empty($service['price'])) {
-                $price = sanitize_text_field($service['price']);
+            $service_slug = $repo_slug === 'ua-backup-pro' ? 'ua-backup' : $project->slug;
+            $service = \UAPM\PayBox\UPB_Services::by_slug($service_slug);
+            if ($service && class_exists('\\UAPM\\PayBox\\UPB_Freemius')) {
+                $pricing = \UAPM\PayBox\UPB_Freemius::service_pricing($service);
+                if (!empty($pricing['usd_price'])) {
+                    $price = '$' . number_format_i18n((float) $pricing['usd_price'], 2);
+                    if (!empty($pricing['uah_price'])) $price .= ' (≈ ' . number_format_i18n((float) $pricing['uah_price'], 0) . ' грн)';
+                }
             }
+            if (!$price && $service && !empty($service['price'])) $price = sanitize_text_field($service['price']);
         }
         $buy_button = '[upb_pay id="' . sanitize_title($project->slug) . '" button="Придбати PRO"]';
         if (!function_exists('\\UAPM\\PayBox\\upb_service_id')) {
