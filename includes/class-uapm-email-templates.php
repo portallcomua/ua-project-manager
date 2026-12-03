@@ -69,7 +69,7 @@ class UAPM_Email_Templates {
             'plugin_ua_backup' => array(
                 'name' => 'UA Backup',
                 'subject' => 'UA Backup — резервне копіювання та перенесення WordPress',
-                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/ua-backup/main/marketing-assets/banner.svg" alt="plugin_ua_backup" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Backup</h2><p>Створюйте резервні копії сайту разом із базою даних та відновлюйте WordPress на іншому сервері.</p><p><a href="https://raw.githubusercontent.com/portallcomua/ua-backup/main/dist/ua-backup-free.zip">Деталі та завантаження UA Backup</a> <a href="https://raw.githubusercontent.com/portallcomua/ua-backup-pro/main/dist/ua-backup-pro.zip">Завантажити PRO</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
+                'body' => '<p><img src="https://raw.githubusercontent.com/portallcomua/ua-backup/main/marketing-assets/banner.svg" alt="plugin_ua_backup" style="display:block;max-width:100%;height:auto"></p><div style="font-family:Arial,sans-serif;line-height:1.6"><h2>UA Backup</h2><p>Створюйте резервні копії сайту разом із базою даних та відновлюйте WordPress на іншому сервері.</p><p><a href="https://github.com/portallcomua/ua-backup/releases/latest/download/ua-backup-free.zip">Деталі та завантаження UA Backup</a> <a href="https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip">Завантажити PRO</a></p><p><a href="https://uaserver.pp.ua">Усі плагіни UAServer</a></p></div>',
             ),
             'plugin_ua_admin_menu' => array(
                 'name' => 'UA Admin Menu',
