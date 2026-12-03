@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.19
+Stable tag: 1.2.20
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,13 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.20 =
+* Added automatic draft product-page creation for WordPress projects when a GitHub repository is saved.
+* Product pages import the repository HTML template, latest release version, and permanent Free/PRO release asset links.
+* Added project-form controls for previewing, editing, and refreshing the generated product page.
+* Added the UA Pay Box checkout shortcode to generated product pages.
+* Preserved GitHub repository settings during partial project updates and fixed GitHub defaults on new project creation.
 
 = 1.2.19 =
 * Preserve purchaser email on UA Admin Menu domain-bound Privat Konvert licenses so the same buyer can activate a localhost copy.
