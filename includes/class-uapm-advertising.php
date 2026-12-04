@@ -17,6 +17,8 @@ final class UAPM_Advertising {
         add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('admin_post_uapm_browzira_save_layout', array(__CLASS__, 'save_browzira_layout'));
         add_action('admin_post_uapm_ad_save_advertiser', array(__CLASS__, 'save_advertiser'));
+        add_action('admin_post_uapm_ads_save_settings', array(__CLASS__, 'save_adsense_settings'));
+        add_action('admin_notices', array(__CLASS__, 'render_expiry_notice'));
         add_action('admin_post_uapm_ad_save_block', array(__CLASS__, 'save_block'));
         add_action('admin_post_uapm_ad_save_payment', array(__CLASS__, 'save_payment'));
         add_action('admin_post_uapm_ad_send_reports_now', array(__CLASS__, 'handle_send_reports_now'));
@@ -134,6 +136,7 @@ final class UAPM_Advertising {
         add_submenu_page('uapm', 'Рекламні блоки', 'Рекламні блоки', 'manage_options', 'uapm-ad-blocks', array(__CLASS__, 'render_blocks_index'));
         add_submenu_page('uapm', 'Browzira Header/Footer', 'Browzira Header/Footer', 'manage_options', 'uapm-browzira', array(__CLASS__, 'render_browzira_layout'));
         add_submenu_page('uapm', 'Звіти реклами', 'Звіти', 'manage_options', 'uapm-ad-reports', array(__CLASS__, 'render_reports'));
+        add_submenu_page('uapm', 'Налаштування реклами', 'Налаштування реклами', 'manage_options', 'uapm-ad-settings', array(__CLASS__, 'render_adsense_settings'));
         // Canonical advertising entry is uapm-advertisers; keep handler backward-compatible via menu hook if needed.
     }
 
@@ -151,6 +154,72 @@ final class UAPM_Advertising {
         }
     }
 
+
+    /**
+     * Global Google AdSense settings. Site Kit remains the preferred WordPress code manager;
+     * this configuration is exposed to supported web/PWA project integrations.
+     */
+    public static function supports_adsense_project($project_type) {
+        return !preg_match('/android|apk|ios|windows|desktop|native|(^|[^a-z])app([^a-z]|$)/i', (string)$project_type);
+    }
+
+    public static function get_adsense_settings() {
+        $saved = get_option('uapm_adsense_settings', array());
+        if (!is_array($saved)) $saved = array();
+        return wp_parse_args($saved, array('enabled' => 0, 'publisher_id' => ''));
+    }
+
+    public static function save_adsense_settings() {
+        self::guard();
+        check_admin_referer('uapm_ads_save_settings');
+        $publisher_id = sanitize_text_field(wp_unslash($_POST['publisher_id'] ?? ''));
+        if ($publisher_id !== '' && !preg_match('/^ca-pub-[0-9]{6,30}$/', $publisher_id)) {
+            wp_die('Вкажіть коректний Publisher ID у форматі ca-pub-XXXXXXXXXXXXXXXX.');
+        }
+        update_option('uapm_adsense_settings', array(
+            'enabled' => !empty($_POST['enabled']) && $publisher_id !== '' ? 1 : 0,
+            'publisher_id' => $publisher_id,
+            'updated_at' => current_time('mysql'),
+        ), false);
+        wp_safe_redirect(add_query_arg(array('page'=>'uapm-ad-settings','saved'=>'1'), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function render_adsense_settings() {
+        self::guard();
+        $settings = self::get_adsense_settings();
+        echo '<div class="wrap"><h1>Налаштування реклами</h1>';
+        if (!empty($_GET['saved'])) echo '<div class="notice notice-success"><p>Налаштування збережено.</p></div>';
+        echo '<h2>Google AdSense для вебпроєктів і PWA</h2>';
+        echo '<p>Site Kit by Google спрощує підключення AdSense та показує статистику. Важливо: якщо дозволити Site Kit самостійно вставляти код, Auto Ads діятиме на рівні всього WordPress-сайту, а перемикач UA Project Manager не зможе обмежити показ окремим проєктом.</p>';
+        echo '<p><strong>Для керування окремо кожним проєктом:</strong> підключи AdSense у Site Kit, але відмовся від автоматичного вставлення коду Site Kit; потім використовуй згенерований UA Project Manager код інтеграції. Для простого показу на всьому WordPress-сайті можна натомість дозволити Site Kit вставити код, але не дублюй інтеграцію UA Project Manager.</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="uapm_ads_save_settings">';
+        wp_nonce_field('uapm_ads_save_settings');
+        echo '<p><label>Publisher ID<br><input class="regular-text code" name="publisher_id" value="' . esc_attr($settings['publisher_id']) . '" placeholder="ca-pub-XXXXXXXXXXXXXXXX"></label></p>';
+        echo '<p><label><input type="checkbox" name="enabled" value="1" ' . checked(!empty($settings['enabled']), true, false) . '> Дозволити передачу AdSense-конфігурації вебпроєктам, де це окремо ввімкнено</label></p>';
+        echo '<p class="description">Це глобальне налаштування. Для кожного проєкту показ Google додатково вмикається в його картці. Кожен домен має бути доданий до AdSense та окремо схвалений Google; Auto Ads також потрібно ввімкнути в кабінеті AdSense. Android APK не використовує AdSense — для нього залишаємо кампанії реальних рекламодавців.</p>';
+        submit_button('Зберегти налаштування');
+        echo '</form></div>';
+    }
+
+    public static function render_expiry_notice() {
+        if (!is_admin() || !current_user_can('manage_options')) return;
+        global $wpdb;
+        $today = current_time('Y-m-d');
+        $soon = wp_date('Y-m-d', current_time('timestamp') + 7 * DAY_IN_SECONDS);
+        $recent = wp_date('Y-m-d', current_time('timestamp') - 7 * DAY_IN_SECONDS);
+        $table = self::table('blocks');
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, end_date FROM {$table} WHERE status IN ('active','pending_payment','scheduled','expired') AND end_date BETWEEN %s AND %s ORDER BY end_date ASC LIMIT 5",
+            $recent, $soon
+        ));
+        if (!$rows) return;
+        $items = array();
+        foreach ($rows as $row) {
+            $items[] = '#' . (int)$row->id . ' — ' . esc_html($row->end_date) . ($row->end_date < $today ? ' (термін минув)' : '');
+        }
+        echo '<div class="notice notice-warning"><p><strong>UA Project Manager — реклама:</strong> наближається або минув термін розміщення: ' . implode('; ', $items) . '. Перевірте кампанії та за потреби вручну погодьте продовження й оплату.</p></div>';
+    }
 
     /**
      * Save the two remote HTML fragments used by the Browzira browser start page.
@@ -251,36 +320,24 @@ final class UAPM_Advertising {
         global $wpdb;
         $advertiser_id = absint($_POST['advertiser_id'] ?? 0);
         $advertiser = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::table('advertisers') . " WHERE id=%d", $advertiser_id));
-        if (!$advertiser) {
-            wp_die('Рекламодавця не знайдено.');
-        }
+        if (!$advertiser) wp_die('Рекламодавця не знайдено.');
+
         $projects = isset($_POST['project_ids']) ? array_values(array_unique(array_filter(array_map('absint', (array) wp_unslash($_POST['project_ids']))))) : array();
-        if (!$projects) {
-            wp_die('Оберіть хоча б один проєкт.');
-        }
+        if (!$projects) wp_die('Оберіть хоча б один проєкт.');
         $available = self::available_project_ids();
         $projects = array_values(array_intersect($projects, $available));
-        if (!$projects) {
-            wp_die('Вибрані проєкти вже мають розміщення реклами або недоступні.');
-        }
+        if (!$projects) wp_die('Вибрані проєкти вже мають розміщення реклами або недоступні.');
+
         $start = sanitize_text_field(wp_unslash($_POST['start_date'] ?? ''));
         $end = sanitize_text_field(wp_unslash($_POST['end_date'] ?? ''));
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $end) || !checkdate((int)substr($start,5,2),(int)substr($start,8,2),(int)substr($start,0,4)) || !checkdate((int)substr($end,5,2),(int)substr($end,8,2),(int)substr($end,0,4)) || $end < $start) {
+        if (!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', $start) || !preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', $end) ||
+            !checkdate((int)substr($start,5,2),(int)substr($start,8,2),(int)substr($start,0,4)) ||
+            !checkdate((int)substr($end,5,2),(int)substr($end,8,2),(int)substr($end,0,4)) || $end < $start) {
             wp_die('Перевірте дати початку та закінчення розміщення.');
         }
+
         $currency = strtoupper(sanitize_key(wp_unslash($_POST['currency'] ?? 'UAH')));
         if (!in_array($currency, array('UAH','USD'), true)) $currency = 'UAH';
-        $type = sanitize_key(wp_unslash($_POST['payment_type'] ?? 'cash'));
-        if (!in_array($type, array('freemius','privat_envelope','cash'), true)) $type = 'cash';
-        $service_id = absint($_POST['service_id'] ?? 0);
-        $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
-        if ($type === 'freemius') {
-            if (!$service_id || empty($services[$service_id]) || (($services[$service_id]['service_type'] ?? 'license') !== 'advertising')) {
-                wp_die('Для оплати через Freemius оберіть у Pay Box послугу з типом «Розміщення реклами».');
-            }
-        } elseif ($service_id && (empty($services[$service_id]) || (($services[$service_id]['service_type'] ?? 'license') !== 'advertising'))) {
-            $service_id = 0;
-        }
         $banner_html = self::sanitize_banner_html(wp_unslash($_POST['banner_html'] ?? ''));
         $banner_image = esc_url_raw(wp_unslash($_POST['banner_image'] ?? ''));
         $target_url = esc_url_raw(wp_unslash($_POST['target_url'] ?? ''));
@@ -288,11 +345,8 @@ final class UAPM_Advertising {
         if (!$target_url || !preg_match('~^https?://~i', $target_url)) wp_die('Вкажи коректне посилання для переходу з банера.');
         $monthly_price = max(0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['monthly_price'] ?? '0'))));
         if ($monthly_price <= 0) wp_die('Вкажіть ціну розміщення за місяць, більшу за нуль.');
-        $amount = max(0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['payment_amount'] ?? '0'))));
-        $payment_currency = strtoupper(sanitize_key(wp_unslash($_POST['payment_currency'] ?? $currency)));
-        if (!in_array($payment_currency, array('UAH','USD'), true)) $payment_currency = $currency;
-        if ($type === 'freemius' && $amount <= 0) $amount = $monthly_price;
-        $data = array(
+
+        $wpdb->insert(self::table('blocks'), array(
             'advertiser_id' => $advertiser_id,
             'project_ids' => wp_json_encode($projects),
             'banner_html' => $banner_html,
@@ -302,32 +356,14 @@ final class UAPM_Advertising {
             'currency' => $currency,
             'start_date' => $start,
             'end_date' => $end,
-            'status' => ($amount > 0 && $type !== 'freemius') ? 'active' : 'pending_payment',
-            'service_id' => $service_id,
+            'status' => 'pending_payment',
+            'service_id' => 0,
             'created_at' => current_time('mysql'),
             'updated_at' => current_time('mysql'),
-        );
-        $wpdb->insert(self::table('blocks'), $data);
-        $block_id = (int) $wpdb->insert_id;
-        if (!$block_id) {
-            wp_die('Не вдалося зберегти рекламний блок: ' . esc_html($wpdb->last_error));
-        }
+        ));
+        $block_id = (int)$wpdb->insert_id;
+        if (!$block_id) wp_die('Не вдалося зберегти рекламний блок: ' . esc_html($wpdb->last_error));
 
-        if ($amount > 0) {
-            $payment_date = sanitize_text_field(wp_unslash($_POST['payment_date'] ?? current_time('Y-m-d')));
-            $payment_status = $type === 'freemius' ? 'pending' : 'paid';
-            $wpdb->insert(self::table('payments'), array(
-                'block_id'=>$block_id,'amount'=>$amount,'currency'=>$payment_currency,'payment_type'=>$type,
-                'payment_date'=>$payment_date,'status'=>$payment_status,'created_at'=>current_time('mysql')
-            ));
-        }
-        if ($type === 'freemius' && $service_id && !empty($services[$service_id]) && is_email($advertiser->email)) {
-            $checkout = class_exists('\\UAPM\\PayBox\\UPB_Freemius') ? \UAPM\PayBox\UPB_Freemius::checkout_url($services[$service_id]) : '';
-            if ($checkout) {
-                $checkout = add_query_arg('user_email', $advertiser->email, $checkout);
-                wp_mail($advertiser->email, 'Оплата розміщення реклами', 'Для оплати розміщення реклами перейдіть за посиланням: ' . $checkout);
-            }
-        }
         wp_safe_redirect(add_query_arg(array('page'=>'uapm-advertisers','advertiser_id'=>$advertiser_id,'block_saved'=>$block_id), admin_url('admin.php')));
         exit;
     }
@@ -339,24 +375,26 @@ final class UAPM_Advertising {
         $block_id = absint($_POST['block_id'] ?? 0);
         $block = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::table('blocks') . " WHERE id=%d", $block_id));
         if (!$block) wp_die('Рекламний блок не знайдено.');
-        $amount = max(0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['amount'] ?? '0'))));
+
+        $amount = max(0, (float)str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['amount'] ?? '0'))));
         if ($amount <= 0) wp_die('Сума оплати має бути більшою за нуль.');
         $currency = strtoupper(sanitize_key(wp_unslash($_POST['currency'] ?? $block->currency)));
         if (!in_array($currency, array('UAH','USD'), true)) $currency = $block->currency;
         $type = sanitize_key(wp_unslash($_POST['payment_type'] ?? 'cash'));
-        if (!in_array($type, array('freemius','privat_envelope','cash'), true)) $type = 'cash';
+        if (!in_array($type, array('privat_envelope','cash'), true)) $type = 'cash';
         $date = sanitize_text_field(wp_unslash($_POST['payment_date'] ?? current_time('Y-m-d')));
-        $status = $type === 'freemius' ? 'pending' : 'paid';
-        $wpdb->insert(self::table('payments'), array('block_id'=>$block_id,'amount'=>$amount,'currency'=>$currency,'payment_type'=>$type,'payment_date'=>$date,'status'=>$status,'created_at'=>current_time('mysql')));
-        if ($type !== 'freemius') $wpdb->update(self::table('blocks'), array('status'=>'active'), array('id'=>$block_id));
-        if ($type === 'freemius' && !empty($block->service_id)) {
-            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
-            $advertiser_email = $wpdb->get_var($wpdb->prepare("SELECT email FROM " . self::table('advertisers') . " WHERE id=%d", (int)$block->advertiser_id));
-            if (is_email($advertiser_email) && !empty($services[(int)$block->service_id])) {
-                $checkout = \UAPM\PayBox\UPB_Freemius::checkout_url($services[(int)$block->service_id]);
-                if ($checkout) wp_mail($advertiser_email, 'Оплата розміщення реклами', 'Для оплати розміщення реклами перейдіть за посиланням: ' . add_query_arg('user_email', $advertiser_email, $checkout));
-            }
+        if (!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', $date) || !checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4))) {
+            wp_die('Вкажіть коректну дату оплати.');
         }
+        $reference = sanitize_text_field(wp_unslash($_POST['reference'] ?? ''));
+        $wpdb->insert(self::table('payments'), array(
+            'block_id'=>$block_id,'amount'=>$amount,'currency'=>$currency,'payment_type'=>$type,
+            'payment_date'=>$date,'status'=>'paid','reference'=>$reference,'created_at'=>current_time('mysql')
+        ));
+
+        $today = current_time('Y-m-d');
+        $new_status = ($block->end_date < $today) ? 'expired' : (($block->start_date > $today) ? 'scheduled' : 'active');
+        $wpdb->update(self::table('blocks'), array('status'=>$new_status,'updated_at'=>current_time('mysql')), array('id'=>$block_id));
         wp_safe_redirect(add_query_arg(array('page'=>'uapm-advertisers','advertiser_id'=>(int)$block->advertiser_id,'payment_saved'=>'1'), admin_url('admin.php')));
         exit;
     }
@@ -364,7 +402,7 @@ final class UAPM_Advertising {
     public static function get_project_extras($project_id) {
         $all = get_option('uapm_project_display_options', array());
         $v = isset($all[(int)$project_id]) && is_array($all[(int)$project_id]) ? $all[(int)$project_id] : array();
-        return wp_parse_args($v, array('all_projects_url'=>'','all_projects_visible'=>0,'project_banner_html'=>'','project_banner_visible'=>0,'ads_available'=>0));
+        return wp_parse_args($v, array('all_projects_url'=>'','all_projects_visible'=>0,'project_banner_html'=>'','project_banner_visible'=>0,'ads_available'=>0,'adsense_enabled'=>0));
     }
 
     public static function save_project_extras($project_id, $data) {
@@ -372,12 +410,20 @@ final class UAPM_Advertising {
         if (!$project_id || !is_array($data)) return;
         $all = get_option('uapm_project_display_options', array());
         if (!is_array($all)) $all = array();
+        $existing = self::get_project_extras($project_id);
+        $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
+        $project_type = isset($data['project_type']) ? $data['project_type'] : ($project ? $project->project_type : '');
+        $global_adsense = self::get_adsense_settings();
+        $adsense_requested = !empty($global_adsense['enabled'])
+            ? !empty($data['adsense_enabled'])
+            : !empty($existing['adsense_enabled']);
         $all[$project_id] = array(
             'all_projects_url' => esc_url_raw($data['all_projects_url'] ?? ''),
             'all_projects_visible' => !empty($data['all_projects_visible']) ? 1 : 0,
             'project_banner_html' => self::sanitize_banner_html($data['project_banner_html'] ?? ''),
             'project_banner_visible' => !empty($data['project_banner_visible']) ? 1 : 0,
             'ads_available' => !empty($data['ads_available']) ? 1 : 0,
+            'adsense_enabled' => ($adsense_requested && self::supports_adsense_project($project_type)) ? 1 : 0,
         );
         update_option('uapm_project_display_options', $all, false);
     }
@@ -402,7 +448,7 @@ final class UAPM_Advertising {
     private static function booked_project_ids() {
         global $wpdb;
         $rows = $wpdb->get_col($wpdb->prepare(
-            "SELECT project_ids FROM " . self::table('blocks') . " WHERE status IN ('active','pending_payment') AND end_date >= %s",
+            "SELECT project_ids FROM " . self::table('blocks') . " WHERE status IN ('active','pending_payment','scheduled') AND end_date >= %s",
             current_time('Y-m-d')
         ));
         $ids = array();
@@ -518,11 +564,7 @@ final class UAPM_Advertising {
         );
         $extra = self::get_project_extras($project_id);
         $extra['ads_available'] = 1;
-        $extra['project_banner_visible'] = 1;
-        if (empty($extra['project_banner_html'])) {
-            $extra['project_banner_html'] = self::ad_html($block);
-        }
-        update_option('uapm_project_display_' . $project_id, $extra, false);
+        self::save_project_extras($project_id, $extra);
         wp_safe_redirect(add_query_arg(array('page' => 'uapm-ad-blocks', 'attached' => $project_id), admin_url('admin.php')));
         exit;
     }
@@ -642,7 +684,6 @@ final class UAPM_Advertising {
 
     private static function render_block_form($advertiser) {
         $projects = self::project_options(true);
-        $services = self::services_for_advertising();
         echo '<div style="background:#fff;padding:18px;margin:20px 0;border:1px solid #ccd0d4"><h2>Додати рекламний блок — ' . esc_html($advertiser->name) . '</h2>';
         echo '<p class="description">Проєкти з активним розміщенням автоматично прибираються зі списку доступних.</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="uapm_ad_save_block"><input type="hidden" name="advertiser_id" value="' . (int)$advertiser->id . '">';
@@ -657,11 +698,7 @@ final class UAPM_Advertising {
         echo '<p><label>Посилання банера<br><input type="url" name="target_url" class="large-text" placeholder="https://..." required></label></p>';
         echo '<p><label>Ціна за місяць<br><input type="number" min="0" step="0.01" name="monthly_price" required> <select name="currency"><option value="UAH">грн</option><option value="USD">USD</option></select></label></p>';
         echo '<p><label>Початок розміщення <input type="date" name="start_date" required value="' . esc_attr(current_time('Y-m-d')) . '"></label>　<label>Закінчення <input type="date" name="end_date" required></label></p>';
-        echo '<p><label>Послуга Pay Box для реклами<br><select name="service_id"><option value="0">— не прив’язувати (для готівки / Приват Конверта) —</option>';
-        foreach ($services as $id=>$name) echo '<option value="' . (int)$id . '">' . esc_html($name) . '</option>';
-        echo '</select></label> <span class="description">Створи в Pay Box окрему послугу з типом «Розміщення реклами».</span></p>';
-        echo '<h3>Початкова оплата (можна залишити порожньою)</h3>';
-        echo '<p><label>Сума <input type="number" min="0" step="0.01" name="payment_amount"></label> <label>Валюта <select name="payment_currency"><option value="UAH">грн</option><option value="USD">USD</option></select></label> <label>Тип <select name="payment_type"><option value="freemius">Freemius</option><option value="privat_envelope">Приват Конверт</option><option value="cash">Готівка</option></select></label> <label>Дата <input type="date" name="payment_date" value="' . esc_attr(current_time('Y-m-d')) . '"></label></p>';
+        echo '<p class="description">Після створення кампанія матиме статус «Очікує оплату». Після фактичного отримання коштів внеси платіж вручну — тоді розміщення активується.</p>';
         submit_button('Додати рекламний блок');
         echo '</form></div>';
     }
@@ -678,14 +715,14 @@ final class UAPM_Advertising {
             $payments = $wpdb->get_results($wpdb->prepare("SELECT * FROM " . self::table('payments') . " WHERE block_id=%d ORDER BY payment_date DESC", $b->id));
             $paid = array();
             foreach ($payments as $p) {
-                $type_label = array('freemius'=>'Freemius','privat_envelope'=>'Приват Конверт','cash'=>'Готівка')[$p->payment_type] ?? $p->payment_type;
+                $type_label = array('freemius'=>'Стара оплата Freemius','privat_envelope'=>'Приват Конверт','cash'=>'Готівка')[$p->payment_type] ?? $p->payment_type;
                 $status_label = $p->status === 'paid' ? 'Оплачено' : 'Очікує підтвердження';
                 $paid[] = number_format_i18n((float)$p->amount,2) . ' ' . esc_html($p->currency) . ' · ' . esc_html($type_label) . ' · ' . esc_html($p->payment_date) . ' (' . esc_html($status_label) . ')';
             }
-            $status_label = $b->status === 'pending_payment' ? 'Очікує оплати' : ($b->end_date < current_time('Y-m-d') ? 'Завершено' : 'Активне');
+            $status_label = $b->status === 'pending_payment' ? 'Очікує оплати' : ($b->status === 'scheduled' ? 'Заплановано' : (($b->status === 'expired' || $b->end_date < current_time('Y-m-d')) ? 'Завершено' : 'Активне'));
             echo '<tr><td>' . esc_html(implode(', ', $names)) . '</td><td>' . esc_html($b->start_date . ' — ' . $b->end_date) . '</td><td>' . esc_html(number_format_i18n((float)$b->monthly_price,2) . ' ' . $b->currency) . '</td><td>' . (int)$stats['impressions'] . '</td><td>' . (int)$stats['clicks'] . '</td><td>' . ($paid ? implode('<br>', $paid) : '—') . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:6px"><input type="hidden" name="action" value="uapm_ad_save_payment"><input type="hidden" name="block_id" value="' . (int)$b->id . '">';
             wp_nonce_field('uapm_ad_save_payment');
-            echo '<input type="number" min="0" step="0.01" name="amount" placeholder="Сума" required style="width:90px"><select name="currency"><option value="UAH">грн</option><option value="USD">USD</option></select><select name="payment_type"><option value="privat_envelope">Приват Конверт</option><option value="cash">Готівка</option><option value="freemius">Freemius</option></select><input type="date" name="payment_date" value="' . esc_attr(current_time('Y-m-d')) . '"><button class="button button-small">Додати оплату</button></form></td><td>' . esc_html($status_label) . '</td></tr>';
+            echo '<input type="number" min="0" step="0.01" name="amount" placeholder="Сума" required style="width:90px"><select name="currency"><option value="UAH">грн</option><option value="USD">USD</option></select><select name="payment_type"><option value="privat_envelope">Приват Конверт</option><option value="cash">Готівка</option></select><input type="date" name="payment_date" value="' . esc_attr(current_time('Y-m-d')) . '"><button class="button button-small">Додати оплату</button></form></td><td>' . esc_html($status_label) . '</td></tr>';
         }
         if (!$blocks) echo '<tr><td colspan="7">Рекламних блоків ще немає.</td></tr>';
         echo '</tbody></table>';
@@ -739,6 +776,13 @@ final class UAPM_Advertising {
         global $wpdb;
         $ip = sanitize_text_field($_SERVER['REMOTE_ADDR'] ?? '');
         $visitor = hash_hmac('sha256', $ip . '|' . wp_salt('auth'), wp_salt('secure_auth'));
+        if ($type === 'impression') {
+            $recent = $wpdb->get_var($wpdb->prepare(
+                "SELECT id FROM " . self::table('events') . " WHERE block_id=%d AND event_type='impression' AND visitor_hash=%s AND created_at >= %s LIMIT 1",
+                (int)$block_id, $visitor, wp_date('Y-m-d H:i:s', current_time('timestamp') - DAY_IN_SECONDS)
+            ));
+            if ($recent) return;
+        }
         $wpdb->insert(self::table('events'), array('block_id'=>(int)$block_id,'event_type'=>$type,'visitor_hash'=>$visitor,'created_at'=>current_time('mysql')));
     }
 
@@ -845,11 +889,21 @@ final class UAPM_Advertising {
                 $project=UAPM_Projects::get_by_slug($request['project']);
                 if (!$project) return new WP_REST_Response(array('visible'=>false),404);
                 $extra=self::get_project_extras($project->id);
-                return array(
+                $adsense_settings = self::get_adsense_settings();
+                $adsense_enabled = !empty($extra['adsense_enabled']) && !empty($adsense_settings['enabled']) && self::supports_adsense_project($project->project_type);
+                $response = new WP_REST_Response(array(
                     'all_projects_url'=>!empty($extra['all_projects_visible']) ? $extra['all_projects_url'] : '',
                     'project_banner_html'=>!empty($extra['project_banner_visible']) ? $extra['project_banner_html'] : '',
-                    'advertising_available'=>(bool)$extra['ads_available']
-                );
+                    'advertising_available'=>(bool)$extra['ads_available'],
+                    'adsense' => array(
+                        'enabled' => (bool)$adsense_enabled,
+                        'publisher_id' => $adsense_enabled ? $adsense_settings['publisher_id'] : ''
+                    )
+                ), 200);
+                $response->header('Access-Control-Allow-Origin', '*');
+                $response->header('Access-Control-Allow-Methods', 'GET, OPTIONS');
+                $response->header('Cache-Control', 'public, max-age=60');
+                return $response;
             }
         ));
         register_rest_route('uapm/v1', '/ad/(?P<project>[a-z0-9-]+)', array(
@@ -858,9 +912,16 @@ final class UAPM_Advertising {
                 $project=UAPM_Projects::get_by_slug($request['project']);
                 if (!$project) return new WP_REST_Response(array('html'=>''),404);
                 $block=self::active_block_for_project($project->id);
-                if (!$block) return array('html'=>'','active'=>false);
-                self::record_event($block->id,'impression');
-                return array('html'=>self::ad_html($block),'active'=>true,'block_id'=>(int)$block->id);
+                if (!$block) {
+                    $response = new WP_REST_Response(array('html'=>'','active'=>false), 200);
+                } else {
+                    self::record_event($block->id,'impression');
+                    $response = new WP_REST_Response(array('html'=>self::ad_html($block),'active'=>true,'block_id'=>(int)$block->id), 200);
+                }
+                $response->header('Access-Control-Allow-Origin', '*');
+                $response->header('Access-Control-Allow-Methods', 'GET, OPTIONS');
+                $response->header('Cache-Control', 'no-store');
+                return $response;
             }
         ));
     }
@@ -873,7 +934,32 @@ final class UAPM_Advertising {
         $url = rest_url('uapm/v1/ad/' . rawurlencode($slug));
         $config_url = rest_url('uapm/v1/project-config/' . rawurlencode($slug));
         $template = <<<'UAPM_CODE'
-// Зовнішній WordPress-плагін: розміщення банера та посилання «Всі проєкти» внизу сторінки плагіна через REST API
+// Зовнішній WordPress-плагін: конфігурація та відображення реклами UA Project Manager.
+if (!function_exists('%FN%_render_adsense_head')) {
+    function %FN%_render_adsense_head() {
+        // Use this integration OR let Site Kit insert the AdSense snippet; never enable both.
+        $cache_key = '%FN%_adsense_cfg';
+        $cfg = get_transient($cache_key);
+        if (!is_array($cfg)) {
+            $cfg = array('enabled' => false, 'publisher_id' => '');
+            $response = wp_remote_get('%CONFIG_URL%', array('timeout' => 5));
+            if (!is_wp_error($response) && 200 === (int) wp_remote_retrieve_response_code($response)) {
+                $data = json_decode(wp_remote_retrieve_body($response), true);
+                if (is_array($data) && !empty($data['adsense']['enabled']) && !empty($data['adsense']['publisher_id'])) {
+                    $publisher_id = sanitize_text_field($data['adsense']['publisher_id']);
+                    if (preg_match('/^ca-pub-[0-9]{6,30}$/', $publisher_id)) {
+                        $cfg = array('enabled' => true, 'publisher_id' => $publisher_id);
+                    }
+                }
+            }
+            set_transient($cache_key, $cfg, 5 * MINUTE_IN_SECONDS);
+        }
+        if (!empty($cfg['enabled']) && !empty($cfg['publisher_id'])) {
+            echo '<script async data-uapm-adsense="1" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' . esc_attr($cfg['publisher_id']) . '" crossorigin="anonymous"></script>' . "\n";
+        }
+    }
+    add_action('wp_head', '%FN%_render_adsense_head', 5);
+}
 if (!function_exists('%FN%_render_bottom_banner')) {
     function %FN%_render_bottom_banner() {
         $cache_key = '%FN%_remote_cfg';
@@ -907,15 +993,36 @@ if (!function_exists('%FN%_render_bottom_banner')) {
     }
 }
 
-// REST endpoints для Android / Chrome / сторонніх додатків:
-// Конфігурація проєкту: GET %CONFIG_URL%
-// Активний рекламний блок: GET %AD_URL%
+// REST endpoints для інтеграцій вебсайтів і PWA. Android APK використовує лише кампанії зовнішніх рекламодавців:
+// Конфігурація проєкту (включно з AdSense): GET %CONFIG_URL%
+// Активний рекламний блок зовнішнього рекламодавця: GET %AD_URL%
 UAPM_CODE;
         return str_replace(
             array('%FN%', '%CONFIG_URL%', '%AD_URL%'),
             array($fn, $config_url, $url),
             $template
         );
+    }
+
+    /**
+     * JavaScript integration for web apps and PWAs. Android APK projects are excluded.
+     */
+    public static function project_pwa_embed_code($project_id) {
+        $project = UAPM_Projects::get($project_id);
+        if (!$project || !self::supports_adsense_project($project->project_type)) return '';
+        $config_url = rest_url('uapm/v1/project-config/' . rawurlencode($project->slug));
+        return "(function(){\n" .
+            "  var configUrl = " . wp_json_encode($config_url) . ";\n" .
+            "  fetch(configUrl, {credentials: 'omit'}).then(function(r){return r.json();}).then(function(config){\n" .
+            "    var ads = config && config.adsense ? config.adsense : null;\n" .
+            "    if (!ads || !ads.enabled || !/^ca-pub-[0-9]{6,30}$/.test(ads.publisher_id || '')) return;\n" .
+            "    if (document.querySelector('script[data-uapm-adsense]')) return;\n" .
+            "    var script = document.createElement('script');\n" .
+            "    script.async = true; script.crossOrigin = 'anonymous'; script.setAttribute('data-uapm-adsense', '1');\n" .
+            "    script.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(ads.publisher_id);\n" .
+            "    document.head.appendChild(script);\n" .
+            "  }).catch(function(){});\n" .
+            "})();";
     }
 
     public static function project_ad_summary($project_id) {
@@ -930,83 +1037,42 @@ UAPM_CODE;
         return array();
     }
 
+    /** Legacy hook: advertising payments are administrator-managed only. */
     public static function handle_freemius_license($service_id, $email, $license_id, $paid_amount = 0, $paid_currency = '') {
-        global $wpdb;
-        $service_id=absint($service_id); $email=sanitize_email($email); $license_id=sanitize_text_field((string)$license_id);
-        if (!$service_id || !is_email($email) || '' === $license_id) return false;
-        $services=class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
-        if (empty($services[$service_id]) || ($services[$service_id]['service_type'] ?? 'license') !== 'advertising') return false;
-        // Idempotency: prevent duplicate renewal/payment creation when Freemius retries or sends license.* + payment.created.
-        $already_recorded = $wpdb->get_var($wpdb->prepare("SELECT id FROM " . self::table('payments') . " WHERE reference=%s AND status='paid' LIMIT 1", $license_id));
-        if ($already_recorded) return true;
-        $order=$wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::table('renewals') . " WHERE service_id=%d AND status='pending' AND advertiser_id IN (SELECT id FROM " . self::table('advertisers') . " WHERE LOWER(email)=LOWER(%s)) ORDER BY id DESC LIMIT 1", $service_id, $email));
-        if (!$order) {
-            // Initial placement payment: confirm the newest pending Freemius payment for this advertiser and service.
-            $payment = $wpdb->get_row($wpdb->prepare("SELECT p.* FROM " . self::table('payments') . " p INNER JOIN " . self::table('blocks') . " b ON b.id=p.block_id INNER JOIN " . self::table('advertisers') . " a ON a.id=b.advertiser_id WHERE b.service_id=%d AND LOWER(a.email)=LOWER(%s) AND p.payment_type='freemius' AND p.status='pending' ORDER BY p.id DESC LIMIT 1", $service_id, $email));
-            if ($payment) {
-                $upd = array('status'=>'paid','reference'=>$license_id,'payment_date'=>current_time('Y-m-d'));
-                if ((float)$paid_amount > 0) {
-                    $upd['amount'] = round((float)$paid_amount, 2);
-                    if (in_array(strtoupper((string)$paid_currency), array('UAH','USD'), true)) {
-                        $upd['currency'] = strtoupper((string)$paid_currency);
-                    }
-                }
-                $wpdb->update(self::table('payments'), $upd, array('id'=>(int)$payment->id));
-                $wpdb->update(self::table('blocks'), array('status'=>'active'), array('id'=>(int)$payment->block_id));
-                return true;
-            }
-            return false;
-        }
-        $old=$wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::table('blocks') . " WHERE id=%d", (int)$order->block_id));
-        if (!$old) return false;
-        $start = $old->end_date >= current_time('Y-m-d') ? date('Y-m-d', strtotime($old->end_date . ' +1 day')) : current_time('Y-m-d');
-        $end = date('Y-m-d', strtotime($start . ' +1 month -1 day'));
-        $recorded_amount = (float)$paid_amount > 0 ? round((float)$paid_amount, 2) : (float)$old->monthly_price;
-        $recorded_currency = in_array(strtoupper((string)$paid_currency), array('UAH','USD'), true) ? strtoupper((string)$paid_currency) : $old->currency;
-        $wpdb->insert(self::table('blocks'), array(
-            'advertiser_id'=>(int)$old->advertiser_id,'project_ids'=>$old->project_ids,'banner_html'=>$old->banner_html,'banner_image'=>$old->banner_image,'target_url'=>$old->target_url,
-            'monthly_price'=>$old->monthly_price,'currency'=>$old->currency,'start_date'=>$start,'end_date'=>$end,'status'=>'active','service_id'=>$service_id,
-            'created_at'=>current_time('mysql'),'updated_at'=>current_time('mysql')
-        ));
-        $new_id=(int)$wpdb->insert_id;
-        if (!$new_id) return false;
-        $wpdb->insert(self::table('payments'), array('block_id'=>$new_id,'amount'=>$recorded_amount,'currency'=>$recorded_currency,'payment_type'=>'freemius','payment_date'=>current_time('Y-m-d'),'status'=>'paid','reference'=>$license_id,'created_at'=>current_time('mysql')));
-        $wpdb->update(self::table('renewals'), array('status'=>'paid','freemius_license_id'=>$license_id,'completed_at'=>current_time('mysql')), array('id'=>(int)$order->id));
-        return true;
+        return false;
     }
 
     public static function daily_tasks() {
         global $wpdb;
-        $today=current_time('Y-m-d');
-        $soon=date('Y-m-d',strtotime('+7 days',current_time('timestamp')));
-        $blocks=$wpdb->get_results($wpdb->prepare("SELECT b.*,a.name advertiser,a.email FROM " . self::table('blocks') . " b INNER JOIN " . self::table('advertisers') . " a ON a.id=b.advertiser_id WHERE b.status='active' AND b.end_date <= %s AND (b.reminder_7_sent=0 OR b.reminder_end_sent=0)", $soon));
-        foreach ($blocks as $b) {
-            if (!is_email($b->email)) continue;
-            if ($b->end_date > $today && $b->end_date <= $soon && !$b->reminder_7_sent) {
-                $sent = wp_mail($b->email,'Нагадування: завершується розміщення реклами','Добрий день, '.$b->advertiser.'! Розміщення реклами завершується '.$b->end_date.'. Можна продовжити розміщення — у день завершення надішлемо посилання на оплату через Freemius.');
-                if ($sent) $wpdb->update(self::table('blocks'),array('reminder_7_sent'=>1),array('id'=>(int)$b->id));
+        $today = current_time('Y-m-d');
+        $soon = wp_date('Y-m-d', current_time('timestamp') + 7 * DAY_IN_SECONDS);
+        $blocks = $wpdb->get_results($wpdb->prepare(
+            "SELECT b.*,a.name advertiser,a.email FROM " . self::table('blocks') . " b
+             INNER JOIN " . self::table('advertisers') . " a ON a.id=b.advertiser_id
+             WHERE b.status IN ('active','scheduled','pending_payment') AND b.end_date <= %s
+             AND (b.reminder_7_sent=0 OR b.reminder_end_sent=0)",
+            $soon
+        ));
+        foreach ($blocks as $block) {
+            if (!is_email($block->email)) continue;
+            if ($block->end_date > $today && !$block->reminder_7_sent) {
+                $body = 'Добрий день, ' . $block->advertiser . '! Термін рекламного розміщення завершується ' . $block->end_date . '. Якщо бажаєте продовжити розміщення, зв’яжіться з адміністратором для погодження нового періоду та оплати.';
+                if (wp_mail($block->email, 'Нагадування: завершується розміщення реклами', $body)) {
+                    $wpdb->update(self::table('blocks'), array('reminder_7_sent'=>1), array('id'=>(int)$block->id));
+                }
             }
-            if ($b->end_date <= $today && !$b->reminder_end_sent) {
-                $url=self::create_renewal_url($b);
-                $body='Добрий день, '.$b->advertiser.'! Сьогодні завершується розміщення реклами. Для продовження на наступний місяць перейдіть за посиланням: '.$url;
-                $sent = wp_mail($b->email,'Розміщення реклами завершується — продовжити',$body);
-                if ($sent) $wpdb->update(self::table('blocks'),array('reminder_end_sent'=>1),array('id'=>(int)$b->id));
+            if ($block->end_date <= $today && !$block->reminder_end_sent) {
+                $body = 'Добрий день, ' . $block->advertiser . '! Термін рекламного розміщення завершився ' . $block->end_date . '. Для продовження необхідно вручну погодити новий період та оплату з адміністратором.';
+                if (wp_mail($block->email, 'Рекламне розміщення завершено', $body)) {
+                    $wpdb->update(self::table('blocks'), array('reminder_end_sent'=>1), array('id'=>(int)$block->id));
+                }
             }
         }
+        $wpdb->query($wpdb->prepare(
+            "UPDATE " . self::table('blocks') . " SET status='expired', updated_at=%s WHERE status IN ('active','scheduled','pending_payment') AND end_date < %s",
+            current_time('mysql'), $today
+        ));
         self::send_monthly_reports();
-    }
-
-    private static function create_renewal_url($block) {
-        global $wpdb;
-        $service_id=(int)$block->service_id;
-        $services=class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
-        if (!$service_id || empty($services[$service_id])) return home_url('/');
-        $service=$services[$service_id];
-        $checkout=class_exists('\\UAPM\\PayBox\\UPB_Freemius') ? \UAPM\PayBox\UPB_Freemius::checkout_url($service) : '';
-        if (!$checkout) return home_url('/');
-        $token=hash('sha256',wp_generate_password(40,false,false).microtime(true));
-        $wpdb->insert(self::table('renewals'),array('block_id'=>(int)$block->id,'advertiser_id'=>(int)$block->advertiser_id,'service_id'=>$service_id,'token'=>$token,'checkout_url'=>$checkout,'status'=>'pending','created_at'=>current_time('mysql')));
-        return add_query_arg('user_email',(string)$wpdb->get_var($wpdb->prepare("SELECT email FROM " . self::table('advertisers') . " WHERE id=%d",$block->advertiser_id)),$checkout);
     }
 
     private static function send_monthly_reports($custom_from = '', $custom_to = '', $force = false) {
