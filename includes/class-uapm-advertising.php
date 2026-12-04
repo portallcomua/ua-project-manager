@@ -17,7 +17,7 @@ final class UAPM_Advertising {
         add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('admin_post_uapm_browzira_save_layout', array(__CLASS__, 'save_browzira_layout'));
         add_action('admin_post_uapm_ad_save_advertiser', array(__CLASS__, 'save_advertiser'));
-        add_action('admin_post_uapm_ads_save_settings', array(__CLASS__, 'save_adsense_settings')); 
+        add_action('admin_post_uapm_ads_save_settings', array(__CLASS__, 'save_adsense_settings'));
         add_action('admin_notices', array(__CLASS__, 'render_expiry_notice'));
         add_action('admin_post_uapm_ad_save_block', array(__CLASS__, 'save_block'));
         add_action('admin_post_uapm_ad_save_payment', array(__CLASS__, 'save_payment'));
@@ -702,11 +702,11 @@ final class UAPM_Advertising {
             $payments = $wpdb->get_results($wpdb->prepare("SELECT * FROM " . self::table('payments') . " WHERE block_id=%d ORDER BY payment_date DESC", $b->id));
             $paid = array();
             foreach ($payments as $p) {
-                $type_label = array('freemius'=>'Freemius','privat_envelope'=>'Приват Конверт','cash'=>'Готівка')[$p->payment_type] ?? $p->payment_type;
+                $type_label = array('freemius'=>'Стара оплата Freemius','privat_envelope'=>'Приват Конверт','cash'=>'Готівка')[$p->payment_type] ?? $p->payment_type;
                 $status_label = $p->status === 'paid' ? 'Оплачено' : 'Очікує підтвердження';
                 $paid[] = number_format_i18n((float)$p->amount,2) . ' ' . esc_html($p->currency) . ' · ' . esc_html($type_label) . ' · ' . esc_html($p->payment_date) . ' (' . esc_html($status_label) . ')';
             }
-            $status_label = $b->status === 'pending_payment' ? 'Очікує оплати' : ($b->end_date < current_time('Y-m-d') ? 'Завершено' : 'Активне');
+            $status_label = $b->status === 'pending_payment' ? 'Очікує оплати' : ($b->status === 'scheduled' ? 'Заплановано' : (($b->status === 'expired' || $b->end_date < current_time('Y-m-d')) ? 'Завершено' : 'Активне'));
             echo '<tr><td>' . esc_html(implode(', ', $names)) . '</td><td>' . esc_html($b->start_date . ' — ' . $b->end_date) . '</td><td>' . esc_html(number_format_i18n((float)$b->monthly_price,2) . ' ' . $b->currency) . '</td><td>' . (int)$stats['impressions'] . '</td><td>' . (int)$stats['clicks'] . '</td><td>' . ($paid ? implode('<br>', $paid) : '—') . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:6px"><input type="hidden" name="action" value="uapm_ad_save_payment"><input type="hidden" name="block_id" value="' . (int)$b->id . '">';
             wp_nonce_field('uapm_ad_save_payment');
             echo '<input type="number" min="0" step="0.01" name="amount" placeholder="Сума" required style="width:90px"><select name="currency"><option value="UAH">грн</option><option value="USD">USD</option></select><select name="payment_type"><option value="privat_envelope">Приват Конверт</option><option value="cash">Готівка</option></select><input type="date" name="payment_date" value="' . esc_attr(current_time('Y-m-d')) . '"><button class="button button-small">Додати оплату</button></form></td><td>' . esc_html($status_label) . '</td></tr>';
@@ -965,49 +965,9 @@ UAPM_CODE;
         return array();
     }
 
+    /** Legacy hook: advertising payments are administrator-managed only. */
     public static function handle_freemius_license($service_id, $email, $license_id, $paid_amount = 0, $paid_currency = '') {
-        global $wpdb;
-        $service_id=absint($service_id); $email=sanitize_email($email); $license_id=sanitize_text_field((string)$license_id);
-        if (!$service_id || !is_email($email) || '' === $license_id) return false;
-        $services=class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
-        if (empty($services[$service_id]) || ($services[$service_id]['service_type'] ?? 'license') !== 'advertising') return false;
-        // Idempotency: prevent duplicate renewal/payment creation when Freemius retries or sends license.* + payment.created.
-        $already_recorded = $wpdb->get_var($wpdb->prepare("SELECT id FROM " . self::table('payments') . " WHERE reference=%s AND status='paid' LIMIT 1", $license_id));
-        if ($already_recorded) return true;
-        $order=$wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::table('renewals') . " WHERE service_id=%d AND status='pending' AND advertiser_id IN (SELECT id FROM " . self::table('advertisers') . " WHERE LOWER(email)=LOWER(%s)) ORDER BY id DESC LIMIT 1", $service_id, $email));
-        if (!$order) {
-            // Initial placement payment: confirm the newest pending Freemius payment for this advertiser and service.
-            $payment = $wpdb->get_row($wpdb->prepare("SELECT p.* FROM " . self::table('payments') . " p INNER JOIN " . self::table('blocks') . " b ON b.id=p.block_id INNER JOIN " . self::table('advertisers') . " a ON a.id=b.advertiser_id WHERE b.service_id=%d AND LOWER(a.email)=LOWER(%s) AND p.payment_type='freemius' AND p.status='pending' ORDER BY p.id DESC LIMIT 1", $service_id, $email));
-            if ($payment) {
-                $upd = array('status'=>'paid','reference'=>$license_id,'payment_date'=>current_time('Y-m-d'));
-                if ((float)$paid_amount > 0) {
-                    $upd['amount'] = round((float)$paid_amount, 2);
-                    if (in_array(strtoupper((string)$paid_currency), array('UAH','USD'), true)) {
-                        $upd['currency'] = strtoupper((string)$paid_currency);
-                    }
-                }
-                $wpdb->update(self::table('payments'), $upd, array('id'=>(int)$payment->id));
-                $wpdb->update(self::table('blocks'), array('status'=>'active'), array('id'=>(int)$payment->block_id));
-                return true;
-            }
-            return false;
-        }
-        $old=$wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::table('blocks') . " WHERE id=%d", (int)$order->block_id));
-        if (!$old) return false;
-        $start = $old->end_date >= current_time('Y-m-d') ? date('Y-m-d', strtotime($old->end_date . ' +1 day')) : current_time('Y-m-d');
-        $end = date('Y-m-d', strtotime($start . ' +1 month -1 day'));
-        $recorded_amount = (float)$paid_amount > 0 ? round((float)$paid_amount, 2) : (float)$old->monthly_price;
-        $recorded_currency = in_array(strtoupper((string)$paid_currency), array('UAH','USD'), true) ? strtoupper((string)$paid_currency) : $old->currency;
-        $wpdb->insert(self::table('blocks'), array(
-            'advertiser_id'=>(int)$old->advertiser_id,'project_ids'=>$old->project_ids,'banner_html'=>$old->banner_html,'banner_image'=>$old->banner_image,'target_url'=>$old->target_url,
-            'monthly_price'=>$old->monthly_price,'currency'=>$old->currency,'start_date'=>$start,'end_date'=>$end,'status'=>'active','service_id'=>$service_id,
-            'created_at'=>current_time('mysql'),'updated_at'=>current_time('mysql')
-        ));
-        $new_id=(int)$wpdb->insert_id;
-        if (!$new_id) return false;
-        $wpdb->insert(self::table('payments'), array('block_id'=>$new_id,'amount'=>$recorded_amount,'currency'=>$recorded_currency,'payment_type'=>'freemius','payment_date'=>current_time('Y-m-d'),'status'=>'paid','reference'=>$license_id,'created_at'=>current_time('mysql')));
-        $wpdb->update(self::table('renewals'), array('status'=>'paid','freemius_license_id'=>$license_id,'completed_at'=>current_time('mysql')), array('id'=>(int)$order->id));
-        return true;
+        return false;
     }
 
     public static function daily_tasks() {
