@@ -1126,6 +1126,12 @@ final class UAPM_Admin {
             echo '<div style="margin-bottom:12px;padding:10px;background:#f8fafc;border:1px dashed #c3c4c7;border-radius:6px;"><strong>' . esc_html(self::t('Перегляд банера:', 'Banner preview:')) . '</strong><div style="margin-top:6px;">' . wp_kses_post($display['project_banner_html']) . '</div></div>';
         }
         echo '<div class="uapm-field"><label><input type="checkbox" name="project[ads_available]" value="1" ' . checked(!empty($display['ads_available']), true, false) . '> ' . esc_html(self::t('Доступний для розміщення реклами', 'Available for advertising')) . '</label></div>';
+        $adsense_settings = class_exists('UAPM_Advertising') ? UAPM_Advertising::get_adsense_settings() : array('enabled'=>0,'publisher_id'=>'');
+        $is_android_project = preg_match('/android/i', (string)$value('project_type', ''));
+        echo '<div class="uapm-field"><label><input type="checkbox" name="project[adsense_enabled]" value="1" ' . checked(!empty($display['adsense_enabled']), true, false) . ' ' . disabled(!$adsense_settings['enabled'] || $is_android_project, true, false) . '> ' . esc_html(self::t('Дозволити Google AdSense для цього вебпроєкту / PWA', 'Allow Google AdSense for this web project / PWA')) . '</label>';
+        if (!$adsense_settings['enabled']) echo '<p class="description">' . esc_html(self::t('Спочатку додайте Publisher ID та ввімкніть AdSense у меню «Реклама → Налаштування реклами».', 'First add a Publisher ID and enable AdSense under Advertising → Advertising Settings.')) . '</p>';
+        if ($is_android_project) echo '<p class="description">' . esc_html(self::t('Для Android APK Google AdSense не використовується. Розміщуйте кампанії реальних рекламодавців.', 'Google AdSense is not used for Android APKs. Use real advertiser campaigns.')) . '</p>';
+        echo '</div>';
 
         if ($is_edit && class_exists('UAPM_Advertising')) {
             echo '<div class="uapm-field"><label>' . esc_html(self::t('Код підключення банера та реклами (REST для зовнішнього плагіна)', 'Ad & Banner Embed Code (REST)')) . '</label><textarea readonly rows="6" class="large-text code" onclick="this.select()">' . esc_textarea(UAPM_Advertising::project_embed_code($project_id)) . '</textarea></div>';
