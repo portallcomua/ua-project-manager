@@ -969,15 +969,36 @@ if (!function_exists('%FN%_render_bottom_banner')) {
     }
 }
 
-// REST endpoints для Android / Chrome / сторонніх додатків:
-// Конфігурація проєкту: GET %CONFIG_URL%
-// Активний рекламний блок: GET %AD_URL%
+// REST endpoints для інтеграцій вебсайтів і PWA. Android APK використовує лише кампанії зовнішніх рекламодавців:
+// Конфігурація проєкту (включно з AdSense): GET %CONFIG_URL%
+// Активний рекламний блок зовнішнього рекламодавця: GET %AD_URL%
 UAPM_CODE;
         return str_replace(
             array('%FN%', '%CONFIG_URL%', '%AD_URL%'),
             array($fn, $config_url, $url),
             $template
         );
+    }
+
+    /**
+     * JavaScript integration for web apps and PWAs. Android APK projects are excluded.
+     */
+    public static function project_pwa_embed_code($project_id) {
+        $project = UAPM_Projects::get($project_id);
+        if (!$project || preg_match('/android/i', (string)$project->project_type)) return '';
+        $config_url = rest_url('uapm/v1/project-config/' . rawurlencode($project->slug));
+        return "(function(){\n" .
+            "  var configUrl = " . wp_json_encode($config_url) . ";\n" .
+            "  fetch(configUrl, {credentials: 'omit'}).then(function(r){return r.json();}).then(function(config){\n" .
+            "    var ads = config && config.adsense ? config.adsense : null;\n" .
+            "    if (!ads || !ads.enabled || !/^ca-pub-[0-9]{6,30}$/.test(ads.publisher_id || '')) return;\n" .
+            "    if (document.querySelector('script[data-uapm-adsense]')) return;\n" .
+            "    var script = document.createElement('script');\n" .
+            "    script.async = true; script.crossOrigin = 'anonymous'; script.setAttribute('data-uapm-adsense', '1');\n" .
+            "    script.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(ads.publisher_id);\n" .
+            "    document.head.appendChild(script);\n" .
+            "  }).catch(function(){});\n" .
+            "})();";
     }
 
     public static function project_ad_summary($project_id) {
