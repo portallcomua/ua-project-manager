@@ -197,7 +197,7 @@ final class UAPM_Advertising {
         wp_nonce_field('uapm_ads_save_settings');
         echo '<p><label>Publisher ID<br><input class="regular-text code" name="publisher_id" value="' . esc_attr($settings['publisher_id']) . '" placeholder="ca-pub-XXXXXXXXXXXXXXXX"></label></p>';
         echo '<p><label><input type="checkbox" name="enabled" value="1" ' . checked(!empty($settings['enabled']), true, false) . '> Дозволити передачу AdSense-конфігурації вебпроєктам, де це окремо ввімкнено</label></p>';
-        echo '<p class="description">Це глобальне налаштування. Для кожного проєкту показ Google додатково вмикається в його картці. Android APK не використовує AdSense; для нього залишаємо кампанії реальних рекламодавців.</p>';
+        echo '<p class="description">Це глобальне налаштування. Для кожного проєкту показ Google додатково вмикається в його картці. Кожен домен має бути доданий до AdSense та окремо схвалений Google; Auto Ads також потрібно ввімкнути в кабінеті AdSense. Android APK не використовує AdSense — для нього залишаємо кампанії реальних рекламодавців.</p>';
         submit_button('Зберегти налаштування');
         echo '</form></div>';
     }
