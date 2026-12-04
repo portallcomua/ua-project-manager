@@ -1134,7 +1134,8 @@ final class UAPM_Admin {
         echo '</div>';
 
         if ($is_edit && class_exists('UAPM_Advertising')) {
-            echo '<div class="uapm-field"><label>' . esc_html(self::t('Код підключення банера та реклами (REST для зовнішнього плагіна)', 'Ad & Banner Embed Code (REST)')) . '</label><textarea readonly rows="6" class="large-text code" onclick="this.select()">' . esc_textarea(UAPM_Advertising::project_embed_code($project_id)) . '</textarea></div>';
+            echo '<div class="uapm-field"><label>' . esc_html(self::t('Код інтеграції WordPress (банер і керований AdSense)', 'WordPress integration code (banner and managed AdSense)')) . '</label><textarea readonly rows="8" class="large-text code" onclick="this.select()">' . esc_textarea(UAPM_Advertising::project_embed_code($project_id)) . '</textarea></div>';
+            if (!$is_android_project) echo '<div class="uapm-field"><label>' . esc_html(self::t('JavaScript-код для PWA / вебдодатка', 'JavaScript code for PWA / web app')) . '</label><textarea readonly rows="8" class="large-text code" onclick="this.select()">' . esc_textarea(UAPM_Advertising::project_pwa_embed_code($project_id)) . '</textarea><p class="description">' . esc_html(self::t('Додай цей код один раз у HTML-шаблон перед закривальним тегом body. Він завантажить AdSense лише коли глобально та для цього проєкту реклама ввімкнена.', 'Add this code once to the HTML template before the closing body tag. It loads AdSense only when enabled globally and for this project.')) . '</p></div>';
         }
         if ($is_edit && class_exists('UAPM_Shared_Sync')) {
             $finder = UAPM_Shared_Sync::project_finder_summary($project_id);
