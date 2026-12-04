@@ -878,7 +878,7 @@ final class UAPM_Advertising {
                 $extra=self::get_project_extras($project->id);
                 $adsense_settings = self::get_adsense_settings();
                 $adsense_enabled = !empty($extra['adsense_enabled']) && !empty($adsense_settings['enabled']) && !preg_match('/android/i', (string)$project->project_type);
-                return array(
+                $response = new WP_REST_Response(array(
                     'all_projects_url'=>!empty($extra['all_projects_visible']) ? $extra['all_projects_url'] : '',
                     'project_banner_html'=>!empty($extra['project_banner_visible']) ? $extra['project_banner_html'] : '',
                     'advertising_available'=>(bool)$extra['ads_available'],
@@ -886,7 +886,11 @@ final class UAPM_Advertising {
                         'enabled' => (bool)$adsense_enabled,
                         'publisher_id' => $adsense_enabled ? $adsense_settings['publisher_id'] : ''
                     )
-                );
+                ), 200);
+                $response->header('Access-Control-Allow-Origin', '*');
+                $response->header('Access-Control-Allow-Methods', 'GET, OPTIONS');
+                $response->header('Cache-Control', 'public, max-age=60');
+                return $response;
             }
         ));
         register_rest_route('uapm/v1', '/ad/(?P<project>[a-z0-9-]+)', array(
@@ -895,9 +899,16 @@ final class UAPM_Advertising {
                 $project=UAPM_Projects::get_by_slug($request['project']);
                 if (!$project) return new WP_REST_Response(array('html'=>''),404);
                 $block=self::active_block_for_project($project->id);
-                if (!$block) return array('html'=>'','active'=>false);
-                self::record_event($block->id,'impression');
-                return array('html'=>self::ad_html($block),'active'=>true,'block_id'=>(int)$block->id);
+                if (!$block) {
+                    $response = new WP_REST_Response(array('html'=>'','active'=>false), 200);
+                } else {
+                    self::record_event($block->id,'impression');
+                    $response = new WP_REST_Response(array('html'=>self::ad_html($block),'active'=>true,'block_id'=>(int)$block->id), 200);
+                }
+                $response->header('Access-Control-Allow-Origin', '*');
+                $response->header('Access-Control-Allow-Methods', 'GET, OPTIONS');
+                $response->header('Cache-Control', 'no-store');
+                return $response;
             }
         ));
     }
@@ -931,7 +942,7 @@ if (!function_exists('%FN%_render_adsense_head')) {
             set_transient($cache_key, $cfg, 30 * MINUTE_IN_SECONDS);
         }
         if (!empty($cfg['enabled']) && !empty($cfg['publisher_id'])) {
-            echo '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' . esc_attr($cfg['publisher_id']) . '" crossorigin="anonymous"></script>' . "\\n";
+            echo '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' . esc_attr($cfg['publisher_id']) . '" crossorigin="anonymous"></script>' . "\n";
         }
     }
     add_action('wp_head', '%FN%_render_adsense_head', 5);
