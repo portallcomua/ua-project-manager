@@ -1127,7 +1127,7 @@ final class UAPM_Admin {
         }
         echo '<div class="uapm-field"><label><input type="checkbox" name="project[ads_available]" value="1" ' . checked(!empty($display['ads_available']), true, false) . '> ' . esc_html(self::t('Доступний для розміщення реклами', 'Available for advertising')) . '</label></div>';
         $adsense_settings = class_exists('UAPM_Advertising') ? UAPM_Advertising::get_adsense_settings() : array('enabled'=>0,'publisher_id'=>'');
-        $is_android_project = preg_match('/android/i', (string)$value('project_type', ''));
+        $is_android_project = class_exists('UAPM_Advertising') ? !UAPM_Advertising::supports_adsense_project($value('project_type', '')) : true;
         echo '<div class="uapm-field"><label><input type="checkbox" name="project[adsense_enabled]" value="1" ' . checked(!empty($display['adsense_enabled']), true, false) . ' ' . disabled(!$adsense_settings['enabled'] || $is_android_project, true, false) . '> ' . esc_html(self::t('Дозволити Google AdSense для цього вебпроєкту / PWA', 'Allow Google AdSense for this web project / PWA')) . '</label>';
         if (!$adsense_settings['enabled']) echo '<p class="description">' . esc_html(self::t('Спочатку додайте Publisher ID та ввімкніть AdSense у меню «Реклама → Налаштування реклами».', 'First add a Publisher ID and enable AdSense under Advertising → Advertising Settings.')) . '</p>';
         if ($is_android_project) echo '<p class="description">' . esc_html(self::t('Для Android APK Google AdSense не використовується. Розміщуйте кампанії реальних рекламодавців.', 'Google AdSense is not used for Android APKs. Use real advertiser campaigns.')) . '</p>';
