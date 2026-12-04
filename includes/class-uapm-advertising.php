@@ -159,6 +159,10 @@ final class UAPM_Advertising {
      * Global Google AdSense settings. Site Kit remains the preferred WordPress code manager;
      * this configuration is exposed to supported web/PWA project integrations.
      */
+    public static function supports_adsense_project($project_type) {
+        return !preg_match('/android|apk|ios|windows|desktop|native|(^|[^a-z])app([^a-z]|$)/i', (string)$project_type);
+    }
+
     public static function get_adsense_settings() {
         $saved = get_option('uapm_adsense_settings', array());
         if (!is_array($saved)) $saved = array();
@@ -412,7 +416,7 @@ final class UAPM_Advertising {
             'project_banner_html' => self::sanitize_banner_html($data['project_banner_html'] ?? ''),
             'project_banner_visible' => !empty($data['project_banner_visible']) ? 1 : 0,
             'ads_available' => !empty($data['ads_available']) ? 1 : 0,
-            'adsense_enabled' => (!empty($data['adsense_enabled']) && !empty(self::get_adsense_settings()['enabled']) && !preg_match('/android/i', (string)($data['project_type'] ?? ''))) ? 1 : 0,
+            'adsense_enabled' => (!empty($data['adsense_enabled']) && !empty(self::get_adsense_settings()['enabled']) && self::supports_adsense_project($data['project_type'] ?? '')) ? 1 : 0,
         );
         update_option('uapm_project_display_options', $all, false);
     }
@@ -879,7 +883,7 @@ final class UAPM_Advertising {
                 if (!$project) return new WP_REST_Response(array('visible'=>false),404);
                 $extra=self::get_project_extras($project->id);
                 $adsense_settings = self::get_adsense_settings();
-                $adsense_enabled = !empty($extra['adsense_enabled']) && !empty($adsense_settings['enabled']) && !preg_match('/android/i', (string)$project->project_type);
+                $adsense_enabled = !empty($extra['adsense_enabled']) && !empty($adsense_settings['enabled']) && self::supports_adsense_project($project->project_type);
                 $response = new WP_REST_Response(array(
                     'all_projects_url'=>!empty($extra['all_projects_visible']) ? $extra['all_projects_url'] : '',
                     'project_banner_html'=>!empty($extra['project_banner_visible']) ? $extra['project_banner_html'] : '',
@@ -998,7 +1002,7 @@ UAPM_CODE;
      */
     public static function project_pwa_embed_code($project_id) {
         $project = UAPM_Projects::get($project_id);
-        if (!$project || preg_match('/android/i', (string)$project->project_type)) return '';
+        if (!$project || !self::supports_adsense_project($project->project_type)) return '';
         $config_url = rest_url('uapm/v1/project-config/' . rawurlencode($project->slug));
         return "(function(){\n" .
             "  var configUrl = " . wp_json_encode($config_url) . ";\n" .
