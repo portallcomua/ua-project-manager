@@ -876,13 +876,15 @@ final class UAPM_Advertising {
                 $project=UAPM_Projects::get_by_slug($request['project']);
                 if (!$project) return new WP_REST_Response(array('visible'=>false),404);
                 $extra=self::get_project_extras($project->id);
+                $adsense_settings = self::get_adsense_settings();
+                $adsense_enabled = !empty($extra['adsense_enabled']) && !empty($adsense_settings['enabled']) && !preg_match('/android/i', (string)$project->project_type);
                 return array(
                     'all_projects_url'=>!empty($extra['all_projects_visible']) ? $extra['all_projects_url'] : '',
                     'project_banner_html'=>!empty($extra['project_banner_visible']) ? $extra['project_banner_html'] : '',
                     'advertising_available'=>(bool)$extra['ads_available'],
                     'adsense' => array(
-                        'enabled' => (!empty($extra['adsense_enabled']) && !empty(self::get_adsense_settings()['enabled']) && !preg_match('/android/i', (string)$project->project_type)),
-                        'publisher_id' => (!empty($extra['adsense_enabled']) && !empty(self::get_adsense_settings()['enabled']) && !preg_match('/android/i', (string)$project->project_type)) ? self::get_adsense_settings()['publisher_id'] : ''
+                        'enabled' => (bool)$adsense_enabled,
+                        'publisher_id' => $adsense_enabled ? $adsense_settings['publisher_id'] : ''
                     )
                 );
             }
@@ -908,7 +910,32 @@ final class UAPM_Advertising {
         $url = rest_url('uapm/v1/ad/' . rawurlencode($slug));
         $config_url = rest_url('uapm/v1/project-config/' . rawurlencode($slug));
         $template = <<<'UAPM_CODE'
-// Зовнішній WordPress-плагін: розміщення банера та посилання «Всі проєкти» внизу сторінки плагіна через REST API
+// Зовнішній WordPress-плагін: конфігурація та відображення реклами UA Project Manager.
+if (!function_exists('%FN%_render_adsense_head')) {
+    function %FN%_render_adsense_head() {
+        // Use this integration OR let Site Kit insert the AdSense snippet; never enable both.
+        $cache_key = '%FN%_adsense_cfg';
+        $cfg = get_transient($cache_key);
+        if (!is_array($cfg)) {
+            $cfg = array('enabled' => false, 'publisher_id' => '');
+            $response = wp_remote_get('%CONFIG_URL%', array('timeout' => 5));
+            if (!is_wp_error($response) && 200 === (int) wp_remote_retrieve_response_code($response)) {
+                $data = json_decode(wp_remote_retrieve_body($response), true);
+                if (is_array($data) && !empty($data['adsense']['enabled']) && !empty($data['adsense']['publisher_id'])) {
+                    $publisher_id = sanitize_text_field($data['adsense']['publisher_id']);
+                    if (preg_match('/^ca-pub-[0-9]{6,30}$/', $publisher_id)) {
+                        $cfg = array('enabled' => true, 'publisher_id' => $publisher_id);
+                    }
+                }
+            }
+            set_transient($cache_key, $cfg, 30 * MINUTE_IN_SECONDS);
+        }
+        if (!empty($cfg['enabled']) && !empty($cfg['publisher_id'])) {
+            echo '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' . esc_attr($cfg['publisher_id']) . '" crossorigin="anonymous"></script>' . "\\n";
+        }
+    }
+    add_action('wp_head', '%FN%_render_adsense_head', 5);
+}
 if (!function_exists('%FN%_render_bottom_banner')) {
     function %FN%_render_bottom_banner() {
         $cache_key = '%FN%_remote_cfg';
@@ -977,7 +1004,7 @@ UAPM_CODE;
         $blocks = $wpdb->get_results($wpdb->prepare(
             "SELECT b.*,a.name advertiser,a.email FROM " . self::table('blocks') . " b
              INNER JOIN " . self::table('advertisers') . " a ON a.id=b.advertiser_id
-             WHERE b.status IN ('active','scheduled') AND b.end_date <= %s
+             WHERE b.status IN ('active','scheduled','pending_payment') AND b.end_date <= %s
              AND (b.reminder_7_sent=0 OR b.reminder_end_sent=0)",
             $soon
         ));
