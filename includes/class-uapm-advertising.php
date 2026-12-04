@@ -410,13 +410,20 @@ final class UAPM_Advertising {
         if (!$project_id || !is_array($data)) return;
         $all = get_option('uapm_project_display_options', array());
         if (!is_array($all)) $all = array();
+        $existing = self::get_project_extras($project_id);
+        $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
+        $project_type = isset($data['project_type']) ? $data['project_type'] : ($project ? $project->project_type : '');
+        $global_adsense = self::get_adsense_settings();
+        $adsense_requested = !empty($global_adsense['enabled'])
+            ? !empty($data['adsense_enabled'])
+            : !empty($existing['adsense_enabled']);
         $all[$project_id] = array(
             'all_projects_url' => esc_url_raw($data['all_projects_url'] ?? ''),
             'all_projects_visible' => !empty($data['all_projects_visible']) ? 1 : 0,
             'project_banner_html' => self::sanitize_banner_html($data['project_banner_html'] ?? ''),
             'project_banner_visible' => !empty($data['project_banner_visible']) ? 1 : 0,
             'ads_available' => !empty($data['ads_available']) ? 1 : 0,
-            'adsense_enabled' => (!empty($data['adsense_enabled']) && !empty(self::get_adsense_settings()['enabled']) && self::supports_adsense_project($data['project_type'] ?? '')) ? 1 : 0,
+            'adsense_enabled' => ($adsense_requested && self::supports_adsense_project($project_type)) ? 1 : 0,
         );
         update_option('uapm_project_display_options', $all, false);
     }
