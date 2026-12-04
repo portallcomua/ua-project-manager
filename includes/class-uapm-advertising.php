@@ -187,7 +187,8 @@ final class UAPM_Advertising {
         echo '<div class="wrap"><h1>Налаштування реклами</h1>';
         if (!empty($_GET['saved'])) echo '<div class="notice notice-success"><p>Налаштування збережено.</p></div>';
         echo '<h2>Google AdSense для вебпроєктів і PWA</h2>';
-        echo '<p>Для WordPress-сайтів рекомендовано підключати AdSense через офіційний Site Kit by Google. Site Kit розміщує код Auto Ads і показує статистику. Не вмикайте одночасно дубльоване ручне вставлення коду на тому самому сайті.</p>';
+        echo '<p>Site Kit by Google спрощує підключення AdSense та показує статистику. Важливо: якщо дозволити Site Kit самостійно вставляти код, Auto Ads діятиме на рівні всього WordPress-сайту, а перемикач UA Project Manager не зможе обмежити показ окремим проєктом.</p>';
+        echo '<p><strong>Для керування окремо кожним проєктом:</strong> підключи AdSense у Site Kit, але відмовся від автоматичного вставлення коду Site Kit; потім використовуй згенерований UA Project Manager код інтеграції. Для простого показу на всьому WordPress-сайті можна натомість дозволити Site Kit вставити код, але не дублюй інтеграцію UA Project Manager.</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="uapm_ads_save_settings">';
         wp_nonce_field('uapm_ads_save_settings');
         echo '<p><label>Publisher ID<br><input class="regular-text code" name="publisher_id" value="' . esc_attr($settings['publisher_id']) . '" placeholder="ca-pub-XXXXXXXXXXXXXXXX"></label></p>';
@@ -202,10 +203,11 @@ final class UAPM_Advertising {
         global $wpdb;
         $today = current_time('Y-m-d');
         $soon = wp_date('Y-m-d', current_time('timestamp') + 7 * DAY_IN_SECONDS);
+        $recent = wp_date('Y-m-d', current_time('timestamp') - 7 * DAY_IN_SECONDS);
         $table = self::table('blocks');
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id, end_date FROM {$table} WHERE status IN ('active','pending_payment','scheduled') AND end_date <= %s ORDER BY end_date ASC LIMIT 5",
-            $soon
+            "SELECT id, end_date FROM {$table} WHERE status IN ('active','pending_payment','scheduled','expired') AND end_date BETWEEN %s AND %s ORDER BY end_date ASC LIMIT 5",
+            $recent, $soon
         ));
         if (!$rows) return;
         $items = array();
@@ -939,10 +941,10 @@ if (!function_exists('%FN%_render_adsense_head')) {
                     }
                 }
             }
-            set_transient($cache_key, $cfg, 30 * MINUTE_IN_SECONDS);
+            set_transient($cache_key, $cfg, 5 * MINUTE_IN_SECONDS);
         }
         if (!empty($cfg['enabled']) && !empty($cfg['publisher_id'])) {
-            echo '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' . esc_attr($cfg['publisher_id']) . '" crossorigin="anonymous"></script>' . "\n";
+            echo '<script async data-uapm-adsense="1" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' . esc_attr($cfg['publisher_id']) . '" crossorigin="anonymous"></script>' . "\n";
         }
     }
     add_action('wp_head', '%FN%_render_adsense_head', 5);
