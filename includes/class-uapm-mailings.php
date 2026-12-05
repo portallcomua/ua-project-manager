@@ -141,6 +141,40 @@ class UAPM_Mailings {
             return $wpdb->get_results("SELECT DISTINCT email, '' AS name FROM {$emails_table} WHERE email <> '' ORDER BY email ASC");
         }
 
+        if (0 === strpos($source, 'cmsf_sites_list:')) {
+            $list_id = absint(substr($source, strlen('cmsf_sites_list:')));
+            $sites_table = $wpdb->prefix . 'cmsf_sites';
+            $blacklist = $wpdb->prefix . 'cmsfc_blacklist';
+            if (!$list_id || $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($sites_table))) !== $sites_table) return array();
+
+            $has_bl = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($blacklist))) === $blacklist;
+            $sites = $wpdb->get_results($wpdb->prepare(
+                "SELECT domain, url, title, email, emails FROM {$sites_table} WHERE list_id=%d AND (email <> '' OR emails <> '') ORDER BY domain ASC",
+                $list_id
+            ));
+
+            $recipients = array();
+            foreach ((array) $sites as $site) {
+                $raw = trim((string) ($site->emails ?? ''));
+                if ($raw === '') $raw = trim((string) ($site->email ?? ''));
+                foreach (preg_split('/[,;\\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY) as $part) {
+                    $email = strtolower(sanitize_email($part));
+                    if (!is_email($email)) continue;
+                    if ($has_bl && $wpdb->get_var($wpdb->prepare("SELECT id FROM {$blacklist} WHERE email=%s LIMIT 1", $email))) continue;
+                    if (!isset($recipients[$email])) {
+                        $recipients[$email] = (object) array(
+                            'email' => $email,
+                            'name' => sanitize_text_field((string) ($site->title ?? '')),
+                            'domain' => sanitize_text_field((string) ($site->domain ?? '')),
+                            'url' => esc_url_raw((string) ($site->url ?? '')),
+                            'site_title' => sanitize_text_field((string) ($site->title ?? '')),
+                        );
+                    }
+                }
+            }
+            return array_values($recipients);
+        }
+
         if (0 === strpos($source, 'cmsfc_list:')) {
             $list_id = absint(substr($source, 11));
             $contacts = $wpdb->prefix . 'cmsfc_contacts';
@@ -259,15 +293,25 @@ class UAPM_Mailings {
 
             $name = sanitize_text_field($recipient->name ?? '');
             $site_host = wp_parse_url(home_url('/'), PHP_URL_HOST) ?: '';
-            $message = str_replace(
-                array('{{name}}', '{{email}}', '{email}', '{domain}', '{url}', '{site_title}'),
-                array(esc_html($name), esc_html($email), esc_html($email), esc_html($site_host), esc_url(home_url('/')), esc_html(get_bloginfo('name') ?: 'UAServer')),
-                $mailing->message
+            $recipient_domain = sanitize_text_field($recipient->domain ?? $site_host);
+            $recipient_url = esc_url($recipient->url ?? home_url('/'));
+            $recipient_title = sanitize_text_field($recipient->site_title ?? (get_bloginfo('name') ?: 'UAServer'));
+            $replacements = array(
+                '{{name}}' => esc_html($name),
+                '{{email}}' => esc_html($email),
+                '{email}' => esc_html($email),
+                '{domain}' => esc_html($recipient_domain),
+                '{url}' => $recipient_url,
+                '{site_title}' => esc_html($recipient_title),
+                '{site}' => esc_html($recipient_title),
             );
+            $subject = strtr((string) $mailing->subject, $replacements);
+            $subject = preg_replace('/[\\r\\n]+/', ' ', $subject);
+            $message = strtr((string) $mailing->message, $replacements);
 
             if (wp_mail(
                 $email,
-                $mailing->subject,
+                $subject,
                 wpautop($message),
                 $headers
             )) {
@@ -363,9 +407,13 @@ class UAPM_Mailings {
         echo '<tr><th><label for="uapm-mailing-subject">Тема листа</label></th><td><input required class="regular-text" id="uapm-mailing-subject" name="subject"></td></tr>';
         $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
         global $wpdb;
+        $cmsf_site_lists_table = $wpdb->prefix . 'cmsf_lists';
+        $cmsf_site_lists = ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($cmsf_site_lists_table))) === $cmsf_site_lists_table)
+            ? $wpdb->get_results("SELECT id, name FROM {$cmsf_site_lists_table} ORDER BY name ASC, id DESC LIMIT 200")
+            : array();
         $cmsfc_lists_table = $wpdb->prefix . 'cmsfc_lists';
         $cmsfc_lists = ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($cmsfc_lists_table))) === $cmsfc_lists_table)
-            ? $wpdb->get_results("SELECT id, name FROM {$cmsfc_lists_table} ORDER BY id DESC LIMIT 100")
+            ? $wpdb->get_results("SELECT id, name FROM {$cmsfc_lists_table} ORDER BY name ASC, id DESC LIMIT 200")
             : array();
         echo '<tr><th><label for="uapm-mailing-project">Проєкт</label></th><td><select id="uapm-mailing-project" name="project_id"><option value="0">— Усі проєкти —</option>';
         foreach ((array) $projects as $proj) {
@@ -376,6 +424,9 @@ class UAPM_Mailings {
         echo '<option value="customers">Клієнти (з розсилковою згодою)</option>';
         echo '<option value="paybox_pro">Покупці PRO (Pay Box / Freemius)</option>';
         echo '<option value="click_counter">Підписники кнопок завантаження (Click Counter)</option>';
+        foreach ((array) $cmsf_site_lists as $lst) {
+            echo '<option value="cmsf_sites_list:' . (int) $lst->id . '">Список сайтів Finder: ' . esc_html($lst->name) . '</option>';
+        }
         foreach ((array) $cmsfc_lists as $lst) {
             echo '<option value="cmsfc_list:' . (int) $lst->id . '">Список контактів Finder: ' . esc_html($lst->name) . '</option>';
         }
