@@ -32,6 +32,10 @@ Main capabilities:
 
 == Changelog ==
 
+= 1.2.29 =
+* Add automatic migration for the resumable Finder mailing progress column on existing installations.
+
+
 = 1.2.28 =
 * Add Finder saved website lists as mailing sources alongside collected email lists.
 * Extract and deduplicate all email addresses from both site email fields and exclude the global Finder blacklist.
