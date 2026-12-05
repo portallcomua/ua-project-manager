@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.25
+Stable tag: 1.2.28
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,14 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.28 =
+* Add Finder saved website lists as mailing sources alongside collected email lists.
+* Extract and deduplicate all email addresses from both site email fields and exclude the global Finder blacklist.
+* Use per-site Finder template variables and the configured Finder email footer.
+* Save sending progress and resume after hourly/daily Finder rate limits without repeating already processed addresses.
+* Make Pay Box service names clickable, add a return link to the service list from the editor, and sort services alphabetically by name.
+
 
 = 1.2.20 =
 * Added automatic draft product-page creation for WordPress projects when a GitHub repository is saved.
