@@ -183,7 +183,18 @@ final class UAPM_Payments {
             $manager_id = UAPM_Referrals::attributed_partner_id($email);
         }
         if ($manager_id && class_exists('UAPM_Referrals')) {
-            $rate = UAPM_Referrals::get_commission_rate($manager_id, $project_id);
+            // Preserve legacy customer-specific overrides; otherwise use the shared hierarchy.
+            $legacy_rate = null;
+            if ($email) {
+                $legacy_rate = $wpdb->get_var($wpdb->prepare(
+                    "SELECT commission_rate FROM " . self::commissions_table() . " WHERE manager_id = %d AND customer_email = %s",
+                    $manager_id,
+                    $email
+                ));
+            }
+            $rate = ($legacy_rate !== null)
+                ? (float) $legacy_rate
+                : UAPM_Referrals::get_commission_rate($manager_id, $project_id);
         } else {
             $rate = ($manager_id && $email) ? self::get_manager_commission($manager_id, $email) : 0;
         }
