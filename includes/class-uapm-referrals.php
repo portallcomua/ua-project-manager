@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 
 class UAPM_Referrals {
 
-    const DB_VERSION = '1.0.0';
+    const DB_VERSION = '1.1.0';
     const COOKIE_NAME = 'uapm_ref';
 
     public static function init() {
@@ -25,6 +25,7 @@ class UAPM_Referrals {
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 65);
         add_action('admin_post_uapm_ref_save_settings', array(__CLASS__, 'handle_save_settings'));
         add_action('admin_post_uapm_ref_save_rates', array(__CLASS__, 'handle_save_rates'));
+        add_action('admin_post_uapm_ref_save_partner_rates', array(__CLASS__, 'handle_save_partner_rates'));
         add_action('admin_post_uapm_ref_mark_paid', array(__CLASS__, 'handle_mark_paid'));
         add_action('admin_post_uapm_ref_save_partner_details', array(__CLASS__, 'handle_partner_save_details'));
         add_action('admin_post_uapm_ref_join_partner', array(__CLASS__, 'handle_join_partner'));
@@ -32,13 +33,7 @@ class UAPM_Referrals {
         add_action('uacc_recorded_email', array(__CLASS__, 'handle_click_counter_lead'), 10, 4);
 
         if (get_option('uapm_referrals_db_version') !== self::DB_VERSION) {
-            if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
-                if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
-                    if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
-                        self::install_schema();
-                    }
-                }
-            }
+            self::install_schema();
         }
     }
 
@@ -47,6 +42,7 @@ class UAPM_Referrals {
         $allowed = array(
             'partners' => $wpdb->prefix . 'uapm_referrals_partners',
             'rates'    => $wpdb->prefix . 'uapm_referral_rates',
+            'partner_rates' => $wpdb->prefix . 'uapm_referral_partner_rates',
             'events'   => $wpdb->prefix . 'uapm_referral_events',
             'payouts'  => $wpdb->prefix . 'uapm_referral_payouts',
         );
@@ -60,6 +56,7 @@ class UAPM_Referrals {
 
         $t_partners = self::table('partners');
         $t_rates    = self::table('rates');
+        $t_partner_rates = self::table('partner_rates');
         $t_events   = self::table('events');
         $t_payouts  = self::table('payouts');
 
@@ -85,6 +82,17 @@ class UAPM_Referrals {
                 promo_text longtext NULL,
                 updated_at datetime NOT NULL,
                 PRIMARY KEY  (project_id)
+            ) {$charset};",
+
+            "CREATE TABLE {$t_partner_rates} (
+                partner_user_id bigint(20) unsigned NOT NULL,
+                project_id bigint(20) unsigned NOT NULL DEFAULT 0,
+                commission_percent decimal(5,2) NOT NULL DEFAULT 0.00,
+                is_active tinyint(1) NOT NULL DEFAULT 1,
+                updated_by bigint(20) unsigned NOT NULL DEFAULT 0,
+                updated_at datetime NOT NULL,
+                PRIMARY KEY  (partner_user_id,project_id),
+                KEY project_id (project_id)
             ) {$charset};",
 
             "CREATE TABLE {$t_events} (
@@ -365,21 +373,137 @@ class UAPM_Referrals {
         return 0;
     }
 
-    private static function rate_for_project($project_id) {
+    /**
+     * Resolve commission rate in the agreed order:
+     * partner + project, partner default, project default, system default.
+     */
+    private static function rate_for_project($project_id, $partner_user_id = 0) {
         global $wpdb;
+        $project_id = absint($project_id);
+        $partner_user_id = absint($partner_user_id);
+
+        if ($partner_user_id) {
+            $partner_table = self::table('partner_rates');
+            $specific = $wpdb->get_row($wpdb->prepare(
+                "SELECT * FROM {$partner_table} WHERE partner_user_id = %d AND project_id = %d",
+                $partner_user_id,
+                $project_id
+            ), ARRAY_A);
+            if ($specific) {
+                return $specific;
+            }
+
+            $general = $wpdb->get_row($wpdb->prepare(
+                "SELECT * FROM {$partner_table} WHERE partner_user_id = %d AND project_id = 0",
+                $partner_user_id
+            ), ARRAY_A);
+            if ($general) {
+                return $general;
+            }
+        }
+
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT * FROM " . self::table('rates') . " WHERE project_id = %d",
-            absint($project_id)
+            $project_id
         ), ARRAY_A);
         if ($row) {
             return $row;
         }
+
         return array(
-            'project_id'         => absint($project_id),
+            'project_id'         => $project_id,
             'commission_percent' => (float) get_option('uapm_default_commission', 0),
             'is_active'          => 1,
             'promo_text'         => '',
         );
+    }
+
+    /** Public resolver shared by Pay Box and manual payment workflows. */
+    public static function get_commission_rate($partner_user_id, $project_id) {
+        $partner_user_id = absint($partner_user_id);
+        $rate = self::rate_for_project(absint($project_id), $partner_user_id);
+        if (empty($rate['is_active'])) {
+            return 0.0;
+        }
+        return min(100, max(0, (float) ($rate['commission_percent'] ?? 0)));
+    }
+
+    /** Return the active partner attributed to this visitor, excluding self-referrals. */
+    public static function attributed_partner_id($email = '') {
+        global $wpdb;
+        $partner_uid = 0;
+        $cookie = self::parse_cookie();
+        if ($cookie && !empty($cookie['uid'])) {
+            $partner_uid = absint($cookie['uid']);
+        }
+
+        $email = sanitize_email((string) $email);
+        if (!$partner_uid && is_email($email)) {
+            $partner_uid = (int) $wpdb->get_var($wpdb->prepare(
+                "SELECT partner_user_id FROM " . self::table('events') . "
+                 WHERE LOWER(email) = LOWER(%s) AND event_type = 'download'
+                 AND created_at >= %s ORDER BY id DESC LIMIT 1",
+                $email,
+                gmdate('Y-m-d H:i:s', time() - (30 * DAY_IN_SECONDS))
+            ));
+        }
+
+        if (!$partner_uid || (get_current_user_id() && get_current_user_id() === $partner_uid)) {
+            return 0;
+        }
+
+        $partner = self::ensure_partner($partner_uid);
+        return ($partner && $partner->status === 'active') ? $partner_uid : 0;
+    }
+
+    /** Record a confirmed Pay Box receipt in the same partner ledger as Freemius sales. */
+    public static function record_manual_payment($payment, $payment_transaction_id, $amount, $commission_rate) {
+        global $wpdb;
+        if (!is_object($payment) || empty($payment->manager_id) || (float) $amount <= 0) {
+            return false;
+        }
+        $partner_uid = absint($payment->manager_id);
+        if ($partner_uid === get_current_user_id() && get_current_user_id()) {
+            return false;
+        }
+        $partner = self::ensure_partner($partner_uid);
+        if (!$partner || $partner->status !== 'active') {
+            return false;
+        }
+        $transaction_id = 'pm_' . absint($payment_transaction_id);
+        $table = self::table('events');
+        $exists = $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$table} WHERE transaction_id = %s AND event_type = 'sale' LIMIT 1",
+            $transaction_id
+        ));
+        if ($exists) {
+            return false;
+        }
+        $currency = strtoupper(sanitize_text_field((string) $payment->currency));
+        $gross = round((float) $amount, 2);
+        $gross_uah = self::convert_to_uah($gross, $currency, 0);
+        $pct = min(100, max(0, (float) $commission_rate));
+        $commission_uah = round($gross_uah * $pct / 100, 2);
+        if ($commission_uah <= 0) {
+            return false;
+        }
+        $wpdb->insert($table, array(
+            'partner_user_id' => $partner_uid,
+            'project_id' => absint($payment->project_id),
+            'event_type' => 'sale',
+            'visitor_hash' => '',
+            'email' => sanitize_email((string) $payment->customer_email),
+            'transaction_id' => $transaction_id,
+            'gross_amount' => $gross,
+            'currency' => substr($currency, 0, 10),
+            'commission_percent' => $pct,
+            'commission_uah' => $commission_uah,
+            'status' => 'approved',
+            'payout_id' => 0,
+            'meta' => wp_json_encode(array('source' => 'paybox', 'payment_id' => absint($payment->id), 'payment_transaction_id' => absint($payment_transaction_id), 'gross_uah' => $gross_uah)),
+            'created_at' => current_time('mysql'),
+        ));
+        return $wpdb->insert_id ? (int) $wpdb->insert_id : false;
     }
 
     private static function convert_to_uah($amount, $currency, $service_id = 0) {
@@ -432,7 +556,11 @@ class UAPM_Referrals {
         }
 
         $t_events = self::table('events');
-        $tx_id = 'fs_' . $license_id;
+        $payment_key = '';
+        if (is_array($payment)) {
+            $payment_key = sanitize_text_field((string) ($payment['id'] ?? $payment['payment_id'] ?? ''));
+        }
+        $tx_id = $payment_key !== '' ? ('fs_' . $service_id . '_' . $payment_key) : ('fs_license_' . $service_id . '_' . $license_id);
         $exists = $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM {$t_events} WHERE transaction_id = %s AND event_type = 'sale' LIMIT 1",
             $tx_id
@@ -444,10 +572,7 @@ class UAPM_Referrals {
         $project_id = self::project_id_for_paybox_service($service_id);
         $partner_uid = 0;
 
-        $cookie = self::parse_cookie();
-        if ($cookie && !empty($cookie['uid'])) {
-            $partner_uid = absint($cookie['uid']);
-        }
+        $partner_uid = self::attributed_partner_id($email);
         if (!$partner_uid) {
             $since = gmdate('Y-m-d H:i:s', time() - (30 * DAY_IN_SECONDS));
             $partner_uid = (int) $wpdb->get_var($wpdb->prepare(
@@ -465,7 +590,7 @@ class UAPM_Referrals {
             return false;
         }
 
-        $rate = $project_id ? self::rate_for_project($project_id) : array('commission_percent' => 0, 'is_active' => 1);
+        $rate = $project_id ? self::rate_for_project($project_id, $partner_uid) : array('commission_percent' => 0, 'is_active' => 1);
         if (empty($rate['is_active']) || (float) $rate['commission_percent'] <= 0) {
             return false;
         }
@@ -513,12 +638,11 @@ class UAPM_Referrals {
         if ($license_id === '') {
             return false;
         }
-        $tx_id = 'fs_' . $license_id;
-        return $wpdb->update(
-            self::table('events'),
-            array('status' => 'revoked'),
-            array('transaction_id' => $tx_id, 'event_type' => 'sale')
-        );
+        return $wpdb->query($wpdb->prepare(
+            "UPDATE " . self::table('events') . " SET status = 'revoked'
+             WHERE event_type = 'sale' AND meta LIKE %s AND status <> 'revoked'",
+            '%' . $wpdb->esc_like($license_id) . '%'
+        ));
     }
 
     public static function get_partner_summary($user_id) {
@@ -810,6 +934,46 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         exit;
     }
 
+    public static function handle_save_partner_rates() {
+        if (!current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+        check_admin_referer('uapm_ref_partner_rates');
+        global $wpdb;
+        $table = self::table('partner_rates');
+        $submitted = isset($_POST['partner_rates']) && is_array($_POST['partner_rates']) ? wp_unslash($_POST['partner_rates']) : array();
+        $now = current_time('mysql');
+
+        foreach ($submitted as $partner_id => $projects) {
+            $partner_id = absint($partner_id);
+            if (!$partner_id || !get_userdata($partner_id) || !is_array($projects)) {
+                continue;
+            }
+            foreach ($projects as $project_id => $raw_rate) {
+                $project_id = absint($project_id);
+                $raw_rate = trim(str_replace(',', '.', sanitize_text_field((string) $raw_rate)));
+                if ($raw_rate === '') {
+                    $wpdb->delete($table, array('partner_user_id' => $partner_id, 'project_id' => $project_id), array('%d', '%d'));
+                    continue;
+                }
+                $rate = (float) $raw_rate;
+                if (!is_finite($rate) || $rate < 0 || $rate > 100) {
+                    continue;
+                }
+                $wpdb->replace($table, array(
+                    'partner_user_id' => $partner_id,
+                    'project_id' => $project_id,
+                    'commission_percent' => number_format($rate, 2, '.', ''),
+                    'is_active' => $rate > 0 ? 1 : 0,
+                    'updated_by' => get_current_user_id(),
+                    'updated_at' => $now,
+                ));
+            }
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'uapm-referrals', 'saved' => 'partner_rates'), admin_url('admin.php')));
+        exit;
+    }
+
     public static function handle_mark_paid() {
         if (!current_user_can('manage_options')) {
             wp_die('Недостатньо прав.');
@@ -880,6 +1044,7 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
             $map = array(
                 'settings'    => 'Параметри виплат збережено.',
                 'rates'       => 'Комісії та промо-матеріали по проєктах збережено.',
+                'partner_rates' => 'Індивідуальні ставки партнерів збережено.',
                 'paid'        => 'Виплату партнеру зафіксовано.',
                 'nothing_due' => 'Немає несплаченої комісії для цього партнера.',
             );
@@ -919,6 +1084,37 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         }
         echo '</tbody></table>';
         submit_button('Зберегти ставки проєктів');
+        echo '</form>';
+
+        // Individual partner defaults and partner/project overrides.
+        echo '<h2>Індивідуальні ставки менеджерів / партнерів</h2>';
+        echo '<p class="description">Порожнє поле означає успадкування наступної ставки. 0% вимикає комісію для цього рівня.</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="uapm_ref_save_partner_rates">';
+        wp_nonce_field('uapm_ref_partner_rates');
+        echo '<table class="widefat striped"><thead><tr><th>Менеджер / партнер</th><th>Загальна ставка (%)</th>';
+        foreach ((array) $projects as $project) {
+            echo '<th>' . esc_html($project->name) . ' (%)</th>';
+        }
+        echo '</tr></thead><tbody>';
+        foreach ((array) $partners as $partner_row) {
+            $uid = (int) $partner_row->user_id;
+            $user = get_userdata($uid);
+            echo '<tr><td><strong>' . esc_html($user ? $user->display_name : ('#' . $uid)) . '</strong><br><small>#' . $uid . '</small></td>';
+            $global_rate = $wpdb->get_var($wpdb->prepare("SELECT commission_percent FROM " . self::table('partner_rates') . " WHERE partner_user_id=%d AND project_id=0", $uid));
+            echo '<td><input type="number" min="0" max="100" step="0.5" name="partner_rates[' . $uid . '][0]" value="' . ($global_rate === null ? '' : esc_attr((string) $global_rate)) . '" placeholder="За замовчуванням" style="width:100px"></td>';
+            foreach ((array) $projects as $project) {
+                $pid = (int) $project->id;
+                $custom_rate = $wpdb->get_var($wpdb->prepare("SELECT commission_percent FROM " . self::table('partner_rates') . " WHERE partner_user_id=%d AND project_id=%d", $uid, $pid));
+                echo '<td><input type="number" min="0" max="100" step="0.5" name="partner_rates[' . $uid . '][' . $pid . ']" value="' . ($custom_rate === null ? '' : esc_attr((string) $custom_rate)) . '" placeholder="Успадкувати" style="width:100px"></td>';
+            }
+            echo '</tr>';
+        }
+        if (!$partners) {
+            echo '<tr><td colspan="' . (2 + count((array) $projects)) . '">Партнерів поки немає.</td></tr>';
+        }
+        echo '</tbody></table>';
+        submit_button('Зберегти індивідуальні ставки');
         echo '</form>';
 
         // Partners & payouts table (Red = due for payout, Green = paid / below threshold)
