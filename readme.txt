@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.28
+Stable tag: 1.2.30
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,11 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.30 =
+* Add hierarchical partner commission rates: partner/project, partner default, project default, and system default.
+* Connect confirmed Pay Box receipts to the shared referral payout ledger with duplicate protection.
+* Improve Freemius commission idempotency and preserve existing partner history and legacy manager overrides.
 
 = 1.2.29 =
 * Add automatic migration for the resumable Finder mailing progress column on existing installations.
