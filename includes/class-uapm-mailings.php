@@ -155,8 +155,7 @@ class UAPM_Mailings {
 
             $recipients = array();
             foreach ((array) $sites as $site) {
-                $raw = trim((string) ($site->emails ?? ''));
-                if ($raw === '') $raw = trim((string) ($site->email ?? ''));
+                $raw = trim((string) ($site->emails ?? '')) . ',' . trim((string) ($site->email ?? ''));
                 foreach (preg_split('/[,;\\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY) as $part) {
                     $email = strtolower(sanitize_email($part));
                     if (!is_email($email)) continue;
