@@ -178,7 +178,15 @@ final class UAPM_Payments {
             }
         }
 
-        $rate = ($manager_id && $email) ? self::get_manager_commission($manager_id, $email) : 0;
+        // Link a Pay Box request to the signed 30-day referral attribution.
+        if (!$manager_id && class_exists('UAPM_Referrals')) {
+            $manager_id = UAPM_Referrals::attributed_partner_id($email);
+        }
+        if ($manager_id && class_exists('UAPM_Referrals')) {
+            $rate = UAPM_Referrals::get_commission_rate($manager_id, $project_id);
+        } else {
+            $rate = ($manager_id && $email) ? self::get_manager_commission($manager_id, $email) : 0;
+        }
         $now = current_time('mysql');
 
         $inserted = $wpdb->insert(self::payments_table(), array(
@@ -328,6 +336,11 @@ final class UAPM_Payments {
         }
 
         $wpdb->query('COMMIT');
+
+        // Keep manual/Privat receipts in the same partner ledger as Freemius sales.
+        if (!empty($payment->manager_id) && class_exists('UAPM_Referrals')) {
+            UAPM_Referrals::record_manual_payment($payment, $transaction_id, $amount, $rate);
+        }
 
         self::log((int) $payment->project_id, 'payment_receipt_recorded', 'Отримано ' . number_format($amount, 2, '.', '') . ' ' . $payment->currency . ' за платіж #' . $payment_id . '.');
 
