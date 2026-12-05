@@ -338,6 +338,9 @@ class UAPM_Referrals {
             $target = esc_url_raw($project->website_url);
         } elseif ($project && !empty($project->documentation_url)) {
             $target = esc_url_raw($project->documentation_url);
+        } elseif (!$project) {
+            $collection_url = get_option('uapm_ref_collection_url', home_url('/'));
+            $target = wp_validate_redirect($collection_url, home_url('/'));
         }
 
         wp_safe_redirect($target, 302);
@@ -835,7 +838,7 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 <p style="background:#dcfce7;color:#166534;padding:10px;border-radius:6px">Вітаємо! Ваш партнерський акаунт активовано.</p>
             <?php endif; ?>
 
-            <p>Загальне посилання: <input type="text" readonly value="<?php echo esc_attr(home_url('/r' . $uid)); ?>" onclick="this.select()" style="width:320px;max-width:100%"></p>
+            <p><strong>Загальне посилання на каталог продуктів:</strong> <input type="text" readonly value="<?php echo esc_attr(home_url('/r' . $uid)); ?>" onclick="this.select()" style="width:320px;max-width:100%"><br><small>Веде на каталог, адресу якого налаштував адміністратор. Також можна ділитися окремими посиланнями на продукти нижче.</small></p>
 
             <div class="uapm-partner-stats">
                 <div class="uapm-partner-stat"><span>Переходи</span><strong><?php echo (int) $summary['visits']; ?></strong></div>
@@ -943,9 +946,14 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         $min = max(1, (float) str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['min_payout_uah'] ?? '1000'))));
         $day = min(28, max(1, absint($_POST['payout_day'] ?? 25)));
         $default_commission = min(100, max(0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['default_commission'] ?? '0')))));
+        $collection_url = esc_url_raw(wp_unslash($_POST['collection_url'] ?? home_url('/')));
+        if (!$collection_url || !wp_validate_redirect($collection_url, false)) {
+            $collection_url = home_url('/');
+        }
         update_option('uapm_ref_min_payout_uah', $min, false);
         update_option('uapm_ref_payout_day', $day, false);
         update_option('uapm_default_commission', $default_commission, false);
+        update_option('uapm_ref_collection_url', $collection_url, false);
         wp_safe_redirect(add_query_arg(array('page' => 'uapm-referrals', 'saved' => 'settings'), admin_url('admin.php')));
         exit;
     }
@@ -1163,6 +1171,7 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         echo '<label style="margin-right:16px">Мінімальний поріг виплати (грн): <input type="number" min="1" step="1" name="min_payout_uah" value="' . esc_attr((string) $min_payout) . '" style="width:110px"></label>';
         echo '<label style="margin-right:16px">День виплат (число місяця): <input type="number" min="1" max="28" name="payout_day" value="' . (int) $payout_day . '" style="width:70px"></label>';
         echo '<label style="margin-right:16px">Загальна комісія системи (%): <input type="number" min="0" max="100" step="0.5" name="default_commission" value="' . esc_attr((string) get_option('uapm_default_commission', 0)) . '" style="width:85px"></label>';
+        echo '<p><label>Адреса каталогу для загального партнерського посилання: <input type="url" name="collection_url" value="' . esc_attr((string) get_option('uapm_ref_collection_url', home_url('/'))) . '" class="regular-text"></label></p>';
         submit_button('Зберегти параметри', 'secondary', 'submit', false);
         echo '</form>';
 
