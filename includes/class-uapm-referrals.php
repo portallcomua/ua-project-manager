@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 
 class UAPM_Referrals {
 
-    const DB_VERSION = '1.1.0';
+    const DB_VERSION = '1.2.0';
     const COOKIE_NAME = 'uapm_ref';
 
     public static function init() {
@@ -45,6 +45,7 @@ class UAPM_Referrals {
             'partner_rates' => $wpdb->prefix . 'uapm_referral_partner_rates',
             'events'   => $wpdb->prefix . 'uapm_referral_events',
             'payouts'  => $wpdb->prefix . 'uapm_referral_payouts',
+            'allocations' => $wpdb->prefix . 'uapm_referral_payout_allocations',
         );
         return isset($allowed[$name]) ? $allowed[$name] : '';
     }
@@ -59,6 +60,7 @@ class UAPM_Referrals {
         $t_partner_rates = self::table('partner_rates');
         $t_events   = self::table('events');
         $t_payouts  = self::table('payouts');
+        $t_allocations = self::table('allocations');
 
         $sql = array(
             "CREATE TABLE {$t_partners} (
@@ -121,6 +123,15 @@ class UAPM_Referrals {
                 KEY payout_id (payout_id)
             ) {$charset};",
 
+            "CREATE TABLE {$t_allocations} (
+                payout_id bigint(20) unsigned NOT NULL,
+                event_id bigint(20) unsigned NOT NULL,
+                amount_uah decimal(18,2) NOT NULL DEFAULT 0.00,
+                created_at datetime NOT NULL,
+                PRIMARY KEY  (payout_id,event_id),
+                KEY event_id (event_id)
+            ) {$charset};",
+
             "CREATE TABLE {$t_payouts} (
                 id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
                 partner_user_id bigint(20) unsigned NOT NULL,
@@ -148,6 +159,11 @@ class UAPM_Referrals {
         if (false === get_option('uapm_ref_payout_day', false)) {
             add_option('uapm_ref_payout_day', 25, '', false);
         }
+
+        // Migrate old all-at-once payouts into the allocation ledger exactly once.
+        $wpdb->query("INSERT IGNORE INTO {$t_allocations} (payout_id,event_id,amount_uah,created_at)
+            SELECT payout_id,id,commission_uah,created_at FROM {$t_events}
+            WHERE payout_id > 0 AND event_type = 'sale'");
 
         update_option('uapm_referrals_db_version', self::DB_VERSION, false);
     }
@@ -664,8 +680,16 @@ class UAPM_Referrals {
             "SELECT COALESCE(SUM(commission_uah), 0) FROM {$t_events} WHERE partner_user_id = %d AND event_type = 'sale' AND status = 'approved'",
             $user_id
         ));
+        $t_allocations = self::table('allocations');
         $unpaid = (float) $wpdb->get_var($wpdb->prepare(
-            "SELECT COALESCE(SUM(commission_uah), 0) FROM {$t_events} WHERE partner_user_id = %d AND event_type = 'sale' AND status = 'approved' AND payout_id = 0",
+            "SELECT COALESCE(SUM(GREATEST(e.commission_uah - COALESCE(a.paid_amount, 0), 0)), 0)
+             FROM {$t_events} e
+             LEFT JOIN (
+                SELECT event_id, SUM(amount_uah) AS paid_amount
+                FROM {$t_allocations}
+                GROUP BY event_id
+             ) a ON a.event_id = e.id
+             WHERE e.partner_user_id = %d AND e.event_type = 'sale' AND e.status = 'approved'",
             $user_id
         ));
         $paid = (float) $wpdb->get_var($wpdb->prepare(
@@ -873,6 +897,28 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 </p>
                 <button type="submit" class="button button-primary">Зберегти реквізити</button>
             </form>
+
+            <?php
+            $my_payouts = $wpdb->get_results($wpdb->prepare(
+                "SELECT * FROM " . self::table('payouts') . " WHERE partner_user_id = %d ORDER BY paid_at DESC, id DESC LIMIT 50",
+                $uid
+            ));
+            ?>
+            <h2>Історія моїх виплат</h2>
+            <table class="uapm-partner-table">
+                <thead><tr><th>Дата</th><th>Сума</th><th>Спосіб</th><th>Примітка</th></tr></thead>
+                <tbody>
+                <?php foreach ((array) $my_payouts as $payout) : ?>
+                    <tr>
+                        <td><?php echo esc_html($payout->paid_at); ?></td>
+                        <td><strong><?php echo esc_html(number_format_i18n((float) $payout->amount_uah, 2)); ?> грн</strong></td>
+                        <td><?php echo esc_html($payout->payout_method === 'cash' ? 'Готівка' : $payout->payout_method); ?></td>
+                        <td><?php echo esc_html(trim($payout->payout_details . ' ' . $payout->reference)); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                <?php if (!$my_payouts) : ?><tr><td colspan="4">Виплат поки немає.</td></tr><?php endif; ?>
+                </tbody>
+            </table>
         </div>
         <?php
         return ob_get_clean();
@@ -986,21 +1032,48 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         if (!$partner) {
             wp_die('Партнера не знайдено.');
         }
+
         $t_events = self::table('events');
-        $unpaid = (float) $wpdb->get_var($wpdb->prepare(
-            "SELECT COALESCE(SUM(commission_uah), 0) FROM {$t_events} WHERE partner_user_id = %d AND event_type = 'sale' AND status = 'approved' AND payout_id = 0",
+        $t_allocations = self::table('allocations');
+        $requested = round((float) str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['amount_uah'] ?? '0'))), 2);
+        $method = sanitize_key(wp_unslash($_POST['payout_method'] ?? 'card'));
+        if (!in_array($method, array('cash', 'card', 'monobank', 'privat24', 'iban'), true)) {
+            $method = 'card';
+        }
+        if ($requested <= 0) {
+            wp_die('Вкажіть суму виплати більше нуля.');
+        }
+
+        $wpdb->query('START TRANSACTION');
+        $events = $wpdb->get_results($wpdb->prepare(
+            "SELECT e.*, COALESCE(a.paid_amount, 0) AS paid_amount
+             FROM {$t_events} e
+             LEFT JOIN (
+                SELECT event_id, SUM(amount_uah) AS paid_amount
+                FROM {$t_allocations}
+                GROUP BY event_id
+             ) a ON a.event_id = e.id
+             WHERE e.partner_user_id = %d AND e.event_type = 'sale' AND e.status = 'approved'
+             ORDER BY e.created_at ASC, e.id ASC
+             FOR UPDATE",
             $partner_uid
         ));
-        if ($unpaid <= 0) {
-            wp_safe_redirect(add_query_arg(array('page' => 'uapm-referrals', 'saved' => 'nothing_due'), admin_url('admin.php')));
-            exit;
+        $available = 0.0;
+        foreach ((array) $events as $event) {
+            $available += max(0, (float) $event->commission_uah - (float) $event->paid_amount);
         }
+        $available = round($available, 2);
+        if ($requested > $available + 0.001) {
+            $wpdb->query('ROLLBACK');
+            wp_die('Сума виплати перевищує доступний залишок: ' . esc_html(number_format_i18n($available, 2)) . ' грн.');
+        }
+
         $now = current_time('mysql');
         $wpdb->insert(self::table('payouts'), array(
             'partner_user_id' => $partner_uid,
-            'amount_uah'      => round($unpaid, 2),
-            'payout_method'   => $partner->payout_method,
-            'payout_details'  => $partner->payout_details,
+            'amount_uah'      => $requested,
+            'payout_method'   => $method,
+            'payout_details'  => sanitize_textarea_field(wp_unslash($_POST['payout_details'] ?? $partner->payout_details)),
             'reference'       => sanitize_text_field(wp_unslash($_POST['reference'] ?? '')),
             'status'          => 'paid',
             'paid_by'         => get_current_user_id(),
@@ -1008,12 +1081,34 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
             'created_at'      => $now,
         ));
         $payout_id = (int) $wpdb->insert_id;
-        if ($payout_id) {
-            $wpdb->query($wpdb->prepare(
-                "UPDATE {$t_events} SET payout_id = %d WHERE partner_user_id = %d AND event_type = 'sale' AND status = 'approved' AND payout_id = 0",
-                $payout_id, $partner_uid
-            ));
+        if (!$payout_id) {
+            $wpdb->query('ROLLBACK');
+            wp_die('Не вдалося зберегти виплату.');
         }
+
+        $remaining = $requested;
+        foreach ((array) $events as $event) {
+            if ($remaining <= 0.001) {
+                break;
+            }
+            $event_due = max(0, (float) $event->commission_uah - (float) $event->paid_amount);
+            if ($event_due <= 0) {
+                continue;
+            }
+            $allocated = min($remaining, $event_due);
+            $wpdb->insert($t_allocations, array(
+                'payout_id' => $payout_id,
+                'event_id' => (int) $event->id,
+                'amount_uah' => number_format($allocated, 2, '.', ''),
+                'created_at' => $now,
+            ));
+            $remaining = round($remaining - $allocated, 2);
+        }
+        if ($remaining > 0.001) {
+            $wpdb->query('ROLLBACK');
+            wp_die('Не вдалося повністю розподілити суму виплати. Операцію скасовано.');
+        }
+        $wpdb->query('COMMIT');
 
         wp_safe_redirect(add_query_arg(array('page' => 'uapm-referrals', 'saved' => 'paid'), admin_url('admin.php')));
         exit;
@@ -1052,6 +1147,7 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 'rates'       => 'Комісії та промо-матеріали по проєктах збережено.',
                 'partner_rates' => 'Індивідуальні ставки партнерів збережено.',
                 'paid'        => 'Виплату партнеру зафіксовано.',
+                'invalid_amount' => 'Перевірте суму виплати.',
                 'nothing_due' => 'Немає несплаченої комісії для цього партнера.',
             );
             if (isset($map[$msg])) {
@@ -1146,12 +1242,15 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
             echo '<td>' . $badge . '</td>';
             echo '<td>';
             if ($summary['unpaid_uah'] > 0) {
-                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" onsubmit="return confirm(\'Позначити всю накопичену комісію як виплачену?\');">';
+                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
                 echo '<input type="hidden" name="action" value="uapm_ref_mark_paid">';
                 echo '<input type="hidden" name="partner_user_id" value="' . $uid . '">';
                 wp_nonce_field('uapm_ref_mark_paid_' . $uid);
-                echo '<input type="text" name="reference" placeholder="Коментар / № транзакції" style="width:150px;margin-bottom:4px"><br>';
-                echo '<button type="submit" class="button button-small button-primary">Позначити виплаченим</button>';
+                echo '<input type="number" name="amount_uah" min="0.01" max="' . esc_attr((string) $summary['unpaid_uah']) . '" step="0.01" value="' . esc_attr(number_format((float) $summary['unpaid_uah'], 2, '.', '')) . '" style="width:105px;margin-bottom:4px" required>';
+                echo '<select name="payout_method" style="max-width:125px;margin-bottom:4px"><option value="cash">Готівка</option><option value="card">На картку</option><option value="monobank">Monobank</option><option value="privat24">Приват24</option><option value="iban">IBAN</option></select><br>';
+                echo '<input type="text" name="payout_details" value="' . esc_attr((string) $partner->payout_details) . '" placeholder="Реквізити / примітка" style="width:180px;margin-bottom:4px"><br>';
+                echo '<input type="text" name="reference" placeholder="Коментар / № транзакції" style="width:180px;margin-bottom:4px"><br>';
+                echo '<button type="submit" class="button button-small button-primary">Зафіксувати виплату</button>';
                 echo '</form>';
             } else {
                 echo '—';
@@ -1161,6 +1260,19 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         }
         if (!$partners) {
             echo '<tr><td colspan="9">Партнерів поки немає.</td></tr>';
+        }
+        echo '</tbody></table>';
+
+        // Payout history is visible to administrators and partners.
+        $payout_history = $wpdb->get_results("SELECT * FROM " . self::table('payouts') . " ORDER BY paid_at DESC, id DESC LIMIT 100");
+        echo '<h2>Історія виплат партнерам</h2>';
+        echo '<table class="widefat striped"><thead><tr><th>Дата</th><th>Партнер</th><th>Сума</th><th>Спосіб</th><th>Реквізити / примітка</th><th>Коментар</th></tr></thead><tbody>';
+        foreach ((array) $payout_history as $payout) {
+            $payout_user = get_userdata((int) $payout->partner_user_id);
+            echo '<tr><td>' . esc_html($payout->paid_at) . '</td><td>' . esc_html($payout_user ? $payout_user->display_name : ('#' . (int) $payout->partner_user_id)) . '</td><td><strong>' . esc_html(number_format_i18n((float) $payout->amount_uah, 2)) . ' грн</strong></td><td>' . esc_html($payout->payout_method === 'cash' ? 'Готівка' : $payout->payout_method) . '</td><td>' . esc_html((string) $payout->payout_details) . '</td><td>' . esc_html((string) $payout->reference) . '</td></tr>';
+        }
+        if (!$payout_history) {
+            echo '<tr><td colspan="6">Виплат поки немає.</td></tr>';
         }
         echo '</tbody></table>';
 
