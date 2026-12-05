@@ -796,11 +796,16 @@ final class UAPM_Admin {
         return current_user_can('uapm_manage_payments') || current_user_can('manage_options');
     }
 
-    public static function render_breadcrumb($section, $page = '') {
+    public static function render_breadcrumb($section, $page = '', $section_url = '') {
         echo '<nav class="uapm-breadcrumb" aria-label="Навігація" style="margin:4px 0 10px;font-size:13px;color:#50575e">';
         echo '<a href="' . esc_url(admin_url('admin.php?page=uapm')) . '">UA Project Manager</a>';
         if ($section !== '') {
-            echo ' <span aria-hidden="true">/</span> <span>' . esc_html($section) . '</span>';
+            echo ' <span aria-hidden="true">/</span> ';
+            if ($section_url !== '') {
+                echo '<a href="' . esc_url($section_url) . '">' . esc_html($section) . '</a>';
+            } else {
+                echo '<span>' . esc_html($section) . '</span>';
+            }
         }
         if ($page !== '') {
             echo ' <span aria-hidden="true">/</span> <strong>' . esc_html($page) . '</strong>';
