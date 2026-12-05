@@ -318,7 +318,6 @@ class UPB_Admin {
 			return;
 		}
 		$services = UPB_Services::all();
-		ksort( $services );
 		// Групуємо лише точні дублі назв без втрати записів
 		$groups = array();
 		foreach ( $services as $service_id => $service ) {
@@ -341,7 +340,15 @@ class UPB_Admin {
 			if ( $duplicate_ids ) { $primary['_uapm_duplicate_ids'] = $duplicate_ids; }
 			$services[ $primary_id ] = $primary;
 		}
-		ksort( $services );
+		uasort( $services, static function ( $a, $b ) {
+			$an = trim( (string) ( $a['name'] ?? '' ) );
+			$bn = trim( (string) ( $b['name'] ?? '' ) );
+			if ( function_exists( 'mb_strtolower' ) ) {
+				$an = mb_strtolower( $an, 'UTF-8' );
+				$bn = mb_strtolower( $bn, 'UTF-8' );
+			}
+			return strnatcasecmp( $an, $bn );
+		} );
 		$nbu = UPB_Freemius::nbu_usd_rate();
 		?>
 		<div class="wrap upb-wrap">
@@ -367,7 +374,7 @@ class UPB_Admin {
 				?>
 					<tr>
 						<td><strong><?php echo (int) $id; ?></strong></td>
-						<td><?php echo esc_html( $s['name'] ); ?><?php if ( ! empty( $s['slug'] ) ) : ?><br><span class="upb-id"><?php echo esc_html( $s['slug'] ); ?></span><?php endif; ?><?php if ( ! $fs_ok && ! $pk_ok ) : ?><br><strong style="color:#b32d2e">⚠️ Оплату не налаштовано</strong><?php endif; ?><?php if ( ! empty( $s['_uapm_duplicate_ids'] ) ) : ?><br><small>Збережені дублікати: <?php foreach ( $s['_uapm_duplicate_ids'] as $duplicate_id ) : ?><a href="<?php echo esc_url( self::url( 'uapm-paybox-services', array( 'action' => 'edit', 'id' => (int) $duplicate_id ) ) ); ?>">#<?php echo (int) $duplicate_id; ?></a> <?php endforeach; ?></small><?php endif; ?></td>
+						<td><a href="<?php echo esc_url( self::url( 'uapm-paybox-services', array( 'action' => 'edit', 'id' => (int) $id ) ) ); ?>"><strong><?php echo esc_html( $s['name'] ); ?></strong></a><?php if ( ! empty( $s['slug'] ) ) : ?><br><span class="upb-id"><?php echo esc_html( $s['slug'] ); ?></span><?php endif; ?><?php if ( ! $fs_ok && ! $pk_ok ) : ?><br><strong style="color:#b32d2e">⚠️ Оплату не налаштовано</strong><?php endif; ?><?php if ( ! empty( $s['_uapm_duplicate_ids'] ) ) : ?><br><small>Збережені дублікати: <?php foreach ( $s['_uapm_duplicate_ids'] as $duplicate_id ) : ?><a href="<?php echo esc_url( self::url( 'uapm-paybox-services', array( 'action' => 'edit', 'id' => (int) $duplicate_id ) ) ); ?>">#<?php echo (int) $duplicate_id; ?></a> <?php endforeach; ?></small><?php endif; ?></td>
 						<td><?php echo esc_html( ( $s['service_type'] ?? 'license' ) === 'advertising' ? 'Реклама' : 'PRO / ліцензія' ); ?></td>
 						<td><?php echo esc_html( $s['price'] ); ?></td>
 						<td><?php echo $methods ? esc_html( implode( ' + ', $methods ) ) : '—'; ?></td>
@@ -404,7 +411,7 @@ class UPB_Admin {
 		}
 		?>
 		<div class="wrap upb-wrap">
-			<?php if ( class_exists( '\\UAPM_Admin' ) ) { \UAPM_Admin::render_breadcrumb( 'Оплати', $id ? 'Редагувати послугу #' . (int) $id : 'Нова послуга' ); } ?>
+			<?php if ( class_exists( '\\UAPM_Admin' ) ) { \UAPM_Admin::render_breadcrumb( 'Оплати', $id ? 'Редагувати послугу #' . (int) $id : 'Нова послуга', self::url( 'uapm-paybox-services' ) ); } ?>
 			<h1><?php echo $id ? 'Редагувати послугу #' . (int) $id : 'Нова послуга'; ?></h1>
 			<?php self::notice(); ?>
 
