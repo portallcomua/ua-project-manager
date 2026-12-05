@@ -150,7 +150,7 @@ class UAPM_Mailings {
 
             $has_bl = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($blacklist))) === $blacklist;
             $sites = $wpdb->get_results($wpdb->prepare(
-                "SELECT domain, url, title, email, emails FROM {$sites_table} WHERE list_id=%d AND (email <> '' OR emails <> '') ORDER BY domain ASC",
+                "SELECT domain, url, title, cms, version, latest, email, emails FROM {$sites_table} WHERE list_id=%d AND (email <> '' OR emails <> '') ORDER BY domain ASC",
                 $list_id
             ));
 
@@ -168,6 +168,9 @@ class UAPM_Mailings {
                             'domain' => sanitize_text_field((string) ($site->domain ?? '')),
                             'url' => esc_url_raw((string) ($site->url ?? '')),
                             'site_title' => sanitize_text_field((string) ($site->title ?? '')),
+                            'cms' => sanitize_text_field((string) ($site->cms ?? '')),
+                            'version' => sanitize_text_field((string) ($site->version ?? '')),
+                            'latest_version' => sanitize_text_field((string) ($site->latest ?? '')),
                         );
                     }
                 }
@@ -322,6 +325,9 @@ class UAPM_Mailings {
                 '{url}' => $recipient_url,
                 '{site_title}' => esc_html($recipient_title),
                 '{site}' => esc_html($recipient_title),
+                '{cms}' => esc_html(sanitize_text_field($recipient->cms ?? '')),
+                '{version}' => esc_html(sanitize_text_field($recipient->version ?? '')),
+                '{latest_version}' => esc_html(sanitize_text_field($recipient->latest_version ?? '')),
             );
             $subject = strtr((string) $mailing->subject, $replacements);
             $subject = preg_replace('/[\\r\\n]+/', ' ', $subject);
