@@ -835,12 +835,14 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 <thead><tr><th>Проєкт</th><th>Комісія</th><th>Реферальне посилання</th><th>Промо-текст</th></tr></thead>
                 <tbody>
                 <?php foreach ((array) $projects as $project) :
-                    $rate = self::rate_for_project((int) $project->id);
+                    $rate = self::rate_for_project((int) $project->id, $uid);
                     if (empty($rate['is_active']) || (float) $rate['commission_percent'] <= 0) {
                         continue;
                     }
+                    $project_promo = self::rate_for_project((int) $project->id);
+                    $promo_text = isset($rate['promo_text']) ? (string) $rate['promo_text'] : (string) ($project_promo['promo_text'] ?? '');
                     $ref_link = home_url('/r' . $uid . '/' . $project->slug);
-                    $promo = str_replace('{{REF_LINK}}', $ref_link, (string) $rate['promo_text']);
+                    $promo = str_replace('{{REF_LINK}}', $ref_link, $promo_text);
                 ?>
                     <tr>
                         <td><strong><?php echo esc_html($project->name); ?></strong></td>
