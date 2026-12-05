@@ -463,9 +463,6 @@ class UAPM_Referrals {
             return false;
         }
         $partner_uid = absint($payment->manager_id);
-        if ($partner_uid === get_current_user_id() && get_current_user_id()) {
-            return false;
-        }
         $partner = self::ensure_partner($partner_uid);
         if (!$partner || $partner->status !== 'active') {
             return false;
@@ -581,7 +578,7 @@ class UAPM_Referrals {
             ));
         }
 
-        if (!$partner_uid) {
+        if (!$partner_uid || (get_current_user_id() && get_current_user_id() === $partner_uid)) {
             return false;
         }
 
@@ -897,8 +894,10 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         check_admin_referer('uapm_ref_settings');
         $min = max(1, (float) str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['min_payout_uah'] ?? '1000'))));
         $day = min(28, max(1, absint($_POST['payout_day'] ?? 25)));
+        $default_commission = min(100, max(0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['default_commission'] ?? '0')))));
         update_option('uapm_ref_min_payout_uah', $min, false);
         update_option('uapm_ref_payout_day', $day, false);
+        update_option('uapm_default_commission', $default_commission, false);
         wp_safe_redirect(add_query_arg(array('page' => 'uapm-referrals', 'saved' => 'settings'), admin_url('admin.php')));
         exit;
     }
@@ -1029,6 +1028,11 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         $today_day = (int) current_time('j');
 
         $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
+        // Ensure registered UAPM managers are available for individual commission settings.
+        $manager_ids = get_users(array('role' => 'uapm_manager', 'fields' => 'ID', 'number' => 500));
+        foreach ((array) $manager_ids as $manager_id) {
+            self::ensure_partner($manager_id);
+        }
         $partners = $wpdb->get_results("SELECT * FROM " . self::table('partners') . " ORDER BY id DESC");
         $recent_events = $wpdb->get_results("SELECT * FROM " . self::table('events') . " ORDER BY id DESC LIMIT 40");
 
@@ -1060,6 +1064,7 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         wp_nonce_field('uapm_ref_settings');
         echo '<label style="margin-right:16px">Мінімальний поріг виплати (грн): <input type="number" min="1" step="1" name="min_payout_uah" value="' . esc_attr((string) $min_payout) . '" style="width:110px"></label>';
         echo '<label style="margin-right:16px">День виплат (число місяця): <input type="number" min="1" max="28" name="payout_day" value="' . (int) $payout_day . '" style="width:70px"></label>';
+        echo '<label style="margin-right:16px">Загальна комісія системи (%): <input type="number" min="0" max="100" step="0.5" name="default_commission" value="' . esc_attr((string) get_option('uapm_default_commission', 0)) . '" style="width:85px"></label>';
         submit_button('Зберегти параметри', 'secondary', 'submit', false);
         echo '</form>';
 
