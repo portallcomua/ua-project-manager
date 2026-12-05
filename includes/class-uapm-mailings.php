@@ -49,6 +49,7 @@ class UAPM_Mailings {
             recipient_count int(10) unsigned NOT NULL DEFAULT 0,
             sent_count int(10) unsigned NOT NULL DEFAULT 0,
             failed_count int(10) unsigned NOT NULL DEFAULT 0,
+            last_email varchar(255) NOT NULL DEFAULT '',
             created_by bigint(20) unsigned NOT NULL DEFAULT 0,
             created_at datetime NOT NULL,
             sent_at datetime NULL,
@@ -171,7 +172,11 @@ class UAPM_Mailings {
                     }
                 }
             }
-            return array_values($recipients);
+            $recipients = array_values($recipients);
+            usort($recipients, static function ($a, $b) {
+                return strcmp((string) $a->email, (string) $b->email);
+            });
+            return $recipients;
         }
 
         if (0 === strpos($source, 'cmsfc_list:')) {
@@ -262,10 +267,17 @@ class UAPM_Mailings {
         }
 
         $recipients = self::get_recipients(absint($mailing->project_id), isset($mailing->target_filter) ? $mailing->target_filter : 'customers');
-        $sent = 0;
-        $failed = 0;
+        if (!$recipients) {
+            wp_safe_redirect(add_query_arg(array('page' => 'uapm-mailings', 'uapm_empty' => '1'), admin_url('admin.php')));
+            exit;
+        }
+
+        $last_email = strtolower(sanitize_email((string) ($mailing->last_email ?? '')));
+        $sent = absint($mailing->sent_count);
+        $failed = absint($mailing->failed_count);
+        $paused = false;
         $headers = function_exists('UAPM\\WebFinder\\cmsf_mail_headers')
-            ? UAPM\WebFinder\cmsf_mail_headers(true)
+            ? UAPM\\WebFinder\\cmsf_mail_headers(true)
             : array(
                 'Content-Type: text/html; charset=UTF-8',
                 'From: ' . str_replace(array('<', '>', "\r", "\n"), '', get_bloginfo('name') ?: 'UA Server') . ' <support@uaserver.pp.ua>',
@@ -273,19 +285,25 @@ class UAPM_Mailings {
             );
 
         foreach ($recipients as $recipient) {
-            $email = sanitize_email($recipient->email);
+            $email = strtolower(sanitize_email($recipient->email));
+            if ($last_email !== '' && strcmp($email, $last_email) <= 0) {
+                continue;
+            }
 
             if (!is_email($email)) {
                 $failed++;
                 continue;
             }
-            if (function_exists('UAPM\\WebFinder\\cmsf_contact_is_blocked') && UAPM\WebFinder\cmsf_contact_is_blocked($email)) {
+            if (function_exists('UAPM\\WebFinder\\cmsf_contact_is_blocked') && UAPM\\WebFinder\\cmsf_contact_is_blocked($email)) {
                 $failed++;
+                $last_email = $email;
+                $wpdb->update(self::table_name(), array('last_email' => $last_email, 'sent_count' => $sent, 'failed_count' => $failed), array('id' => $id));
                 continue;
             }
             if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_check')) {
-                $limit_check = UAPM\WebFinder\cmsf_rate_limit_check();
+                $limit_check = UAPM\\WebFinder\\cmsf_rate_limit_check();
                 if (is_wp_error($limit_check)) {
+                    $paused = true;
                     break;
                 }
             }
@@ -307,36 +325,43 @@ class UAPM_Mailings {
             $subject = strtr((string) $mailing->subject, $replacements);
             $subject = preg_replace('/[\\r\\n]+/', ' ', $subject);
             $message = strtr((string) $mailing->message, $replacements);
+            $body = wpautop($message);
+            if (function_exists('UAPM\\WebFinder\\cmsf_mail_body')) {
+                $body = UAPM\\WebFinder\\cmsf_mail_body($body, true);
+            }
 
-            if (wp_mail(
-                $email,
-                $subject,
-                wpautop($message),
-                $headers
-            )) {
+            if (wp_mail($email, $subject, $body, $headers)) {
                 $sent++;
                 if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_record')) {
-                    UAPM\WebFinder\cmsf_rate_limit_record(1);
+                    UAPM\\WebFinder\\cmsf_rate_limit_record(1);
                 }
             } else {
                 $failed++;
             }
+
+            // Save progress after every recipient so a rate-limited campaign can safely resume.
+            $last_email = $email;
+            $wpdb->update(self::table_name(), array(
+                'last_email' => $last_email,
+                'sent_count' => $sent,
+                'failed_count' => $failed,
+                'recipient_count' => count($recipients),
+            ), array('id' => $id));
         }
 
-        global $wpdb;
-
         $wpdb->update(self::table_name(), array(
-            'status' => 'sent',
+            'status' => $paused ? 'paused' : 'sent',
             'recipient_count' => count($recipients),
             'sent_count' => $sent,
             'failed_count' => $failed,
-            'sent_at' => current_time('mysql'),
+            'sent_at' => $paused ? null : current_time('mysql'),
         ), array('id' => $id));
 
         wp_safe_redirect(add_query_arg(array(
             'page' => 'uapm-mailings',
             'uapm_sent' => $sent,
             'uapm_failed' => $failed,
+            'uapm_paused' => $paused ? '1' : '0',
         ), admin_url('admin.php')));
         exit;
     }
@@ -384,7 +409,13 @@ class UAPM_Mailings {
         echo '<h1>Розсилки проєктів</h1>';
 
         if (isset($_GET['uapm_sent'])) {
-            echo '<div class="notice notice-success"><p>Відправлено: ' . absint($_GET['uapm_sent']) . '; помилок: ' . absint($_GET['uapm_failed'] ?? 0) . '.</p></div>';
+            echo '<div class="notice notice-success"><p>Надіслано всього: ' . absint($_GET['uapm_sent']) . '; помилок: ' . absint($_GET['uapm_failed'] ?? 0) . '.</p></div>';
+        }
+        if (!empty($_GET['uapm_paused'])) {
+            echo '<div class="notice notice-warning"><p>Досягнуто ліміт Finder. Прогрес збережено; натисніть «Продовжити» після поновлення ліміту.</p></div>';
+        }
+        if (!empty($_GET['uapm_empty'])) {
+            echo '<div class="notice notice-error"><p>У вибраному списку не знайдено жодної коректної адреси для розсилки.</p></div>';
         }
 
         if (isset($_GET['uapm_error'])) {
@@ -455,7 +486,7 @@ class UAPM_Mailings {
                     echo '<input type="hidden" name="action" value="uapm_send_mailing">';
                     echo '<input type="hidden" name="mailing_id" value="' . absint($mailing->id) . '">';
                     wp_nonce_field('uapm_send_mailing');
-                    submit_button('Відправити', 'secondary small', 'submit', false);
+                    submit_button($mailing->status === 'paused' ? 'Продовжити' : 'Відправити', 'secondary small', 'submit', false);
                     echo '</form>';
                 } else {
                     echo 'Завершено';
