@@ -182,6 +182,9 @@ final class UAPM_Payments {
         if (!$manager_id && class_exists('UAPM_Referrals')) {
             $manager_id = UAPM_Referrals::attributed_partner_id($email);
         }
+        if ($manager_id && get_current_user_id() && get_current_user_id() === $manager_id) {
+            $manager_id = 0;
+        }
         if ($manager_id && class_exists('UAPM_Referrals')) {
             // Preserve legacy customer-specific overrides; otherwise use the shared hierarchy.
             $legacy_rate = null;
