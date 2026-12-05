@@ -253,6 +253,7 @@ class UAPM_Mailings {
     }
 
     public static function send_mailing() {
+        global $wpdb;
         if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
             wp_die('Недостатньо прав.');
         }
@@ -277,7 +278,7 @@ class UAPM_Mailings {
         $failed = absint($mailing->failed_count);
         $paused = false;
         $headers = function_exists('UAPM\\WebFinder\\cmsf_mail_headers')
-            ? UAPM\\WebFinder\\cmsf_mail_headers(true)
+            ? UAPM\WebFinder\cmsf_mail_headers(true)
             : array(
                 'Content-Type: text/html; charset=UTF-8',
                 'From: ' . str_replace(array('<', '>', "\r", "\n"), '', get_bloginfo('name') ?: 'UA Server') . ' <support@uaserver.pp.ua>',
@@ -294,14 +295,14 @@ class UAPM_Mailings {
                 $failed++;
                 continue;
             }
-            if (function_exists('UAPM\\WebFinder\\cmsf_contact_is_blocked') && UAPM\\WebFinder\\cmsf_contact_is_blocked($email)) {
+            if (function_exists('UAPM\\WebFinder\\cmsf_contact_is_blocked') && UAPM\WebFinder\cmsf_contact_is_blocked($email)) {
                 $failed++;
                 $last_email = $email;
                 $wpdb->update(self::table_name(), array('last_email' => $last_email, 'sent_count' => $sent, 'failed_count' => $failed), array('id' => $id));
                 continue;
             }
             if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_check')) {
-                $limit_check = UAPM\\WebFinder\\cmsf_rate_limit_check();
+                $limit_check = UAPM\WebFinder\cmsf_rate_limit_check();
                 if (is_wp_error($limit_check)) {
                     $paused = true;
                     break;
@@ -327,13 +328,13 @@ class UAPM_Mailings {
             $message = strtr((string) $mailing->message, $replacements);
             $body = wpautop($message);
             if (function_exists('UAPM\\WebFinder\\cmsf_mail_body')) {
-                $body = UAPM\\WebFinder\\cmsf_mail_body($body, true);
+                $body = UAPM\WebFinder\cmsf_mail_body($body, true);
             }
 
             if (wp_mail($email, $subject, $body, $headers)) {
                 $sent++;
                 if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_record')) {
-                    UAPM\\WebFinder\\cmsf_rate_limit_record(1);
+                    UAPM\WebFinder\cmsf_rate_limit_record(1);
                 }
             } else {
                 $failed++;
