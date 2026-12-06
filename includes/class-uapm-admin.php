@@ -866,7 +866,7 @@ final class UAPM_Admin {
         if (!picker) return;
         e.preventDefault();
         if (!window.wp || !wp.media) return;
-        var target = document.querySelector(picker.getAttribute('data-target'));
+        var scope = picker.closest('.upb-wrap'); var target = scope ? scope.querySelector(picker.getAttribute('data-target')) : null;
         if (!target) return;
         var frame = wp.media({title:'Оберіть аудіофайл',library:{type:'audio'},button:{text:'Використати аудіо'},multiple:false});
         frame.on('select', function(){
