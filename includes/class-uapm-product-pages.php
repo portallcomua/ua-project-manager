@@ -197,12 +197,11 @@ final class UAPM_Product_Pages {
         }
         if ($existing && $existing->post_status === 'publish') {
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
-        UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
-        if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
             UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
             UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
+            if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
             return $page_id;
         }
         $post_data = array(
@@ -230,6 +229,7 @@ final class UAPM_Product_Pages {
         UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
         UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
         UAPM_Projects::save_meta($project_id, 'product_page_generated_at', current_time('mysql'));
+        if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
         return absint($saved_id);
     }
 
