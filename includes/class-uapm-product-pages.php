@@ -15,6 +15,7 @@ final class UAPM_Product_Pages {
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
         add_shortcode('uapm_project_field', array(__CLASS__, 'render_project_field_shortcode'));
         add_action('wp_ajax_uapm_preview_product_description', array(__CLASS__, 'preview_description'));
+        add_action('wp_ajax_uapm_save_product_description', array(__CLASS__, 'save_description'));
     }
 
     public static function on_project_saved($project_id, $data = array()) {
@@ -347,6 +348,19 @@ final class UAPM_Product_Pages {
                 return $html . '</div>';
         }
         return '';
+    }
+
+    public static function save_description() {
+        check_ajax_referer('uapm_save_product_description', 'nonce');
+        if (!current_user_can('manage_options')) wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
+        $project_id = isset($_POST['project_id']) ? absint($_POST['project_id']) : 0;
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) wp_send_json_error(array('message' => 'Проєкт не знайдено.'), 404);
+        $content = isset($_POST['content']) ? wp_kses_post(wp_unslash($_POST['content'])) : '';
+        UAPM_Projects::save_meta($project_id, 'product_description', $content);
+        if (class_exists('UAPM_Product_Pages') && is_callable(array('UAPM_Product_Pages', 'generate'))) UAPM_Product_Pages::generate($project_id);
+        if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
+        wp_send_json_success(array('message' => 'Опис продукту збережено.'));
     }
 
     public static function preview_description() {
