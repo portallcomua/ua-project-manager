@@ -478,6 +478,9 @@ final class UAPM_Code_Inspector {
         UAPM_Projects::save_meta($project_id, 'mailing_text', sanitize_textarea_field($data['mailing_text'] ?? $data['promo_short']));
         UAPM_Projects::save_meta($project_id, 'ai_analysis_model', $model);
         UAPM_Projects::save_meta($project_id, 'ai_analysis_date', current_time('mysql'));
+        if (class_exists('UAPM_Product_Pages') && is_callable(array('UAPM_Product_Pages', 'generate'))) {
+            UAPM_Product_Pages::generate($project_id);
+        }
         if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
         return array('project_id' => $project_id, 'files' => $snapshot['files'], 'model' => $model);
     }
