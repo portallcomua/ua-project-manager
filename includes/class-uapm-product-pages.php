@@ -242,6 +242,12 @@ final class UAPM_Product_Pages {
         $logo = !empty($project->logo_url) ? esc_url($project->logo_url) : '';
         $short = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
         $description = (string) UAPM_Projects::get_meta($project_id, 'product_description', '');
+        $custom_layout = strpos($description, '[uapm_project_field') !== false;
+        if ($custom_layout) {
+            ob_start();
+            echo '<article class="uapm-product-description" style="max-width:100%;line-height:1.65">' . do_shortcode(wp_kses_post($description)) . '</article>';
+            return ob_get_clean();
+        }
         $benefits = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
         $free_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         $pro_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
@@ -264,15 +270,7 @@ final class UAPM_Product_Pages {
         echo '<h1>' . esc_html($project->name) . '</h1>';
         if ($short) echo '<p>' . esc_html($short) . '</p>';
         echo '<div style="clear:both"></div>';
-        if ($description) {
-            $custom_layout = strpos($description, '[uapm_project_field') !== false;
-            if ($custom_layout) {
-                echo '<div class="uapm-product-long-description">' . do_shortcode(wp_kses_post($description)) . '</div>';
-                echo '</article>';
-                return ob_get_clean();
-            }
-            echo '<div class="uapm-product-long-description">' . wp_kses_post($description) . '</div>';
-        }
+        if ($description) echo '<div class="uapm-product-long-description">' . wp_kses_post($description) . '</div>';
         if ($benefits) {
             echo '<h2>' . esc_html(self::label('Переваги PRO', 'PRO benefits')) . '</h2><ul>';
             foreach ($benefits as $benefit) echo '<li>' . esc_html(trim($benefit)) . '</li>';
