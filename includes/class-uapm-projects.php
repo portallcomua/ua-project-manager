@@ -886,6 +886,24 @@ final class UAPM_Projects {
             if (array_key_exists('email_template_id', $data)) {
                 self::save_meta($saved_project_id, 'email_template_id', absint($data['email_template_id']));
             }
+            if (array_key_exists('pro_benefits', $data)) {
+                self::save_meta($saved_project_id, 'pro_benefits', sanitize_textarea_field($data['pro_benefits']));
+            }
+            if (array_key_exists('product_description', $data)) {
+                self::save_meta($saved_project_id, 'product_description', wp_kses_post($data['product_description']));
+            }
+            if (array_key_exists('promo_short', $data)) {
+                self::save_meta($saved_project_id, 'promo_short', sanitize_textarea_field($data['promo_short']));
+            }
+            if (array_key_exists('promo_title', $data)) {
+                self::save_meta($saved_project_id, 'promo_title', sanitize_text_field($data['promo_title']));
+            }
+            if (array_key_exists('product_page_slug', $data)) {
+                self::save_meta($saved_project_id, 'product_page_slug', sanitize_title($data['product_page_slug']));
+            }
+            if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
+                UAPM_Email_Templates::save_project_template($saved_project_id);
+            }
             if (class_exists('UAPM_Product_Pages')) {
                 UAPM_Product_Pages::generate($saved_project_id);
             }
