@@ -898,6 +898,9 @@ final class UAPM_Projects {
             if (array_key_exists('mailing_text', $data)) {
                 self::save_meta($saved_project_id, 'mailing_text', sanitize_textarea_field($data['mailing_text']));
             }
+            if (array_key_exists('mailing_subject', $data)) {
+                self::save_meta($saved_project_id, 'mailing_subject', sanitize_text_field($data['mailing_subject']));
+            }
             if (array_key_exists('promo_title', $data)) {
                 self::save_meta($saved_project_id, 'promo_title', sanitize_text_field($data['promo_title']));
             }
