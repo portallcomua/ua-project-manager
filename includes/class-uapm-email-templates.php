@@ -113,6 +113,35 @@ class UAPM_Email_Templates {
             : false;
     }
 
+    public static function save_project_template($project_id) {
+        $project_id = absint($project_id);
+        $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
+        if (!$project) return false;
+        $key = 'project_' . $project_id;
+        $title = (string) UAPM_Projects::get_meta($project_id, 'promo_title', '');
+        if ($title === '') $title = $project->name;
+        $short = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
+        $benefits = preg_split('/\\r\\n|\\r|\\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
+        $logo = !empty($project->logo_url) ? '<p><img src="' . esc_url($project->logo_url) . '" alt="' . esc_attr($project->name) . '" style="display:block;float:left;max-width:110px;height:auto;margin:0 16px 12px 0"></p>' : '';
+        $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
+        $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $body = $logo . '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#202124"><h2>' . esc_html($title) . '</h2><p>' . esc_html($short) . '</p>';
+        if ($benefits) {
+            $body .= '<h3>Переваги PRO</h3><ul>';
+            foreach ($benefits as $benefit) $body .= '<li>' . esc_html(trim($benefit)) . '</li>';
+            $body .= '</ul>';
+        }
+        if ($page_url) $body .= '<p><a href="' . esc_url($page_url) . '">Детальний опис і придбання</a></p>';
+        if (!empty($contacts['public_contact_name'])) $body .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
+        if (!empty($contacts['public_contact_email'])) $body .= '<p>Email: <a href="mailto:' . esc_attr($contacts['public_contact_email']) . '">' . esc_html($contacts['public_contact_email']) . '</a></p>';
+        if (!empty($contacts['public_contact_phone'])) $body .= '<p>Телефон: ' . esc_html($contacts['public_contact_phone']) . '</p>';
+        if (!empty($contacts['public_contact_url'])) $body .= '<p><a href="' . esc_url($contacts['public_contact_url']) . '">' . esc_html($contacts['public_contact_url']) . '</a></p>';
+        $body .= '</div>';
+        $templates = self::get_all();
+        $templates[$key] = array('name' => sanitize_text_field($project->name . ' — рекламний шаблон'), 'subject' => sanitize_text_field($title), 'body' => wp_kses_post($body));
+        return update_option(self::OPTION_KEY, $templates, false);
+    }
+
     public static function save($template_key, $subject, $body) {
         $template_key = sanitize_key($template_key);
         $templates = self::get_all();
@@ -237,21 +266,22 @@ class UAPM_Email_Templates {
         }
 
         foreach ($defaults as $key => $default) {
-            $item = isset($input[$key]) && is_array($input[$key])
-                ? $input[$key]
-                : array();
-
+            $item = isset($input[$key]) && is_array($input[$key]) ? $input[$key] : array();
             $clean[$key] = array(
                 'name' => isset($item['name']) ? sanitize_text_field($item['name']) : (isset($default['name']) ? $default['name'] : ''),
-                'subject' => isset($item['subject'])
-                    ? sanitize_text_field($item['subject'])
-                    : $default['subject'],
-                'body' => isset($item['body'])
-                    ? wp_kses_post($item['body'])
-                    : $default['body'],
+                'subject' => isset($item['subject']) ? sanitize_text_field($item['subject']) : $default['subject'],
+                'body' => isset($item['body']) ? wp_kses_post($item['body']) : $default['body'],
             );
         }
-
+        foreach ($input as $key => $item) {
+            if (preg_match('/^project_\\d+$/', (string) $key) && is_array($item)) {
+                $clean[$key] = array(
+                    'name' => sanitize_text_field($item['name'] ?? ''),
+                    'subject' => sanitize_text_field($item['subject'] ?? ''),
+                    'body' => wp_kses_post($item['body'] ?? ''),
+                );
+            }
+        }
         return $clean;
     }
 
