@@ -488,7 +488,7 @@ final class UAPM_Code_Inspector {
         check_admin_referer('uapm_generate_project_marketing', 'uapm_ai_nonce');
         $result = self::generate_project_marketing($project_id);
         $url = admin_url('admin.php?page=uapm-projects&edit_project=' . $project_id);
-        if (is_wp_error($result)) $url = add_query_arg('ai_error', rawurlencode($result->get_error_message()), $url);
+        if (is_wp_error($result)) $url = add_query_arg('ai_error', $result->get_error_message(), $url);
         else $url = add_query_arg(array('ai_generated' => 1, 'ai_files' => absint($result['files'])), $url);
         wp_safe_redirect($url);
         exit;
