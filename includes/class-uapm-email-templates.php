@@ -117,11 +117,12 @@ class UAPM_Email_Templates {
         $project_id = absint($project_id);
         $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
         if (!$project) return false;
+
         $key = 'project_' . $project_id;
         $title = (string) UAPM_Projects::get_meta($project_id, 'promo_title', '');
         if ($title === '') $title = $project->name;
         $short = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
-        $benefits = preg_split('/\\r\\n|\\r|\\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
+        $benefits = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
         $logo = !empty($project->logo_url) ? '<p><img src="' . esc_url($project->logo_url) . '" alt="' . esc_attr($project->name) . '" style="display:block;float:left;max-width:110px;height:auto;margin:0 16px 12px 0"></p>' : '';
         $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
         $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
@@ -131,7 +132,17 @@ class UAPM_Email_Templates {
             if ($service && class_exists('\\UAPM\\PayBox\\UPB_Freemius')) {
                 $pricing = \UAPM\PayBox\UPB_Freemius::service_pricing($service);
                 if (!empty($pricing['usd_price'])) {
-                    $price = '
+                    $price = '$' . number_format_i18n((float) $pricing['usd_price'], 2);
+                    if (!empty($pricing['uah_price'])) {
+                        $price .= ' (≈ ' . number_format_i18n((float) $pricing['uah_price'], 0) . ' грн)';
+                    }
+                }
+            }
+        }
+
+        $body = $logo . '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#202124">';
+        $body .= '<h2>' . esc_html($title) . '</h2><p>' . esc_html($short) . '</p>';
+        if ($price) $body .= '<p><strong>Ціна PRO:</strong> ' . esc_html($price) . '</p>';
         if ($benefits) {
             $body .= '<h3>Переваги PRO</h3><ul>';
             foreach ($benefits as $benefit) $body .= '<li>' . esc_html(trim($benefit)) . '</li>';
@@ -143,8 +154,13 @@ class UAPM_Email_Templates {
         if (!empty($contacts['public_contact_phone'])) $body .= '<p>Телефон: ' . esc_html($contacts['public_contact_phone']) . '</p>';
         if (!empty($contacts['public_contact_url'])) $body .= '<p><a href="' . esc_url($contacts['public_contact_url']) . '">' . esc_html($contacts['public_contact_url']) . '</a></p>';
         $body .= '</div>';
+
         $templates = self::get_all();
-        $templates[$key] = array('name' => sanitize_text_field($project->name . ' — рекламний шаблон'), 'subject' => sanitize_text_field($title), 'body' => wp_kses_post($body));
+        $templates[$key] = array(
+            'name' => sanitize_text_field($project->name . ' — рекламний шаблон'),
+            'subject' => sanitize_text_field($title),
+            'body' => wp_kses_post($body),
+        );
         return update_option(self::OPTION_KEY, $templates, false);
     }
 
