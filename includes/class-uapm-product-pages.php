@@ -13,6 +13,7 @@ final class UAPM_Product_Pages {
     public static function init() {
         add_action('admin_post_uapm_generate_product_page', array(__CLASS__, 'handle_generate'));
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
+        add_shortcode('uapm_project_field', array(__CLASS__, 'render_project_field_shortcode'));
     }
 
     public static function on_project_saved($project_id, $data = array()) {
@@ -263,7 +264,15 @@ final class UAPM_Product_Pages {
         echo '<h1>' . esc_html($project->name) . '</h1>';
         if ($short) echo '<p>' . esc_html($short) . '</p>';
         echo '<div style="clear:both"></div>';
-        if ($description) echo '<div class="uapm-product-long-description">' . wp_kses_post($description) . '</div>';
+        if ($description) {
+            $custom_layout = strpos($description, '[uapm_project_field') !== false;
+            if ($custom_layout) {
+                echo '<div class="uapm-product-long-description">' . do_shortcode(wp_kses_post($description)) . '</div>';
+                echo '</article>';
+                return ob_get_clean();
+            }
+            echo '<div class="uapm-product-long-description">' . wp_kses_post($description) . '</div>';
+        }
         if ($benefits) {
             echo '<h2>' . esc_html(self::label('Переваги PRO', 'PRO benefits')) . '</h2><ul>';
             foreach ($benefits as $benefit) echo '<li>' . esc_html(trim($benefit)) . '</li>';
@@ -288,6 +297,57 @@ final class UAPM_Product_Pages {
         }
         echo '</article>';
         return ob_get_clean();
+    }
+
+    public static function render_project_field_shortcode($atts) {
+        $atts = shortcode_atts(array('id' => 0, 'field' => ''), $atts, 'uapm_project_field');
+        $project_id = absint($atts['id']);
+        $field = sanitize_key($atts['field']);
+        $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
+        if (!$project) return '';
+        $logo = !empty($project->logo_url) ? esc_url($project->logo_url) : '';
+        $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        switch ($field) {
+            case 'title':
+                return '<h1>' . esc_html($project->name) . '</h1>';
+            case 'logo':
+                return $logo ? '<img src="' . $logo . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:150px;height:auto">' : '';
+            case 'short':
+                $value = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
+                return $value ? '<p>' . esc_html($value) . '</p>' : '';
+            case 'pro_benefits':
+                $items = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
+                if (!$items) return '';
+                $html = '<ul>';
+                foreach ($items as $item) $html .= '<li>' . esc_html(trim($item)) . '</li>';
+                return $html . '</ul>';
+            case 'price':
+                if (!class_exists('\\UAPM\\PayBox\\UPB_Services') || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) return '';
+                $service = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
+                if (!$service) return '';
+                $pricing = \UAPM\PayBox\UPB_Freemius::service_pricing($service);
+                if (empty($pricing['usd_price'])) return '';
+                $price = '$' . number_format_i18n((float) $pricing['usd_price'], 2);
+                if (!empty($pricing['uah_price'])) $price .= ' (≈ ' . number_format_i18n((float) $pricing['uah_price'], 0) . ' грн)';
+                return '<p><strong>' . esc_html(self::label('Ціна PRO:', 'PRO price:')) . '</strong> ' . esc_html($price) . '</p>';
+            case 'buy_button':
+                return do_shortcode('[upb_pay id="' . esc_attr($project->slug) . '" button="Придбати PRO"]');
+            case 'free_download':
+            case 'pro_download':
+                $meta = 'free_download' === $field ? 'product_page_free_download' : 'product_page_pro_download';
+                $url = (string) UAPM_Projects::get_meta($project_id, $meta, '');
+                if (!$url) return '';
+                $label = 'free_download' === $field ? self::label('Завантажити Free', 'Download Free') : self::label('Завантажити PRO', 'Download PRO');
+                return '<p><a href="' . esc_url($url) . '">' . esc_html($label) . '</a></p>';
+            case 'contacts':
+                $html = '<div class="uapm-product-contacts"><h3>' . esc_html(self::label('Контакти', 'Contact')) . '</h3>';
+                if (!empty($contacts['public_contact_name'])) $html .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
+                if (!empty($contacts['public_contact_email'])) $html .= '<p><a href="mailto:' . esc_attr($contacts['public_contact_email']) . '">' . esc_html($contacts['public_contact_email']) . '</a></p>';
+                if (!empty($contacts['public_contact_phone'])) $html .= '<p>' . esc_html($contacts['public_contact_phone']) . '</p>';
+                if (!empty($contacts['public_contact_url'])) $html .= '<p><a href="' . esc_url($contacts['public_contact_url']) . '">' . esc_html($contacts['public_contact_url']) . '</a></p>';
+                return $html . '</div>';
+        }
+        return '';
     }
 
     public static function handle_generate() {
