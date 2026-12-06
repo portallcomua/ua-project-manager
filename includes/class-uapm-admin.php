@@ -786,6 +786,159 @@ final class UAPM_Admin {
         wp_add_inline_style('uapm-admin-inline', $css);
         $media_js = "jQuery(function($){var frame;$(document).on('click','.uapm-select-logo',function(e){e.preventDefault();if(frame){frame.open();return;}frame=wp.media({title:'Виберіть логотип проєкту',button:{text:'Використати логотип'},multiple:false,library:{type:'image'}});frame.on('select',function(){var a=frame.state().get('selection').first().toJSON();$('#uapm-logo-url').val(a.url);$('#uapm-logo-preview').attr('src',a.url).show();$('.uapm-remove-logo').show();});frame.open();});$(document).on('click','.uapm-remove-logo',function(e){e.preventDefault();$('#uapm-logo-url').val('');$('#uapm-logo-preview').attr('src','').hide();$(this).hide();});});";
         wp_add_inline_script('jquery', $media_js);
+        $inline_edit_js = <<<'JS'
+(function(){
+    if (window.uapmInlineEditorsReady) return;
+    window.uapmInlineEditorsReady = true;
+
+    function addMessage(box, message, type) {
+        var old = box.querySelector('.uapm-inline-message');
+        if (old) old.remove();
+        var el = document.createElement('div');
+        el.className = 'notice ' + (type === 'success' ? 'notice-success' : 'notice-error') + ' uapm-inline-message';
+        var p = document.createElement('p');
+        p.textContent = message;
+        el.appendChild(p);
+        box.insertBefore(el, box.firstChild);
+    }
+
+    function makeEditorRow(sourceRow, kind) {
+        var tr = document.createElement('tr');
+        tr.className = 'uapm-inline-editor-row';
+        var td = document.createElement('td');
+        td.colSpan = sourceRow.children.length || 1;
+        var box = document.createElement('div');
+        box.className = 'uapm-inline-editor uapm-inline-editor-' + kind;
+        box.setAttribute('aria-live', 'polite');
+        box.innerHTML = '<p class="description">Завантаження форми…</p>';
+        td.appendChild(box);
+        tr.appendChild(td);
+        sourceRow.parentNode.insertBefore(tr, sourceRow.nextSibling);
+        return {row:tr, box:box};
+    }
+
+    function loadEditor(link, kind, sourceRow) {
+        var existing = sourceRow.nextElementSibling;
+        if (existing && existing.classList.contains('uapm-inline-editor-row')) {
+            existing.scrollIntoView({behavior:'smooth',block:'nearest'});
+            return;
+        }
+        var editor = makeEditorRow(sourceRow, kind);
+        fetch(link.href, {credentials:'same-origin', headers:{'X-Requested-With':'XMLHttpRequest'}})
+            .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
+            .then(function(html){
+                var doc = new DOMParser().parseFromString(html, 'text/html');
+                var root = kind === 'project' ? doc.querySelector('.uapm-form') : doc.querySelector('.upb-wrap');
+                if (!root) throw new Error('Не вдалося знайти форму редагування.');
+                editor.box.innerHTML = root.outerHTML;
+                editor.box.dataset.kind = kind;
+                editor.box.dataset.sourceUrl = link.href;
+                editor.box.dataset.recordId = kind === 'project'
+                    ? ((link.href.match(/[?&]edit_project=(\d+)/)||[])[1]||'0')
+                    : ((link.href.match(/[?&]id=(\d+)/)||[])[1]||'0');
+                editor.box.scrollIntoView({behavior:'smooth',block:'nearest'});
+            })
+            .catch(function(err){
+                addMessage(editor.box, 'Не вдалося відкрити форму: '+err.message, 'error');
+            });
+    }
+
+    document.addEventListener('click', function(e){
+        var projectLink = e.target.closest('.uapm-table a[href*="edit_project="]');
+        var serviceLink = e.target.closest('.upb-wrap table a[href*="action=edit"][href*="id="]');
+        var link = projectLink || serviceLink;
+        if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+        var row = link.closest('tr');
+        if (!row) return;
+        e.preventDefault();
+        loadEditor(link, projectLink ? 'project' : 'paybox', row);
+    });
+
+    document.addEventListener('change', function(e){
+        if (e.target && e.target.id === 'uapm-project-type') {
+            var wrap = e.target.closest('.uapm-inline-editor').querySelector('#uapm-custom-type-wrap');
+            if (wrap) wrap.style.display = e.target.value === 'custom' ? 'block' : 'none';
+        }
+    });
+
+    document.addEventListener('click', function(e){
+        var picker = e.target.closest('.uapm-inline-editor .upb-pick-audio');
+        if (!picker) return;
+        e.preventDefault();
+        if (!window.wp || !wp.media) return;
+        var target = document.querySelector(picker.getAttribute('data-target'));
+        if (!target) return;
+        var frame = wp.media({title:'Оберіть аудіофайл',library:{type:'audio'},button:{text:'Використати аудіо'},multiple:false});
+        frame.on('select', function(){
+            var item = frame.state().get('selection').first().toJSON();
+            if (item && item.url) target.value = item.url;
+        });
+        frame.open();
+    });
+
+    function refreshListRow(box, sourceRow, kind, id) {
+        var base = kind === 'project'
+            ? window.location.origin + window.location.pathname + '?page=uapm-projects'
+            : window.location.origin + window.location.pathname + '?page=uapm-paybox-services';
+        return fetch(base, {credentials:'same-origin'})
+            .then(function(r){return r.text();})
+            .then(function(html){
+                var doc = new DOMParser().parseFromString(html,'text/html');
+                var selector = kind === 'project' ? '.uapm-table tbody tr' : '.upb-wrap table tbody tr';
+                var rows = Array.prototype.slice.call(doc.querySelectorAll(selector));
+                var fresh = rows.find(function(tr){
+                    var a = tr.querySelector('a[href*="' + (kind === 'project' ? 'edit_project=' : 'action=edit') + '"]');
+                    if (!a) return false;
+                    var match = kind === 'project'
+                        ? a.href.match(/[?&]edit_project=(\d+)/)
+                        : a.href.match(/[?&]id=(\d+)/);
+                    return match && match[1] === String(id);
+                });
+                if (fresh && sourceRow.parentNode) sourceRow.parentNode.replaceChild(fresh.cloneNode(true), sourceRow);
+            })
+            .catch(function(){});
+    }
+
+    document.addEventListener('submit', function(e){
+        var form = e.target;
+        var box = form.closest('.uapm-inline-editor');
+        if (!box) return;
+        var action = form.querySelector('input[name="action"]');
+        if (!action) return;
+        var kind = box.dataset.kind;
+        var isProject = kind === 'project' && action.value === 'uapm_save_project';
+        var isPaybox = kind === 'paybox' && action.value === 'uapm_upb_save_service';
+        if (!isProject && !isPaybox) return;
+
+        e.preventDefault();
+        var button = form.querySelector('[type="submit"]');
+        if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
+        var data = new FormData(form);
+        fetch(form.action, {method:'POST',body:data,credentials:'same-origin',redirect:'follow'})
+            .then(function(response){
+                var finalUrl = response.url || '';
+                var success = isProject
+                    ? finalUrl.indexOf('uapm_notice=success') !== -1
+                    : finalUrl.indexOf('upb_notice=saved') !== -1;
+                if (!response.ok || !success) {
+                    throw new Error(isProject ? 'Не вдалося зберегти проєкт. Перевірте обов’язкові поля.' : 'Не вдалося зберегти послугу. Перевірте обов’язкові поля.');
+                }
+                addMessage(box, 'Збережено. Форму буде згорнуто.', 'success');
+                var sourceRow = box.closest('tr').previousElementSibling;
+                var id = box.dataset.recordId || (isProject ? (data.get('project_id')||'0') : (data.get('id')||'0'));
+                return refreshListRow(box, sourceRow, kind, id).then(function(){
+                    var editorRow = box.closest('tr');
+                    if (editorRow) editorRow.remove();
+                });
+            })
+            .catch(function(err){
+                addMessage(box, err.message + ' Незбережені значення залишено у формі.', 'error');
+                if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти'; }
+            });
+    });
+})();
+JS;
+        wp_add_inline_script('jquery', $inline_edit_js);
     }
 
     private static function can_manage_projects() {
