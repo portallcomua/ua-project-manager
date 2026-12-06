@@ -340,14 +340,16 @@ class UPB_Admin {
 			if ( $duplicate_ids ) { $primary['_uapm_duplicate_ids'] = $duplicate_ids; }
 			$services[ $primary_id ] = $primary;
 		}
-		uasort( $services, static function ( $a, $b ) {
+		$sort_order = isset( $_GET['order'] ) && 'DESC' === strtoupper( sanitize_text_field( wp_unslash( $_GET['order'] ) ) ) ? 'DESC' : 'ASC';
+		uasort( $services, static function ( $a, $b ) use ( $sort_order ) {
 			$an = trim( (string) ( $a['name'] ?? '' ) );
 			$bn = trim( (string) ( $b['name'] ?? '' ) );
 			if ( function_exists( 'mb_strtolower' ) ) {
 				$an = mb_strtolower( $an, 'UTF-8' );
 				$bn = mb_strtolower( $bn, 'UTF-8' );
 			}
-			return strnatcasecmp( $an, $bn );
+			$cmp = strnatcasecmp( $an, $bn );
+			return 'DESC' === $sort_order ? -$cmp : $cmp;
 		} );
 		$nbu = UPB_Freemius::nbu_usd_rate();
 		?>
@@ -360,7 +362,7 @@ class UPB_Admin {
 			<?php self::notice(); ?>
 
 			<table class="widefat striped">
-				<thead><tr><th>ID</th><th>Назва / плагін</th><th>Призначення</th><th>Вартість</th><th>Платіжні системи</th><th>Шорткод</th><th>PHP-перевірка</th><th>Статус</th><th></th></tr></thead>
+				<thead><tr><th>ID</th><th><a href="<?php echo esc_url( add_query_arg( array( 'order' => 'ASC' === $sort_order ? 'DESC' : 'ASC' ), self::url( 'uapm-paybox-services' ) ) ); ?>" style="text-decoration:none;color:inherit;">Назва / плагін<?php echo 'DESC' === $sort_order ? ' ▼' : ' ▲'; ?></a></th><th>Призначення</th><th>Вартість</th><th>Платіжні системи</th><th>Шорткод</th><th>PHP-перевірка</th><th>Статус</th><th></th></tr></thead>
 				<tbody>
 				<?php if ( ! $services ) : ?>
 					<tr><td colspan="9">Послуг ще немає. Натисніть «Додати послугу».</td></tr>
