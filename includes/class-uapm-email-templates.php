@@ -123,6 +123,7 @@ class UAPM_Email_Templates {
         if ($title === '') $title = $project->name;
         $short = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
         $mailing_text = (string) UAPM_Projects::get_meta($project_id, 'mailing_text', '');
+        $subject = (string) UAPM_Projects::get_meta($project_id, 'mailing_subject', $title);
         $benefits = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
         $logo = !empty($project->logo_url) ? '<p><img src="' . esc_url($project->logo_url) . '" alt="' . esc_attr($project->name) . '" style="display:block;float:left;max-width:110px;height:auto;margin:0 16px 12px 0"></p>' : '';
         $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
@@ -159,7 +160,7 @@ class UAPM_Email_Templates {
         $templates = self::get_all();
         $templates[$key] = array(
             'name' => sanitize_text_field($project->name . ' — рекламний шаблон'),
-            'subject' => sanitize_text_field($title),
+            'subject' => sanitize_text_field($subject),
             'body' => wp_kses_post($body),
         );
         return update_option(self::OPTION_KEY, $templates, false);
