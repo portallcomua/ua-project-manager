@@ -1,24 +1,32 @@
-# UA Project Manager — Android Tasks (0.1.0)
+# UA Project Manager — Android Offline First
 
-Початкова Android-версія містить лише задачі. Локальні записи зберігаються у SQLite і доступні без інтернету. WorkManager запускає синхронізацію, коли мережа з'являється.
+Поточний Android-модуль є початковою версією: він підтримує локальні задачі та legacy-синхронізацію. Повноцінний Offline First кабінет описаний у [технічному завданні](../docs/mobile-offline-first.md).
 
-## Підключення
-1. У WordPress створіть **Пароль застосунку** для окремого користувача: Користувачі → Профіль → Паролі застосунків.
-2. Користувач має мати право керування задачами UA Project Manager.
-3. У застосунку введіть HTTPS-адресу сайту, логін WordPress і пароль застосунку.
+## Мета
+
+Мобільний кабінет має показувати останній синхронізований стан WordPress-сайту, дозволяти переглядати й редагувати доступні дані без інтернету та безпечно передавати локальні зміни на сервер після відновлення мережі.
+
+**Головний інваріант:** синхронізація ніколи не замінює всю локальну базу серверним snapshot і ніколи не підтверджує оплату лише на підставі офлайн-запису.
+
+## Поточний стан
+
+- Існує Android-застосунок з локальним SQLite-сховищем для задач.
+- Є WorkManager та WordPress Application Password для HTTPS-запитів.
+- Існує серверний snapshot `/wp-json/uapm/v1/mobile/sync` для проєктів, задач, реклами, платежів і шаблонів.
+- Поточний клієнт ще не реалізує повний двосторонній протокол для всіх сутностей.
+- Існуючий `POST /mobile/sync` не слід використовувати як безпечний production-протокол: він не має повної ідемпотентності, перевірки ревізій і коректного журналу конфліктів для всіх сутностей. Особливо небезпечно приймати з телефону зміну статусу платежу на paid/active.
+
+## Підключення для поточного тестового клієнта
+
+1. Створіть окремого WordPress-користувача з необхідними правами керування UA Project Manager.
+2. Створіть для нього Application Password у профілі WordPress.
+3. Введіть HTTPS-адресу сайту, логін і Application Password у застосунку.
 4. Не використовуйте звичайний пароль WordPress.
 
-API: `/wp-json/uapm/v1/tasks`. Авторизація — WordPress Application Password over HTTPS.
-
 ## Збірка
-GitHub Actions workflow `.github/workflows/android-apk.yml` збирає debug APK і публікує його як artifact. Цей APK призначений для тестування, не для Google Play.
 
-## Обмеження тестової версії
-- APK поки синхронізує лише задачі.
-- Якщо сервер і телефон одночасно змінили одну задачу, API повертає HTTP 409; автоматичного злиття полів ще немає, щоб не перезаписувати дані непомітно.
-- Доступ зберігається в Android EncryptedSharedPreferences.
+GitHub Actions workflow `.github/workflows/android-apk.yml` збирає debug APK. Встановлювати слід лише APK з успішного workflow run. Поточний APK не є завершеним Offline First продуктом і не повинен рекламуватися як такий.
 
+## План реалізації
 
-Build verification is performed by GitHub Actions for each Android source update. Install only the APK artifact from a successful run; failed runs do not provide an installable APK.
-
-APK build workflow is enabled on the main branch. The build log is uploaded as a separate Actions artifact if compilation fails.
+Етапи, протокол, правила конфліктів та критерії готовності описані в `docs/mobile-offline-first.md`. До завершення всіх обов'язкових критеріїв застосунок має позначатися як beta/under development.
