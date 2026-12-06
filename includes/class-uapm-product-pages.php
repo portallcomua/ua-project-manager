@@ -14,6 +14,7 @@ final class UAPM_Product_Pages {
         add_action('admin_post_uapm_generate_product_page', array(__CLASS__, 'handle_generate'));
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
         add_shortcode('uapm_project_field', array(__CLASS__, 'render_project_field_shortcode'));
+        add_action('wp_ajax_uapm_preview_product_description', array(__CLASS__, 'preview_description'));
     }
 
     public static function on_project_saved($project_id, $data = array()) {
@@ -346,6 +347,31 @@ final class UAPM_Product_Pages {
                 return $html . '</div>';
         }
         return '';
+    }
+
+    public static function preview_description() {
+        check_ajax_referer('uapm_preview_product_description', 'nonce');
+        if (!current_user_can('manage_options')) wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
+        $project_id = isset($_POST['project_id']) ? absint($_POST['project_id']) : 0;
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) wp_send_json_error(array('message' => 'Проєкт не знайдено.'), 404);
+        $content = isset($_POST['content']) ? wp_kses_post(wp_unslash($_POST['content'])) : '';
+        $custom_layout = strpos($content, '[uapm_project_field') !== false;
+        if ($custom_layout) {
+            $html = do_shortcode($content);
+        } else {
+            $html  = self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'logo'));
+            $html .= self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'title'));
+            $html .= self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'short'));
+            $html .= '<div>' . do_shortcode($content) . '</div>';
+            $html .= self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'pro_benefits'));
+            $html .= self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'price'));
+            $html .= self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'buy_button'));
+            $html .= self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'free_download'));
+            $html .= self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'pro_download'));
+            $html .= self::render_project_field_shortcode(array('id' => $project_id, 'field' => 'contacts'));
+        }
+        wp_send_json_success(array('html' => wp_kses_post($html)));
     }
 
     public static function handle_generate() {
