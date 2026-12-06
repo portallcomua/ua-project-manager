@@ -1036,9 +1036,19 @@ final class UAPM_Admin {
         $wporg_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'wporg_url', '') : '';
         $tpl_id    = $project_id ? absint(UAPM_Projects::get_meta($project_id, 'email_template_id', 0)) : 0;
         $tpl_opts  = self::email_template_options();
+        $pro_benefits = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', '') : '';
+        $product_description = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_description', '') : '';
+        $promo_short = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'promo_short', '') : '';
+        $promo_title = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'promo_title', '') : '';
+        $page_slug = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_slug', $value('slug')) : $value('slug');
+        $description_shortcode = $project_id ? '[uapm_project_description id="' . $project_id . '"]' : '';
 
         echo '<div class="uapm-form">';
-        echo '<h2>' . esc_html($is_edit ? self::t('Редагувати проєкт', 'Edit project') : self::t('Додати проєкт', 'Add project')) . '</h2>';
+        echo '<div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap"><h2>' . esc_html($is_edit ? self::t('Редагувати проєкт', 'Edit project') : self::t('Додати проєкт', 'Add project')) . '</h2>';
+        if ($is_edit) {
+            echo '<div class="uapm-shortcode-copy"><code id="uapm-project-description-shortcode">' . esc_html($description_shortcode) . '</code> <button type="button" class="button" id="uapm-copy-project-description">Скопіювати шорткод</button></div>';
+        }
+        echo '</div>';
 
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="uapm_save_project">';
@@ -1048,6 +1058,7 @@ final class UAPM_Admin {
         }
 
         wp_nonce_field('uapm_save_project');
+        wp_nonce_field('uapm_generate_project_marketing', 'uapm_ai_nonce');
 
         self::field('project[name]', self::t('Назва проєкту', 'Project name'), $value('name'), 'text', true);
         self::field('project[slug]', self::t('Системна назва (slug)', 'System slug'), $value('slug'));
@@ -1102,6 +1113,8 @@ final class UAPM_Admin {
         echo '<p class="description">' . esc_html(self::t('Для WordPress-проєкту після збереження посилання автоматично створиться чернетка сторінки продукту з актуальними посиланнями на ZIP останнього релізу.', 'For a WordPress project, saving the repository URL automatically creates a product-page draft with current ZIP links from the latest release.')) . '</p>';
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
         self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
+        self::field('project[product_page_slug]', self::t('Адреса сторінки продукту (аліас)', 'Product page address (slug)'), $page_slug);
+
 
         // Email template link per project
         echo '<div class="uapm-field"><label for="uapm-email-template-id">' . esc_html(self::t('Пов’язаний шаблон листа (для розсилок)', 'Linked Email Template')) . '</label>';
@@ -1118,9 +1131,30 @@ final class UAPM_Admin {
         echo '<div style="margin-top:10px"><img id="uapm-logo-preview" src="' . esc_url($value('logo_url')) . '" alt="Logo" style="max-width:120px;max-height:120px;object-fit:contain;' . ($value('logo_url') ? '' : 'display:none;') . '"></div></div>';
 
         echo '<div class="uapm-field">';
-        echo '<label for="uapm-project-description">' . esc_html(self::t('Опис', 'Description')) . '</label>';
-        echo '<textarea id="uapm-project-description" name="project[description]">' . esc_textarea($value('description')) . '</textarea>';
+        echo '<label for="uapm-project-description">' . esc_html(self::t('Короткий опис проєкту', 'Short project description')) . '</label>';
+        echo '<textarea id="uapm-project-description" name="project[description]" rows="3">' . esc_textarea($value('description')) . '</textarea>';
         echo '</div>';
+
+        echo '<div class="uapm-form" style="background:#f8fafc;border:1px solid #dcdcde;padding:16px;margin:14px 0">';
+        echo '<h3>Опис продукту та матеріали для просування</h3>';
+        echo '<p class="description">Опис відкривається окремим вікном, щоб не займав форму проєкту. Логотип і контакти підтягуються автоматично.</p>';
+        echo '<div class="uapm-field"><label>Переваги PRO (по одній на рядок)</label><textarea name="project[pro_benefits]" rows="4" class="large-text">' . esc_textarea($pro_benefits) . '</textarea></div>';
+        echo '<div class="uapm-field"><label>Короткий текст для оголошень і розсилки</label><textarea name="project[promo_short]" rows="3" class="large-text">' . esc_textarea($promo_short) . '</textarea></div>';
+        echo '<div class="uapm-field"><label>Заголовок оголошення</label><input type="text" name="project[promo_title]" class="large-text" value="' . esc_attr($promo_title) . '" placeholder="Назва проєкту — коротка перевага"></div>';
+        echo '<button type="button" class="button button-secondary" id="uapm-open-product-description">Опис</button> ';
+        if ($is_edit) {
+            echo '<button type="submit" class="button button-secondary" id="uapm-ai-generate-marketing">Проаналізувати код GitHub і створити опис за допомогою AI</button>';
+            echo '<p class="description">AI аналізує репозиторій, а потім заповнює опис, переваги PRO та рекламний текст. Потрібен OpenAI API key у Налаштуваннях.</p>';
+        } else {
+            echo '<button type="button" class="button" disabled>AI-аналіз доступний після збереження проєкту</button>';
+        }
+        echo '<div id="uapm-product-description-modal" style="display:none;position:fixed;inset:5vh 4vw;z-index:100100;background:#fff;border:1px solid #8c8f94;border-radius:10px;box-shadow:0 20px 80px rgba(0,0,0,.3);padding:22px;overflow:auto">';
+        echo '<div style="display:flex;justify-content:space-between;align-items:center"><h2>Опис продукту</h2><button type="button" class="button" id="uapm-close-product-description">Закрити</button></div>';
+        wp_editor($product_description, 'uapm_product_description_editor', array('textarea_name' => 'project[product_description]', 'textarea_rows' => 14, 'media_buttons' => true, 'teeny' => false, 'quicktags' => true));
+        echo '<p><button type="button" class="button" id="uapm-preview-product-description">Попередній перегляд</button> <button type="button" class="button button-primary" id="uapm-save-product-description-modal">Зберегти опис</button></p>';
+        echo '<div id="uapm-product-description-preview" style="display:none;border:1px solid #dcdcde;padding:20px;margin-top:15px;background:#fff"></div>';
+        echo '</div></div>';
+        echo '<script>(function(){var modal=document.getElementById("uapm-product-description-modal"),open=document.getElementById("uapm-open-product-description"),close=document.getElementById("uapm-close-product-description"),save=document.getElementById("uapm-save-product-description-modal"),preview=document.getElementById("uapm-preview-product-description"),pane=document.getElementById("uapm-product-description-preview");function value(){if(window.tinymce&&tinymce.get("uapm_product_description_editor"))return tinymce.get("uapm_product_description_editor").getContent();var t=document.getElementById("uapm_product_description_editor");return t?t.value:"";}if(open&&modal)open.addEventListener("click",function(){modal.style.display="block";if(window.wp&&wp.editor&&(!window.tinymce||!tinymce.get("uapm_product_description_editor"))){wp.editor.initialize("uapm_product_description_editor",{tinymce:{wpautop:true,toolbar1:"formatselect,bold,italic,bullist,numlist,link,unlink,undo,redo",toolbar2:"alignleft,aligncenter,alignright,removeformat"},quicktags:true,mediaButtons:true});}});if(close&&modal)close.addEventListener("click",function(){modal.style.display="none";});if(save&&modal)save.addEventListener("click",function(){modal.style.display="none";});if(preview&&pane)preview.addEventListener("click",function(){pane.innerHTML=value();pane.style.display="block";});})();</script>
 
         // Рекламні параметри проєкту
         $display = class_exists('UAPM_Advertising') ? UAPM_Advertising::get_project_extras($project_id) : array();
