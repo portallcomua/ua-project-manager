@@ -975,6 +975,12 @@ final class UAPM_Admin {
         if (!empty($_GET['pb_saved'])) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(self::t('Налаштування оплати Pay Box та Приват Конверту збережено.', 'Pay Box and Privat Konvert payment settings saved.')) . '</p></div>';
         }
+        if (!empty($_GET['ai_generated'])) {
+            echo '<div class="notice notice-success is-dismissible"><p>AI проаналізував код GitHub (' . absint($_GET['ai_files'] ?? 0) . ' файлів) і створив опис, переваги PRO та рекламний шаблон. Перевірте й відредагуйте результат перед публікацією.</p></div>';
+        }
+        if (!empty($_GET['ai_error'])) {
+            echo '<div class="notice notice-error is-dismissible"><p>AI-аналіз: ' . esc_html(sanitize_text_field(wp_unslash($_GET['ai_error']))) . '</p></div>';
+        }
 
         if ($edit_id) {
             self::render_project_form($project);
@@ -1143,7 +1149,7 @@ final class UAPM_Admin {
         echo '<div class="uapm-field"><label>Заголовок оголошення</label><input type="text" name="project[promo_title]" class="large-text" value="' . esc_attr($promo_title) . '" placeholder="Назва проєкту — коротка перевага"></div>';
         echo '<button type="button" class="button button-secondary" id="uapm-open-product-description">Опис</button> ';
         if ($is_edit) {
-            echo '<button type="submit" class="button button-secondary" id="uapm-ai-generate-marketing">Проаналізувати код GitHub і створити опис за допомогою AI</button>';
+            echo '<button type="submit" class="button button-secondary" id="uapm-ai-generate-marketing" onclick="this.form.querySelector(\'[name=action]\').value=\'uapm_generate_project_marketing\';">Проаналізувати код GitHub і створити опис за допомогою AI</button>';
             echo '<p class="description">AI аналізує репозиторій, а потім заповнює опис, переваги PRO та рекламний текст. Потрібен OpenAI API key у Налаштуваннях.</p>';
         } else {
             echo '<button type="button" class="button" disabled>AI-аналіз доступний після збереження проєкту</button>';
