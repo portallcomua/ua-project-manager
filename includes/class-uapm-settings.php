@@ -265,7 +265,7 @@ if (!class_exists('UAPM_Settings')) {
 
                     <div class="uapm-settings-section">
                         <h2>AI-генерація описів за кодом GitHub</h2>
-                        <p class="description">Після натискання кнопки аналізу фрагменти коду з обраного репозиторію передаються до OpenAI API для підготовки опису та рекламних матеріалів. Ключ зберігається в налаштуваннях WordPress.</p>
+                        <p class="description">Після натискання кнопки аналізу фрагменти коду з обраного репозиторію передаються до OpenAI API для підготовки опису та рекламних матеріалів. Потрібен окремий OpenAI API key; використання API оплачується за тарифами OpenAI і не входить у підписку ChatGPT. Ключ зберігається в налаштуваннях WordPress.</p>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">OpenAI API key</div><div class="uapm-settings-field"><input type="password" autocomplete="new-password" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_api_key]" value="" placeholder="<?php echo esc_attr(!empty($settings['openai_api_key']) ? 'Ключ збережено — залиш порожнім, щоб не змінювати' : 'sk-...'); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Модель</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_model]" value="<?php echo esc_attr($settings['openai_model']); ?>"></div></div>
                     </div>
