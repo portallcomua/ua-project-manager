@@ -24,6 +24,12 @@ if (!class_exists('UAPM_Settings')) {
                 'language' => 'auto',
                 'email_notifications' => 1,
                 'admin_email' => get_option('admin_email'),
+                'public_contact_name' => 'UAServer',
+                'public_contact_email' => get_option('admin_email'),
+                'public_contact_phone' => '',
+                'public_contact_url' => 'https://uaserver.pp.ua/',
+                'openai_api_key' => '',
+                'openai_model' => 'gpt-6.2-astra',
                 'github_username' => '',
                 'github_token' => '',
                 'github_api_enabled' => 1,
@@ -92,6 +98,14 @@ if (!class_exists('UAPM_Settings')) {
             $output['admin_email'] = isset($input['admin_email'])
                 ? sanitize_email($input['admin_email'])
                 : $defaults['admin_email'];
+
+            $output['public_contact_name'] = isset($input['public_contact_name']) ? sanitize_text_field($input['public_contact_name']) : $defaults['public_contact_name'];
+            $output['public_contact_email'] = isset($input['public_contact_email']) ? sanitize_email($input['public_contact_email']) : $defaults['public_contact_email'];
+            $output['public_contact_phone'] = isset($input['public_contact_phone']) ? sanitize_text_field($input['public_contact_phone']) : '';
+            $output['public_contact_url'] = isset($input['public_contact_url']) ? esc_url_raw($input['public_contact_url']) : $defaults['public_contact_url'];
+            $saved_settings = get_option(self::OPTION_NAME, array());
+            $output['openai_api_key'] = !empty($input['openai_api_key']) ? sanitize_text_field($input['openai_api_key']) : (isset($saved_settings['openai_api_key']) ? $saved_settings['openai_api_key'] : '');
+            $output['openai_model'] = isset($input['openai_model']) ? sanitize_text_field($input['openai_model']) : $defaults['openai_model'];
 
             if (!is_email($output['admin_email'])) {
                 $output['admin_email'] = $defaults['admin_email'];
@@ -238,6 +252,22 @@ if (!class_exists('UAPM_Settings')) {
                                 >
                             </div>
                         </div>
+                    </div>
+
+                    <div class="uapm-settings-section">
+                        <h2>Публічні контакти для сторінок продуктів і розсилок</h2>
+                        <p class="description">Ці контакти автоматично додаються до описів продуктів, оголошень і листів.</p>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Назва / автор</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[public_contact_name]" value="<?php echo esc_attr($settings['public_contact_name']); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Публічний email</div><div class="uapm-settings-field"><input type="email" name="<?php echo esc_attr(self::OPTION_NAME); ?>[public_contact_email]" value="<?php echo esc_attr($settings['public_contact_email']); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Телефон</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[public_contact_phone]" value="<?php echo esc_attr($settings['public_contact_phone']); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Сайт контактів</div><div class="uapm-settings-field"><input type="url" name="<?php echo esc_attr(self::OPTION_NAME); ?>[public_contact_url]" value="<?php echo esc_attr($settings['public_contact_url']); ?>"></div></div>
+                    </div>
+
+                    <div class="uapm-settings-section">
+                        <h2>AI-генерація описів за кодом GitHub</h2>
+                        <p class="description">Після натискання кнопки аналізу фрагменти коду з обраного репозиторію передаються до OpenAI API для підготовки опису та рекламних матеріалів. Ключ зберігається в налаштуваннях WordPress.</p>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">OpenAI API key</div><div class="uapm-settings-field"><input type="password" autocomplete="new-password" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_api_key]" value="" placeholder="<?php echo esc_attr(!empty($settings['openai_api_key']) ? 'Ключ збережено — залиш порожнім, щоб не змінювати' : 'sk-...'); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Модель</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_model]" value="<?php echo esc_attr($settings['openai_model']); ?>"></div></div>
                     </div>
 
                     <div class="uapm-settings-section">
