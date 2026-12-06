@@ -420,7 +420,7 @@ final class UAPM_Code_Inspector {
             if (is_wp_error($raw) || 200 !== wp_remote_retrieve_response_code($raw)) continue;
             $file_data = json_decode(wp_remote_retrieve_body($raw), true);
             if (empty($file_data['content']) || ($file_data['encoding'] ?? '') !== 'base64') continue;
-            $content = base64_decode(str_replace(array("\\r", "\\n"), '', $file_data['content']), true);
+            $content = base64_decode(preg_replace('/\\s+/', '', $file_data['content']), true);
             if (!is_string($content) || $content === '') continue;
             $content = preg_replace('/sk-[A-Za-z0-9_-]{20,}/', '[REDACTED_API_KEY]', $content);
             $content = preg_replace('/(client_secret|api_key|access_token)(\s*[=:]\s*)["\'][^"\']+["\']/i', '$1$2[REDACTED]', $content);
