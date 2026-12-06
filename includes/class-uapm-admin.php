@@ -784,7 +784,30 @@ final class UAPM_Admin {
         ';
 
         wp_add_inline_style('uapm-admin-inline', $css);
-        $media_js = "jQuery(function($){$(document).on('click','.uapm-select-logo',function(e){e.preventDefault();var scope=$(this).closest('.uapm-form');if(!window.wp||!wp.media)return;var frame=wp.media({title:'Виберіть логотип проєкту',button:{text:'Використати логотип'},multiple:false,library:{type:'image'}});frame.on('select',function(){var a=frame.state().get('selection').first().toJSON();scope.find('#uapm-logo-url').val(a.url);scope.find('#uapm-logo-preview').attr('src',a.url).show();scope.find('.uapm-remove-logo').show();});frame.open();});$(document).on('click','.uapm-remove-logo',function(e){e.preventDefault();var scope=$(this).closest('.uapm-form');scope.find('#uapm-logo-url').val('');scope.find('#uapm-logo-preview').attr('src','').hide();$(this).hide();});});";
+        $media_js = <<<'JS'
+jQuery(function($){
+    $(document).on('click','.uapm-select-logo',function(e){
+        e.preventDefault();
+        var scope=$(this).closest('.uapm-form');
+        if(!window.wp||!wp.media)return;
+        var frame=wp.media({title:'Виберіть логотип проєкту',button:{text:'Використати логотип'},multiple:false,library:{type:'image'}});
+        frame.on('select',function(){
+            var a=frame.state().get('selection').first().toJSON();
+            scope.find('#uapm-logo-url').val(a.url);
+            scope.find('#uapm-logo-preview').attr('src',a.url).show();
+            scope.find('.uapm-remove-logo').show();
+        });
+        frame.open();
+    });
+    $(document).on('click','.uapm-remove-logo',function(e){
+        e.preventDefault();
+        var scope=$(this).closest('.uapm-form');
+        scope.find('#uapm-logo-url').val('');
+        scope.find('#uapm-logo-preview').attr('src','').hide();
+        $(this).hide();
+    });
+});
+JS;
         wp_add_inline_script('jquery', $media_js);
         $inline_edit_js = <<<'JS'
 (function(){
