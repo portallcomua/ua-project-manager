@@ -197,6 +197,8 @@ final class UAPM_Product_Pages {
         }
         if ($existing && $existing->post_status === 'publish') {
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
+        UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
+        if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
             UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
@@ -244,9 +246,9 @@ final class UAPM_Product_Pages {
         $free_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         $pro_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
         $price = '';
-        if (class_exists('\\\\UAPM\\\\PayBox\\\\UPB_Services')) {
+        if (class_exists('\\UAPM\\\\PayBox\\\\UPB_Services')) {
             $service = \\UAPM\\PayBox\\UPB_Services::by_slug($project->slug);
-            if ($service && class_exists('\\\\UAPM\\\\PayBox\\\\UPB_Freemius')) {
+            if ($service && class_exists('\\UAPM\\\\PayBox\\\\UPB_Freemius')) {
                 $pricing = \\UAPM\\PayBox\\UPB_Freemius::service_pricing($service);
                 if (!empty($pricing['usd_price'])) {
                     $price = '$' . number_format_i18n((float) $pricing['usd_price'], 2);
@@ -255,7 +257,7 @@ final class UAPM_Product_Pages {
             }
         }
         $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
-        $buy = function_exists('\\\\UAPM\\\\PayBox\\\\upb_service_id') ? do_shortcode('[upb_pay id="' . esc_attr($project->slug) . '" button="Придбати PRO"]') : '';
+        $buy = function_exists('\\UAPM\\\\PayBox\\\\upb_service_id') ? do_shortcode('[upb_pay id="' . esc_attr($project->slug) . '" button="Придбати PRO"]') : '';
         ob_start();
         echo '<article class="uapm-product-description" style="max-width:100%;line-height:1.65">';
         if ($logo) echo '<div style="float:left;margin:0 18px 12px 0;max-width:120px"><img src="' . $logo . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:120px;height:auto"></div>';
