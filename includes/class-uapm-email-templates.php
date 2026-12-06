@@ -122,6 +122,7 @@ class UAPM_Email_Templates {
         $title = (string) UAPM_Projects::get_meta($project_id, 'promo_title', '');
         if ($title === '') $title = $project->name;
         $short = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
+        $mailing_text = (string) UAPM_Projects::get_meta($project_id, 'mailing_text', '');
         $benefits = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
         $logo = !empty($project->logo_url) ? '<p><img src="' . esc_url($project->logo_url) . '" alt="' . esc_attr($project->name) . '" style="display:block;float:left;max-width:110px;height:auto;margin:0 16px 12px 0"></p>' : '';
         $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
@@ -141,7 +142,7 @@ class UAPM_Email_Templates {
         }
 
         $body = $logo . '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#202124">';
-        $body .= '<h2>' . esc_html($title) . '</h2><p>' . esc_html($short) . '</p>';
+        $body .= '<h2>' . esc_html($title) . '</h2><p>' . esc_html($mailing_text !== '' ? $mailing_text : $short) . '</p>';
         if ($price) $body .= '<p><strong>Ціна PRO:</strong> ' . esc_html($price) . '</p>';
         if ($benefits) {
             $body .= '<h3>Переваги PRO</h3><ul>';
