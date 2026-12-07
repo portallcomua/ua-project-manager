@@ -840,15 +840,23 @@ JS;
         return {row:tr, box:box};
     }
 
+    var editorHtmlCache = Object.create(null);
+    function preloadEditor(link) {
+        if (!link || editorHtmlCache[link.href]) return;
+        editorHtmlCache[link.href] = fetch(link.href, {credentials:'same-origin', headers:{'X-Requested-With':'XMLHttpRequest'}})
+            .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
+            .catch(function(err){ delete editorHtmlCache[link.href]; throw err; });
+    }
+
     function loadEditor(link, kind, sourceRow) {
         var existing = sourceRow.nextElementSibling;
         if (existing && existing.classList.contains('uapm-inline-editor-row')) {
-            existing.scrollIntoView({behavior:'smooth',block:'nearest'});
+            existing.remove();
             return;
         }
         var editor = makeEditorRow(sourceRow, kind);
-        fetch(link.href, {credentials:'same-origin', headers:{'X-Requested-With':'XMLHttpRequest'}})
-            .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
+        var htmlPromise = editorHtmlCache[link.href] || (preloadEditor(link), editorHtmlCache[link.href]);
+        htmlPromise
             .then(function(html){
                 var doc = new DOMParser().parseFromString(html, 'text/html');
                 var root = kind === 'project' ? doc.querySelector('.uapm-form') : doc.querySelector('.upb-wrap');
@@ -865,6 +873,15 @@ JS;
                 addMessage(editor.box, 'Не вдалося відкрити форму: '+err.message, 'error');
             });
     }
+
+    document.addEventListener('pointerover', function(e){
+        var link = e.target.closest('.uapm-table a[href*="edit_project="], .upb-wrap table a[href*="action=edit"][href*="id="]');
+        if (link) preloadEditor(link);
+    }, true);
+    document.addEventListener('focusin', function(e){
+        var link = e.target.closest('.uapm-table a[href*="edit_project="], .upb-wrap table a[href*="action=edit"][href*="id="]');
+        if (link) preloadEditor(link);
+    }, true);
 
     document.addEventListener('click', function(e){
         var projectLink = e.target.closest('.uapm-table a[href*="edit_project="]');
@@ -946,13 +963,17 @@ JS;
                 if (!response.ok || !success) {
                     throw new Error(isProject ? 'Не вдалося зберегти проєкт. Перевірте обов’язкові поля.' : 'Не вдалося зберегти послугу. Перевірте обов’язкові поля.');
                 }
-                addMessage(box, 'Збережено. Форму буде згорнуто.', 'success');
-                var sourceRow = box.closest('tr').previousElementSibling;
+                var editorRow = box.closest('tr');
+                var sourceRow = editorRow ? editorRow.previousElementSibling : null;
                 var id = box.dataset.recordId || (isProject ? (data.get('project_id')||'0') : (data.get('id')||'0'));
-                return refreshListRow(box, sourceRow, kind, id).then(function(){
-                    var editorRow = box.closest('tr');
-                    if (editorRow) editorRow.remove();
-                });
+                if (editorRow) editorRow.remove();
+                if (sourceRow) {
+                    sourceRow.setAttribute('data-uapm-saving', '1');
+                    refreshListRow(box, sourceRow, kind, id).then(function(){
+                        var current = document.querySelector('[data-uapm-saving="1"]');
+                        if (current) current.removeAttribute('data-uapm-saving');
+                    });
+                }
             })
             .catch(function(err){
                 addMessage(box, err.message + ' Незбережені значення залишено у формі.', 'error');
