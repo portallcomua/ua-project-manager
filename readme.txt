@@ -10,6 +10,8 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Central management system for WordPress plugins, projects, releases, tasks, licensing, payments, advertising, and outreach.
 
+AI analysis can read public GitHub repositories without a personal access token. A GitHub token is only needed for private repositories or when anonymous API rate limits are reached.
+
 == Description ==
 
 UA Project Manager unifies project tracking, task workflows, Pay Box licensing (Freemius + manual card/Privat Konvert confirmation and whitelists), Click Counter download buttons, advertising blocks, email template management, and mobile REST synchronization in one WordPress dashboard.
