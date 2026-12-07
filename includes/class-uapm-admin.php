@@ -863,6 +863,18 @@ JS;
                 var root = kind === 'project' ? doc.querySelector('.uapm-form') : doc.querySelector('.upb-wrap');
                 if (!root) throw new Error('Не вдалося знайти форму редагування.');
                 editor.box.innerHTML = root.outerHTML;
+                editor.box.querySelectorAll('input[required],select[required],textarea[required]').forEach(function(field){
+                    var label = field.id ? editor.box.querySelector('label[for="' + field.id.replace(/"/g, '\\"') + '"]') : null;
+                    if (!label) label = field.closest('label');
+                    if (label && !label.querySelector('.uapm-required-mark')) {
+                        var mark = document.createElement('span');
+                        mark.className = 'uapm-required-mark';
+                        mark.setAttribute('aria-hidden','true');
+                        mark.textContent = ' *';
+                        label.appendChild(mark);
+                    }
+                    field.setAttribute('aria-required','true');
+                });
                 editor.box.dataset.kind = kind;
                 editor.box.dataset.sourceUrl = link.href;
                 editor.box.dataset.recordId = kind === 'project'
