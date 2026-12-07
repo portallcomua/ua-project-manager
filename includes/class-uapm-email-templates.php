@@ -134,11 +134,11 @@ class UAPM_Email_Templates {
         $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
         $price_uk = '';
         $price_en = '';
-        if (class_exists('\\UAPM\\PayBox\\UPB_Services')) {
+        if (class_exists('\UAPM\PayBox\UPB_Services')) {
             $service_slug = $project->slug === 'ua-backup-pro' ? 'ua-backup' : $project->slug;
-            $service = \\UAPM\\PayBox\\UPB_Services::by_slug($service_slug);
-            if ($service && class_exists('\\UAPM\\PayBox\\UPB_Freemius')) {
-                $pricing = \\UAPM\\PayBox\\UPB_Freemius::service_pricing($service);
+            $service = \UAPM\PayBox\UPB_Services::by_slug($service_slug);
+            if ($service && class_exists('\UAPM\PayBox\UPB_Freemius')) {
+                $pricing = \UAPM\PayBox\UPB_Freemius::service_pricing($service);
                 if (!empty($pricing['usd_price'])) {
                     $price_en = '$' . number_format_i18n((float) $pricing['usd_price'], 2);
                     $price_uk = $price_en;
