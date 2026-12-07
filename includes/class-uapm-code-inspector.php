@@ -389,7 +389,14 @@ final class UAPM_Code_Inspector {
             $args['headers'] = $headers;
             $retry = wp_remote_get($url, $args);
             if (!is_wp_error($retry)) {
-                return $retry;
+                $retry_status = wp_remote_retrieve_response_code($retry);
+
+                // A stale token must never turn a readable public repository into
+                // a "Bad credentials" failure. Keep the anonymous response when
+                // GitHub rejects the configured token itself.
+                if ($retry_status !== 401) {
+                    return $retry;
+                }
             }
         }
 
