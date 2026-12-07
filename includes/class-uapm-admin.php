@@ -784,6 +784,7 @@ final class UAPM_Admin {
         ';
 
         wp_add_inline_style('uapm-admin-inline', $css);
+        wp_add_inline_style('uapm-admin-inline', '.uapm-required-mark{color:#d63638;font-weight:700}.uapm-inline-editor .uapm-invalid,.uapm-inline-editor input:invalid,.uapm-inline-editor select:invalid,.uapm-inline-editor textarea:invalid{border:1px solid #d63638!important;box-shadow:0 0 0 1px #d63638!important}.uapm-inline-editor .uapm-field-invalid label{color:#b32d2e}.uapm-inline-editor .uapm-invalid:focus{border-color:#d63638!important;box-shadow:0 0 0 1px #d63638!important}');
         $media_js = <<<'JS'
 jQuery(function($){
     $(document).on('click','.uapm-select-logo',function(e){
@@ -896,10 +897,60 @@ JS;
 
     document.addEventListener('change', function(e){
         if (e.target && e.target.id === 'uapm-project-type') {
-            var wrap = e.target.closest('.uapm-inline-editor').querySelector('#uapm-custom-type-wrap');
-            if (wrap) wrap.style.display = e.target.value === 'custom' ? 'block' : 'none';
+            var editor = e.target.closest('.uapm-inline-editor');
+            var wrap = editor && editor.querySelector('#uapm-custom-type-wrap');
+            var custom = editor && editor.querySelector('#uapm-custom-project-type');
+            var isCustom = e.target.value === 'custom';
+            if (wrap) wrap.style.display = isCustom ? 'block' : 'none';
+            if (custom) {
+                custom.required = isCustom;
+                custom.setAttribute('aria-required', isCustom ? 'true' : 'false');
+                if (!isCustom) {
+                    custom.classList.remove('uapm-invalid');
+                    custom.removeAttribute('aria-invalid');
+                    var fieldWrap = custom.closest('.uapm-field');
+                    if (fieldWrap) fieldWrap.classList.remove('uapm-field-invalid');
+                }
+            }
         }
     });
+
+    function markInvalidField(field) {
+        if (!field || !field.matches('input,select,textarea')) return;
+        field.classList.add('uapm-invalid');
+        field.setAttribute('aria-invalid', 'true');
+        var wrap = field.closest('.uapm-field');
+        if (wrap) wrap.classList.add('uapm-field-invalid');
+    }
+
+    document.addEventListener('input', function(e){
+        var field = e.target;
+        if (!field || !field.matches('.uapm-inline-editor input, .uapm-inline-editor select, .uapm-inline-editor textarea')) return;
+        if (field.checkValidity()) {
+            field.classList.remove('uapm-invalid');
+            field.removeAttribute('aria-invalid');
+            var wrap = field.closest('.uapm-field');
+            if (wrap) wrap.classList.remove('uapm-field-invalid');
+        }
+    });
+
+    document.addEventListener('invalid', function(e){
+        var field = e.target;
+        if (!field || !field.closest('.uapm-inline-editor')) return;
+        markInvalidField(field);
+        var editor = field.closest('.uapm-inline-editor');
+        if (!editor.dataset.validationScrollPending) {
+            editor.dataset.validationScrollPending = '1';
+            window.setTimeout(function(){
+                delete editor.dataset.validationScrollPending;
+                var first = editor.querySelector('.uapm-invalid');
+                if (first) {
+                    first.scrollIntoView({behavior:'smooth',block:'center'});
+                    if (typeof first.focus === 'function') first.focus({preventScroll:true});
+                }
+            }, 0);
+        }
+    }, true);
 
     document.addEventListener('click', function(e){
         var picker = e.target.closest('.uapm-inline-editor .upb-pick-audio');
@@ -957,11 +1008,16 @@ JS;
         fetch(form.action, {method:'POST',body:data,credentials:'same-origin',redirect:'follow'})
             .then(function(response){
                 var finalUrl = response.url || '';
+                var finalParams = new URL(finalUrl, window.location.href).searchParams;
                 var success = isProject
-                    ? finalUrl.indexOf('uapm_notice=success') !== -1
-                    : finalUrl.indexOf('upb_notice=saved') !== -1;
+                    ? finalParams.get('uapm_notice') === 'success'
+                    : (finalParams.get('upb_notice') === 'saved' || finalParams.get('pb_saved') === '1');
                 if (!response.ok || !success) {
-                    throw new Error(isProject ? 'Не вдалося зберегти проєкт. Перевірте обов’язкові поля.' : 'Не вдалося зберегти послугу. Перевірте обов’язкові поля.');
+                    var serverMessage = finalParams.get('uapm_message');
+                    if (isProject && serverMessage) {
+                        try { serverMessage = decodeURIComponent(serverMessage.replace(/\\+/g, ' ')); } catch (ignore) {}
+                    }
+                    throw new Error(serverMessage || (isProject ? 'Не вдалося зберегти проєкт. Перевірте позначені поля.' : 'Не вдалося зберегти послугу. Перевірте позначені поля.'));
                 }
                 var editorRow = box.closest('tr');
                 var sourceRow = editorRow ? editorRow.previousElementSibling : null;
@@ -1291,8 +1347,8 @@ JS;
         echo '<option value="custom" ' . selected($custom_type, true, false) . '>' . esc_html(self::t('Власний тип проєкту…', 'Custom project type...')) . '</option>';
         echo '</select></div>';
         echo '<div class="uapm-field" id="uapm-custom-type-wrap"' . ($custom_type ? '' : ' style="display:none"') . '>';
-        echo '<label for="uapm-custom-project-type">' . esc_html(self::t('Вкажіть свій тип проєкту', 'Specify custom project type')) . '</label>';
-        echo '<input type="text" id="uapm-custom-project-type" name="project[custom_project_type]" value="' . esc_attr($custom_type ? ucwords(str_replace(array('-', '_'), ' ', $stored_type)) : '') . '" placeholder="Chrome Extension, Node.js">';
+        echo '<label for="uapm-custom-project-type">' . esc_html(self::t('Вкажіть свій тип проєкту', 'Specify custom project type')) . ' <span class="uapm-required-mark" aria-hidden="true">*</span></label>';
+        echo '<input type="text" id="uapm-custom-project-type" name="project[custom_project_type]" value="' . esc_attr($custom_type ? ucwords(str_replace(array('-', '_'), ' ', $stored_type)) : '') . '" placeholder="Chrome Extension, Node.js" ' . ($custom_type ? 'required aria-required="true"' : '') . '>';
         echo '</div>';
         echo '<script>document.addEventListener("DOMContentLoaded",function(){var s=document.getElementById("uapm-project-type"),w=document.getElementById("uapm-custom-type-wrap");if(s&&w){s.addEventListener("change",function(){w.style.display=s.value==="custom"?"block":"none";});}});</script>';
 
@@ -1601,8 +1657,8 @@ JS;
         $id = 'uapm-' . sanitize_html_class(str_replace(array('[', ']'), '-', $name));
 
         echo '<div class="uapm-field">';
-        echo '<label for="' . esc_attr($id) . '">' . esc_html($label) . '</label>';
-        echo '<input type="' . esc_attr($type) . '" id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" value="' . esc_attr($value) . '" ' . ($required ? 'required' : '') . '>';
+        echo '<label for="' . esc_attr($id) . '">' . esc_html($label) . ($required ? ' <span class="uapm-required-mark" aria-hidden="true">*</span>' : '') . '</label>';
+        echo '<input type="' . esc_attr($type) . '" id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" value="' . esc_attr($value) . '" ' . ($required ? 'required aria-required="true"' : '') . '>';
         echo '</div>';
     }
 
