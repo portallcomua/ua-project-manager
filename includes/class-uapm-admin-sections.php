@@ -128,7 +128,7 @@ if (!class_exists('UAPM_Admin_Sections')) {
                         <?php
                         printf(
                             esc_html__('UA Project Manager %s', 'ua-project-manager'),
-                            defined('UAPM_VERSION') ? esc_html(UAPM_VERSION) : ''
+                            class_exists('UAPM_Admin') ? esc_html(UAPM_Admin::plugin_version_label()) : (defined('UAPM_VERSION') ? esc_html(UAPM_VERSION) : '')
                         );
                         ?>
                     </span>

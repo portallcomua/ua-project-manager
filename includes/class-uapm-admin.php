@@ -1089,7 +1089,7 @@ JS;
         echo '</nav>';
     }
 
-    private static function plugin_version_label() {
+    public static function plugin_version_label() {
         if (defined('UAPM_FILE') && is_readable(UAPM_FILE)) {
             $headers = get_file_data(UAPM_FILE, array('Version' => 'Version'));
             if (!empty($headers['Version'])) return sanitize_text_field($headers['Version']);

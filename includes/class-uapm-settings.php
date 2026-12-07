@@ -225,7 +225,7 @@ if (!class_exists('UAPM_Settings')) {
                     <div class="uapm-header-content">
                         <h1>Глобальні налаштування</h1>
                         <p>Керування параметрами UA Project Manager</p>
-                        <span class="uapm-version-tag">Версія <?php echo esc_html(UAPM_VERSION); ?></span>
+                        <span class="uapm-version-tag">Версія <?php echo esc_html(class_exists('UAPM_Admin') ? UAPM_Admin::plugin_version_label() : UAPM_VERSION); ?></span>
                     </div>
                 </div>
 
