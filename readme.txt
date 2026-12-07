@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.42
+Stable tag: 1.2.43
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,11 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.43 =
+* Hide the legacy manual payments and license admin screens from navigation; retain Freemius/Pay Box webhooks and internal PRO verification.
+* Replace manual payment dashboard cards with a Pay Box services entry.
+
 
 = 1.2.42 =
 * Display the actual plugin header version on the global settings page and admin section footers.

@@ -692,15 +692,9 @@ final class UAPM_Admin {
             'uapm-project-report',
             array(__CLASS__, 'render_project_report')
         );
-
-        add_submenu_page(
-            'uapm',
-            self::t('Оплати', 'Payments'),
-            self::t('Оплати', 'Payments'),
-            'uapm_manage_payments',
-            'uapm-payments',
-            array(__CLASS__, 'render_payments')
-        );
+ 
+        // Legacy manual payment ledger is hidden: customers pay through Freemius checkout links.
+        // Payment webhooks, Pay Box services and PRO verification remain active internally.
 
         add_submenu_page(
             'uapm',
@@ -723,7 +717,7 @@ final class UAPM_Admin {
         }
 
         add_submenu_page('uapm', self::t('Замовники', 'Customers'), self::t('Замовники', 'Customers'), 'uapm_manage_projects', 'uapm-customers', array('UAPM_Customers', 'render_page'));
-        add_submenu_page('uapm', self::t('Ліцензії', 'Licenses'), self::t('Ліцензії', 'Licenses'), 'uapm_manage_payments', 'uapm-licenses', array('UAPM_License_Manager', 'render_page'));
+        // License verification remains available to plugins through the API; legacy admin screen is hidden.
         add_submenu_page('uapm', self::t('Звіти та аналітика', 'Reports & Analytics'), self::t('Звіти системи', 'System Reports'), 'uapm_manage_settings', 'uapm-reports', array('UAPM_Reports', 'render_page'));
     }
 
@@ -1139,7 +1133,6 @@ JS;
             'uapm-projects'       => self::t('Проєкти', 'Projects'),
             'uapm-project-report' => self::t('Звіт про проєкти', 'Report'),
             'uapm-tasks'          => self::t('Завдання', 'Tasks'),
-            'uapm-payments'       => self::t('Платежі', 'Payments'),
             'uapm-import'         => self::t('Імпорт', 'Import'),
             'uapm-export'         => self::t('Експорт CSV', 'Export CSV'),
         );
@@ -1196,37 +1189,11 @@ JS;
         $projects_active = UAPM_Projects::count(array('status' => 'active'));
         $projects_development = UAPM_Projects::count(array('status' => 'development'));
 
-        $payments = array();
-
-        if (self::can_manage_payments()) {
-            $payments = UAPM_Payments::get_all(array('limit' => 200));
-        }
-
-        $pending = 0;
-        $paid = 0;
-        $partial = 0;
-
-        foreach ($payments as $payment) {
-            if ($payment->payment_status === 'pending') {
-                $pending++;
-            } elseif ($payment->payment_status === 'paid') {
-                $paid++;
-            } elseif ($payment->payment_status === 'partial') {
-                $partial++;
-            }
-        }
-
         echo '<div class="uapm-grid">';
 
         self::stat_card(self::t('Усі проєкти', 'All projects'), $projects_total);
         self::stat_card(self::t('Активні проєкти', 'Active projects'), $projects_active);
         self::stat_card(self::t('У розробці', 'In development'), $projects_development);
-
-        if (self::can_manage_payments()) {
-            self::stat_card(self::t('Оплати в очікуванні', 'Pending payments'), $pending);
-            self::stat_card(self::t('Часткові оплати', 'Partial payments'), $partial);
-            self::stat_card(self::t('Підтверджені оплати', 'Confirmed payments'), $paid);
-        }
 
         echo '</div>';
 
@@ -1238,15 +1205,11 @@ JS;
         echo '<a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-projects')) . '">' . esc_html(self::t('Відкрити проєкти', 'Open projects')) . '</a> ';
         echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-project-report')) . '">' . esc_html(self::t('Звіт про проєкти', 'Projects report')) . '</a>';
         echo '</div>';
-
-        if (self::can_manage_payments()) {
-            echo '<div class="uapm-card">';
-            echo '<h2>' . esc_html(self::t('Платежі та Pay Box', 'Payments & Pay Box')) . '</h2>';
-            echo '<p class="uapm-muted">' . esc_html(self::t('Фіксація надходжень, перевірка Приват Конверт та ручне підтвердження або скасування PRO.', 'Record received amounts and manually confirm or revoke PRO access.')) . '</p>';
-            echo '<a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-payments')) . '">' . esc_html(self::t('Відкрити платежі', 'Open payments')) . '</a> ';
-            echo '<a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-paybox-services')) . '">' . esc_html(self::t('Послуги Pay Box', 'Pay Box Services')) . '</a>';
-            echo '</div>';
-        }
+        echo '<div class="uapm-card">';
+        echo '<h2>' . esc_html(self::t('Pay Box та інтеграції', 'Pay Box & Integrations')) . '</h2>';
+        echo '<p class="uapm-muted">' . esc_html(self::t('Централізовані налаштування Freemius, тарифів і перевірки PRO-доступу для плагінів.', 'Central Freemius, plan and PRO access verification settings for plugins.')) . '</p>';
+        echo '<a class="button button-primary" href="' . esc_url(admin_url('admin.php?page=uapm-paybox-services')) . '">' . esc_html(self::t('Відкрити послуги Pay Box', 'Open Pay Box services')) . '</a>';
+        echo '</div>';
 
         echo '</div>';
 
