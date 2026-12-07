@@ -17,6 +17,7 @@ if (!class_exists('UAPM_Settings')) {
 
         public static function init() {
             add_action('admin_init', array(__CLASS__, 'register_settings'));
+            add_action('admin_post_uapm_test_openai_key', array(__CLASS__, 'test_openai_key'));
         }
 
         public static function defaults() {
@@ -157,6 +158,54 @@ if (!class_exists('UAPM_Settings')) {
             return $output;
         }
 
+
+        public static function test_openai_key() {
+            if (!current_user_can('uapm_manage_settings')) {
+                wp_die(esc_html__('Access denied.', 'ua-project-manager'));
+            }
+            check_admin_referer('uapm_test_openai_key', 'uapm_openai_nonce');
+
+            $settings = self::get_all();
+            $api_key = isset($settings['openai_api_key']) ? trim((string) $settings['openai_api_key']) : '';
+            $message = '';
+            $status = 'error';
+
+            if ($api_key === '') {
+                $message = 'OpenAI API key не збережений. Введи ключ і натисни «Зберегти налаштування».';
+            } else {
+                $response = wp_remote_get('https://api.openai.com/v1/models', array(
+                    'timeout' => 20,
+                    'redirection' => 1,
+                    'headers' => array('Authorization' => 'Bearer ' . $api_key, 'Accept' => 'application/json'),
+                ));
+                if (is_wp_error($response)) {
+                    $message = 'Не вдалося з’єднатися з OpenAI: ' . $response->get_error_message();
+                } else {
+                    $http = (int) wp_remote_retrieve_response_code($response);
+                    if ($http >= 200 && $http < 300) {
+                        $status = 'ok';
+                        $message = 'OpenAI API key дійсний: OpenAI прийняв ключ.';
+                    } elseif ($http === 401) {
+                        $message = 'OpenAI відхилив ключ (401). Перевір правильність або створи новий API key.';
+                    } elseif ($http === 403) {
+                        $message = 'OpenAI заборонив доступ (403). Перевір права ключа та доступ до API-проєкту.';
+                    } else {
+                        $payload = json_decode(wp_remote_retrieve_body($response), true);
+                        $detail = isset($payload['error']['message']) ? sanitize_text_field($payload['error']['message']) : 'HTTP ' . $http;
+                        $message = 'OpenAI не підтвердив ключ: ' . $detail;
+                    }
+                }
+            }
+
+            $url = add_query_arg(array(
+                'page' => 'uapm-settings',
+                'openai_key_status' => $status,
+                'openai_key_message' => rawurlencode($message),
+            ), admin_url('admin.php'));
+            wp_safe_redirect($url);
+            exit;
+        }
+
         public static function render() {
             if (!current_user_can('uapm_manage_settings')) {
                 wp_die(esc_html__('Access denied.', 'ua-project-manager'));
@@ -266,8 +315,14 @@ if (!class_exists('UAPM_Settings')) {
                     <div class="uapm-settings-section">
                         <h2>AI-генерація описів за кодом GitHub</h2>
                         <p class="description">Після натискання кнопки аналізу фрагменти коду з обраного репозиторію передаються до OpenAI API для підготовки опису та рекламних матеріалів. Потрібен окремий OpenAI API key; використання API оплачується за тарифами OpenAI і не входить у підписку ChatGPT. Ключ зберігається в налаштуваннях WordPress.</p>
+                        <?php if (isset($_GET['openai_key_status'])): ?>
+                            <div class="notice <?php echo $_GET['openai_key_status'] === 'ok' ? 'notice-success' : 'notice-error'; ?> inline"><p><?php echo isset($_GET['openai_key_message']) ? esc_html(wp_unslash($_GET['openai_key_message'])) : ''; ?></p></div>
+                        <?php endif; ?>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">OpenAI API key</div><div class="uapm-settings-field"><input type="password" autocomplete="new-password" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_api_key]" value="" placeholder="<?php echo esc_attr(!empty($settings['openai_api_key']) ? 'Ключ збережено — залиш порожнім, щоб не змінювати' : 'sk-...'); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Модель</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_model]" value="<?php echo esc_attr($settings['openai_model']); ?>"></div></div>
+                        <?php wp_nonce_field('uapm_test_openai_key', 'uapm_openai_nonce'); ?>
+                        <p><button type="submit" class="button button-secondary" name="action" value="uapm_test_openai_key" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post">Перевірити збережений API key</button>
+                        <span class="description">Спочатку збережи налаштування. Перевірка не генерує текст і не запускає платний запит.</span></p>
                     </div>
 
                     <div class="uapm-settings-section">
