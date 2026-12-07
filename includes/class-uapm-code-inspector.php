@@ -367,6 +367,36 @@ final class UAPM_Code_Inspector {
     }
 
     /**
+     * Request GitHub anonymously first. A stale/invalid token must not block public repositories.
+     * If anonymous access is denied or rate-limited, retry once with the configured token.
+     */
+    private static function github_api_get($url, $token = '') {
+        $headers = array(
+            'Accept' => 'application/vnd.github+json',
+            'User-Agent' => 'UA-Project-Manager-Code-Analysis',
+            'X-GitHub-Api-Version' => '2022-11-28',
+        );
+        $args = array('timeout' => 20, 'redirection' => 2, 'headers' => $headers);
+        $response = wp_remote_get($url, $args);
+
+        if (is_wp_error($response)) {
+            return $response;
+        }
+
+        $status = wp_remote_retrieve_response_code($response);
+        if (in_array($status, array(401, 403, 404), true) && $token !== '') {
+            $headers['Authorization'] = 'Bearer ' . $token;
+            $args['headers'] = $headers;
+            $retry = wp_remote_get($url, $args);
+            if (!is_wp_error($retry)) {
+                return $retry;
+            }
+        }
+
+        return $response;
+    }
+
+    /**
      * Read a bounded, non-sensitive source snapshot from the configured GitHub repository.
      */
     private static function github_source_snapshot($project) {
@@ -375,23 +405,42 @@ final class UAPM_Code_Inspector {
             $repository = UAPM_GitHub::normalize_repository($repository);
             if (is_wp_error($repository)) return $repository;
         } else {
-            $repository = preg_replace('#^https?://github\.com/#i', '', $repository);
-            $repository = trim(preg_replace('/\.git$/i', '', $repository), '/');
+            $repository = preg_replace('#^https?://github\\.com/#i', '', $repository);
+            $repository = trim(preg_replace('/\\.git$/i', '', $repository), '/');
         }
-        if (!preg_match('/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/', $repository)) {
+        if (!preg_match('/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/', $repository)) {
             return new WP_Error('uapm_ai_repository', 'Укажіть коректний GitHub-репозиторій у проєкті.');
         }
         $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $token = !empty($settings['github_token']) ? trim((string) $settings['github_token']) : '';
         $branch = !empty($project->github_branch) ? sanitize_text_field($project->github_branch) : 'main';
-        $headers = array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Code-Analysis', 'X-GitHub-Api-Version' => '2022-11-28');
-        if (!empty($settings['github_token'])) $headers['Authorization'] = 'Bearer ' . $settings['github_token'];
-        $tree_url = 'https://api.github.com/repos/' . $repository . '/git/trees/' . rawurlencode($branch) . '?recursive=1';
-        $response = wp_remote_get($tree_url, array('timeout' => 20, 'redirection' => 2, 'headers' => $headers));
-        if (is_wp_error($response) || 200 !== wp_remote_retrieve_response_code($response)) {
-            return new WP_Error('uapm_ai_github', 'Не вдалося прочитати дерево GitHub. Перевірте доступність репозиторію та GitHub token для приватного репозиторію.');
+
+        // Resolve the branch/ref to a commit tree SHA. Git Trees expects a tree SHA,
+        // not a branch label; passing "main" directly may result in a 404.
+        $commit_url = 'https://api.github.com/repos/' . $repository . '/commits/' . rawurlencode($branch);
+        $commit_response = self::github_api_get($commit_url, $token);
+        if (is_wp_error($commit_response)) {
+            return new WP_Error('uapm_ai_github', 'Не вдалося підключитися до GitHub: ' . $commit_response->get_error_message());
         }
+        $commit_status = wp_remote_retrieve_response_code($commit_response);
+        $commit_data = json_decode(wp_remote_retrieve_body($commit_response), true);
+        $tree_sha = isset($commit_data['commit']['tree']['sha']) ? sanitize_text_field($commit_data['commit']['tree']['sha']) : '';
+        if ($commit_status !== 200 || $tree_sha === '') {
+            $api_message = isset($commit_data['message']) ? sanitize_text_field($commit_data['message']) : 'HTTP ' . $commit_status;
+            return new WP_Error('uapm_ai_github', 'GitHub не зміг відкрити репозиторій або гілку "' . $branch . '": ' . $api_message . '. Для публічного репозиторію токен не потрібен.');
+        }
+
+        $tree_url = 'https://api.github.com/repos/' . $repository . '/git/trees/' . rawurlencode($tree_sha) . '?recursive=1';
+        $response = self::github_api_get($tree_url, $token);
+        if (is_wp_error($response)) {
+            return new WP_Error('uapm_ai_github', 'Не вдалося прочитати дерево GitHub: ' . $response->get_error_message());
+        }
+        $tree_status = wp_remote_retrieve_response_code($response);
         $tree_data = json_decode(wp_remote_retrieve_body($response), true);
-        if (empty($tree_data['tree']) || !is_array($tree_data['tree'])) return new WP_Error('uapm_ai_tree', 'GitHub не повернув список файлів репозиторію.');
+        if ($tree_status !== 200 || empty($tree_data['tree']) || !is_array($tree_data['tree'])) {
+            $api_message = isset($tree_data['message']) ? sanitize_text_field($tree_data['message']) : 'HTTP ' . $tree_status;
+            return new WP_Error('uapm_ai_tree', 'GitHub не повернув дерево файлів: ' . $api_message . '.');
+        }
         $candidates = array();
         foreach ($tree_data['tree'] as $node) {
             if (($node['type'] ?? '') !== 'blob' || empty($node['path'])) continue;
@@ -416,7 +465,7 @@ final class UAPM_Code_Inspector {
             if ($file['size'] > 16000) continue;
             $file_path = str_replace('%2F', '/', rawurlencode($file['path']));
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file_path . '?ref=' . rawurlencode($branch);
-            $raw = wp_remote_get($url, array('timeout' => 12, 'redirection' => 2, 'headers' => $headers));
+            $raw = self::github_api_get($url, $token);
             if (is_wp_error($raw) || 200 !== wp_remote_retrieve_response_code($raw)) continue;
             $file_data = json_decode(wp_remote_retrieve_body($raw), true);
             if (empty($file_data['content']) || ($file_data['encoding'] ?? '') !== 'base64') continue;
