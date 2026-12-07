@@ -118,51 +118,81 @@ class UAPM_Email_Templates {
         $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
         if (!$project) return false;
 
-        $key = 'project_' . $project_id;
         $title = (string) UAPM_Projects::get_meta($project_id, 'promo_title', '');
         if ($title === '') $title = $project->name;
+        $title_en = (string) UAPM_Projects::get_meta($project_id, 'promo_title_en', $project->name . ' — WordPress plugin');
         $short = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
         $mailing_text = (string) UAPM_Projects::get_meta($project_id, 'mailing_text', '');
+        $mailing_text_en = (string) UAPM_Projects::get_meta($project_id, 'mailing_text_en', '');
         $subject = (string) UAPM_Projects::get_meta($project_id, 'mailing_subject', $title);
-        $benefits = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
-        $logo = !empty($project->logo_url) ? '<p><img src="' . esc_url($project->logo_url) . '" alt="' . esc_attr($project->name) . '" style="display:block;float:left;max-width:110px;height:auto;margin:0 16px 12px 0"></p>' : '';
+        $subject_en = (string) UAPM_Projects::get_meta($project_id, 'mailing_subject_en', $title_en);
+        $benefits = preg_split('/\\r\\n|\\r|\\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
+        $benefits_en = preg_split('/\\r\\n|\\r|\\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits_en', ''), -1, PREG_SPLIT_NO_EMPTY);
+        $logo = !empty($project->logo_url) ? '<p><img src="' . esc_url($project->logo_url) . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:110px;height:auto;margin:0 0 16px"></p>' : '';
         $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
+        $pro_download = (string) UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
         $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
-        $price = '';
+        $price_uk = '';
+        $price_en = '';
         if (class_exists('\\UAPM\\PayBox\\UPB_Services')) {
-            $service = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
+            $service_slug = $project->slug === 'ua-backup-pro' ? 'ua-backup' : $project->slug;
+            $service = \\UAPM\\PayBox\\UPB_Services::by_slug($service_slug);
             if ($service && class_exists('\\UAPM\\PayBox\\UPB_Freemius')) {
-                $pricing = \UAPM\PayBox\UPB_Freemius::service_pricing($service);
+                $pricing = \\UAPM\\PayBox\\UPB_Freemius::service_pricing($service);
                 if (!empty($pricing['usd_price'])) {
-                    $price = '$' . number_format_i18n((float) $pricing['usd_price'], 2);
+                    $price_en = '$' . number_format_i18n((float) $pricing['usd_price'], 2);
+                    $price_uk = $price_en;
                     if (!empty($pricing['uah_price'])) {
-                        $price .= ' (≈ ' . number_format_i18n((float) $pricing['uah_price'], 0) . ' грн)';
+                        $price_uk .= ' (≈ ' . number_format_i18n((float) $pricing['uah_price'], 0) . ' грн)';
                     }
                 }
             }
         }
 
-        $body = $logo . '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#202124">';
-        $body .= '<h2>' . esc_html($title) . '</h2><p>' . esc_html($mailing_text !== '' ? $mailing_text : $short) . '</p>';
-        if ($price) $body .= '<p><strong>Ціна PRO:</strong> ' . esc_html($price) . '</p>';
+        $uk = $logo . '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#202124">';
+        $uk .= '<h2>' . esc_html($title) . '</h2><p>' . nl2br(esc_html($mailing_text !== '' ? $mailing_text : $short)) . '</p>';
+        if ($price_uk) $uk .= '<p><strong>Ціна PRO:</strong> ' . esc_html($price_uk) . '</p>';
         if ($benefits) {
-            $body .= '<h3>Переваги PRO</h3><ul>';
-            foreach ($benefits as $benefit) $body .= '<li>' . esc_html(trim($benefit)) . '</li>';
-            $body .= '</ul>';
+            $uk .= '<h3>Переваги PRO</h3><ul>';
+            foreach ($benefits as $benefit) $uk .= '<li>' . esc_html(trim($benefit)) . '</li>';
+            $uk .= '</ul>';
         }
-        if ($page_url) $body .= '<p><a href="' . esc_url($page_url) . '">Детальний опис і придбання</a></p>';
-        if (!empty($contacts['public_contact_name'])) $body .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
-        if (!empty($contacts['public_contact_email'])) $body .= '<p>Email: <a href="mailto:' . esc_attr($contacts['public_contact_email']) . '">' . esc_html($contacts['public_contact_email']) . '</a></p>';
-        if (!empty($contacts['public_contact_phone'])) $body .= '<p>Телефон: ' . esc_html($contacts['public_contact_phone']) . '</p>';
-        if (!empty($contacts['public_contact_url'])) $body .= '<p><a href="' . esc_url($contacts['public_contact_url']) . '">' . esc_html($contacts['public_contact_url']) . '</a></p>';
-        $body .= '</div>';
+        if ($page_url) $uk .= '<p><a href="' . esc_url($page_url) . '">Детальний опис плагіна на сайті</a></p>';
+        if ($pro_download) $uk .= '<p><a href="' . esc_url($pro_download) . '">Завантажити плагін PRO</a></p>';
+        if (!empty($contacts['public_contact_name'])) $uk .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
+        if (!empty($contacts['public_contact_email'])) $uk .= '<p>Email: <a href="mailto:' . esc_attr($contacts['public_contact_email']) . '">' . esc_html($contacts['public_contact_email']) . '</a></p>';
+        if (!empty($contacts['public_contact_phone'])) $uk .= '<p>Телефон: ' . esc_html($contacts['public_contact_phone']) . '</p>';
+        if (!empty($contacts['public_contact_url'])) $uk .= '<p><a href="' . esc_url($contacts['public_contact_url']) . '">' . esc_html($contacts['public_contact_url']) . '</a></p>';
+        $uk .= '</div>';
+
+        $en = $logo . '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#202124">';
+        $en .= '<h2>' . esc_html($title_en) . '</h2><p>' . nl2br(esc_html($mailing_text_en !== '' ? $mailing_text_en : $short)) . '</p>';
+        if ($price_en) $en .= '<p><strong>PRO price:</strong> ' . esc_html($price_en) . '</p>';
+        if ($benefits_en) {
+            $en .= '<h3>PRO benefits</h3><ul>';
+            foreach ($benefits_en as $benefit) $en .= '<li>' . esc_html(trim($benefit)) . '</li>';
+            $en .= '</ul>';
+        }
+        if ($page_url) $en .= '<p><a href="' . esc_url($page_url) . '">Plugin details and purchase</a></p>';
+        if ($pro_download) $en .= '<p><a href="' . esc_url($pro_download) . '">Download PRO plugin</a></p>';
+        if (!empty($contacts['public_contact_name'])) $en .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
+        if (!empty($contacts['public_contact_email'])) $en .= '<p>Email: <a href="mailto:' . esc_attr($contacts['public_contact_email']) . '">' . esc_html($contacts['public_contact_email']) . '</a></p>';
+        if (!empty($contacts['public_contact_url'])) $en .= '<p><a href="' . esc_url($contacts['public_contact_url']) . '">' . esc_html($contacts['public_contact_url']) . '</a></p>';
+        $en .= '</div>';
 
         $templates = self::get_all();
-        $templates[$key] = array(
-            'name' => sanitize_text_field($project->name . ' — рекламний шаблон'),
+        $templates['project_' . $project_id . '_uk'] = array(
+            'name' => sanitize_text_field($project->name . ' — розсилка українською'),
             'subject' => sanitize_text_field($subject),
-            'body' => wp_kses_post($body),
+            'body' => wp_kses_post($uk),
         );
+        $templates['project_' . $project_id . '_en'] = array(
+            'name' => sanitize_text_field($project->name . ' — email in English'),
+            'subject' => sanitize_text_field($subject_en),
+            'body' => wp_kses_post($en),
+        );
+        // Keep the legacy key available for existing links and integrations.
+        $templates['project_' . $project_id] = $templates['project_' . $project_id . '_uk'];
         return update_option(self::OPTION_KEY, $templates, false);
     }
 
@@ -298,7 +328,7 @@ class UAPM_Email_Templates {
             );
         }
         foreach ($input as $key => $item) {
-            if (preg_match('/^project_\\d+$/', (string) $key) && is_array($item)) {
+            if (preg_match('/^project_\\d+(?:_(?:uk|en))?$/', (string) $key) && is_array($item)) {
                 $clean[$key] = array(
                     'name' => sanitize_text_field($item['name'] ?? ''),
                     'subject' => sanitize_text_field($item['subject'] ?? ''),
