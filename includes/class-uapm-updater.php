@@ -14,7 +14,7 @@ class UAPM_Updater {
     private static $cache = array();
     private const REPOSITORY = 'portallcomua/ua-project-manager';
     private const CACHE_TTL = 900;
-    private const CACHE_KEY = 'uapm_github_release_129';
+    private const CACHE_KEY = 'uapm_github_release_137';
 
     public static function init() {
         // Native WordPress Update URI API for github.com.
@@ -113,18 +113,37 @@ class UAPM_Updater {
             'X-GitHub-Api-Version' => '2022-11-28',
         );
 
-        if (!empty($settings['github_token'])) {
-            $headers['Authorization'] = 'Bearer ' . sanitize_text_field($settings['github_token']);
-        }
-
         $url = 'https://api.github.com/repos/' . rawurlencode(explode('/', $repository)[0])
             . '/' . rawurlencode(explode('/', $repository)[1]) . '/releases/latest';
 
-        $response = wp_remote_get($url, array(
+        // Public releases must be checked anonymously first. A stale saved token
+        // must never prevent WordPress from discovering updates for this public repo.
+        $request_args = array(
             'timeout' => 20,
             'redirection' => 3,
             'headers' => $headers,
-        ));
+        );
+        $response = wp_remote_get($url, $request_args);
+
+        // Retry with a configured token only when anonymous access is rate-limited
+        // or forbidden. Ignore an invalid token (401) and keep the public response.
+        if (!is_wp_error($response) && in_array((int) wp_remote_retrieve_response_code($response), array(403, 404), true)) {
+            $settings = class_exists('UAPM_Settings')
+                ? UAPM_Settings::get_all()
+                : array();
+
+            if (!empty($settings['github_token'])) {
+                $token_headers = $headers;
+                $token_headers['Authorization'] = 'Bearer ' . sanitize_text_field($settings['github_token']);
+                $token_args = $request_args;
+                $token_args['headers'] = $token_headers;
+                $retry = wp_remote_get($url, $token_args);
+
+                if (!is_wp_error($retry) && (int) wp_remote_retrieve_response_code($retry) !== 401) {
+                    $response = $retry;
+                }
+            }
+        }
 
         $release = null;
         if (!is_wp_error($response) && (int) wp_remote_retrieve_response_code($response) === 200) {
