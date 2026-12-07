@@ -402,7 +402,7 @@ final class UAPM_Advertising {
     public static function get_project_extras($project_id) {
         $all = get_option('uapm_project_display_options', array());
         $v = isset($all[(int)$project_id]) && is_array($all[(int)$project_id]) ? $all[(int)$project_id] : array();
-        return wp_parse_args($v, array('all_projects_url'=>'','all_projects_visible'=>0,'project_banner_html'=>'','project_banner_visible'=>0,'ads_available'=>0,'adsense_enabled'=>0));
+        return wp_parse_args($v, array('all_projects_url'=>'https://uaserver.pp.ua/','all_projects_visible'=>0,'project_banner_html'=>'','project_banner_visible'=>0,'ads_available'=>0,'adsense_enabled'=>0));
     }
 
     public static function save_project_extras($project_id, $data) {

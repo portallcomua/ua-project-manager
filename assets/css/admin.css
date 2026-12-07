@@ -1746,3 +1746,13 @@
         width: 100%;
     }
 }
+
+/* Compact project advertising controls and visible OpenAI API feedback. */
+.uapm-field label.uapm-inline-check{display:flex!important;align-items:center;gap:7px;width:auto!important;margin:9px 0 0;font-weight:400;line-height:1.45}
+.uapm-field label.uapm-inline-check input[type=checkbox],
+.uapm-field input[type=checkbox]{display:inline-block!important;flex:0 0 16px;width:16px!important;height:16px!important;min-width:16px;margin:0 6px 0 0!important;padding:0!important;vertical-align:middle}
+.uapm-openai-test-result{display:flex;flex-direction:column;gap:5px;margin:12px 0;padding:12px 14px;border:1px solid #00a32a;border-left:4px solid #00a32a;border-radius:6px;background:#edfaef;color:#14532d}
+.uapm-openai-test-result.is-error{border-color:#d63638;background:#fcf0f1;color:#8a2424}
+.uapm-openai-test-result small{opacity:.8}
+.uapm-openai-test-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.uapm-version-tag{display:inline-block;margin-top:9px;padding:3px 8px;border-radius:4px;background:rgba(255,255,255,.16);color:#fff;font-size:12px;font-weight:600}

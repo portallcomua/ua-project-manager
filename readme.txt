@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.38
+Stable tag: 1.2.39
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,12 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.39 =
+* Show clear success/error feedback after testing the saved OpenAI API key.
+* Improve Ukrainian settings labels and project header version display.
+* Default project listing link to https://uaserver.pp.ua/ and use compact checkbox controls for project advertising options.
+
 
 = 1.2.31 =
 * Add partial partner payouts with cash and card methods, detailed payment records, and remaining balance tracking.

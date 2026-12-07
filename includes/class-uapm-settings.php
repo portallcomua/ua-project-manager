@@ -197,11 +197,12 @@ if (!class_exists('UAPM_Settings')) {
                 }
             }
 
-            $url = add_query_arg(array(
-                'page' => 'uapm-settings',
-                'openai_key_status' => $status,
-                'openai_key_message' => rawurlencode($message),
-            ), admin_url('admin.php'));
+            set_transient('uapm_openai_test_' . get_current_user_id(), array(
+                'status' => $status,
+                'message' => $message,
+                'tested_at' => current_time('mysql'),
+            ), 60);
+            $url = add_query_arg(array('page' => 'uapm-settings', 'openai_key_test' => 1), admin_url('admin.php'));
             wp_safe_redirect($url);
             exit;
         }
@@ -212,13 +213,19 @@ if (!class_exists('UAPM_Settings')) {
             }
 
             $settings = self::get_all();
+            $openai_test_result = false;
+            if (!empty($_GET['openai_key_test'])) {
+                $openai_test_result = get_transient('uapm_openai_test_' . get_current_user_id());
+                delete_transient('uapm_openai_test_' . get_current_user_id());
+            }
             ?>
             <div class="uapm-wrap">
 
                 <div class="uapm-header">
                     <div class="uapm-header-content">
-                        <h1><?php esc_html_e('Settings', 'ua-project-manager'); ?></h1>
-                        <p><?php esc_html_e('Configure UA Project Manager.', 'ua-project-manager'); ?></p>
+                        <h1>Глобальні налаштування</h1>
+                        <p>Керування параметрами UA Project Manager</p>
+                        <span class="uapm-version-tag">Версія <?php echo esc_html(UAPM_VERSION); ?></span>
                     </div>
                 </div>
 
@@ -315,14 +322,18 @@ if (!class_exists('UAPM_Settings')) {
                     <div class="uapm-settings-section">
                         <h2>AI-генерація описів за кодом GitHub</h2>
                         <p class="description">Після натискання кнопки аналізу фрагменти коду з обраного репозиторію передаються до OpenAI API для підготовки опису та рекламних матеріалів. Потрібен окремий OpenAI API key; використання API оплачується за тарифами OpenAI і не входить у підписку ChatGPT. Ключ зберігається в налаштуваннях WordPress.</p>
-                        <?php if (isset($_GET['openai_key_status'])): ?>
-                            <div class="notice <?php echo $_GET['openai_key_status'] === 'ok' ? 'notice-success' : 'notice-error'; ?> inline"><p><?php echo isset($_GET['openai_key_message']) ? esc_html(wp_unslash($_GET['openai_key_message'])) : ''; ?></p></div>
+                        <?php if (is_array($openai_test_result) && !empty($openai_test_result['message'])): ?>
+                            <div class="uapm-openai-test-result <?php echo isset($openai_test_result['status']) && $openai_test_result['status'] === 'ok' ? 'is-success' : 'is-error'; ?>" role="status" aria-live="polite">
+                                <strong><?php echo isset($openai_test_result['status']) && $openai_test_result['status'] === 'ok' ? '✓ Перевірку пройдено' : '✕ Перевірка не пройдена'; ?></strong>
+                                <span><?php echo esc_html($openai_test_result['message']); ?></span>
+                                <?php if (!empty($openai_test_result['tested_at'])): ?><small>Перевірено: <?php echo esc_html($openai_test_result['tested_at']); ?></small><?php endif; ?>
+                            </div>
                         <?php endif; ?>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">OpenAI API key</div><div class="uapm-settings-field"><input type="password" autocomplete="new-password" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_api_key]" value="" placeholder="<?php echo esc_attr(!empty($settings['openai_api_key']) ? 'Ключ збережено — залиш порожнім, щоб не змінювати' : 'sk-...'); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Модель</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_model]" value="<?php echo esc_attr($settings['openai_model']); ?>"></div></div>
                         <?php wp_nonce_field('uapm_test_openai_key', 'uapm_openai_nonce'); ?>
-                        <p><button type="submit" class="button button-secondary" name="action" value="uapm_test_openai_key" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post">Перевірити збережений API key</button>
-                        <span class="description">Спочатку збережи налаштування. Перевірка не генерує текст і не запускає платний запит.</span></p>
+                        <p class="uapm-openai-test-actions"><button type="submit" class="button button-secondary" name="action" value="uapm_test_openai_key" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post">Перевірити збережений API key</button>
+                        <span class="description">Перевіряється саме збережений ключ. Запит не генерує текст.</span></p>
                     </div>
 
                     <div class="uapm-settings-section">
