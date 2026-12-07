@@ -541,7 +541,7 @@ final class UAPM_Code_Inspector {
         UAPM_Projects::save_meta($project_id, 'mailing_subject_en', sanitize_text_field($data['mailing_subject_en'] ?? $data['promo_title_en'] ?? $project->name));
         UAPM_Projects::save_meta($project_id, 'mailing_text_en', sanitize_textarea_field($data['mailing_text_en'] ?? 'Discover this WordPress plugin and its PRO features.'));
         $benefits_en = array_filter(array_map('sanitize_text_field', (array) ($data['pro_benefits_en'] ?? array())));
-        UAPM_Projects::save_meta($project_id, 'pro_benefits_en', implode("\\n", $benefits_en));
+        UAPM_Projects::save_meta($project_id, 'pro_benefits_en', implode("\n", $benefits_en));
         UAPM_Projects::save_meta($project_id, 'ai_analysis_model', $model);
         UAPM_Projects::save_meta($project_id, 'ai_analysis_date', current_time('mysql'));
         if (class_exists('UAPM_Product_Pages') && is_callable(array('UAPM_Product_Pages', 'generate'))) {
