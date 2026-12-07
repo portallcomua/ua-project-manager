@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.40
+Stable tag: 1.2.41
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,14 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.41 =
+* Read the plugin version from its main header in admin page headers.
+* Show the latest GitHub release version in project lists instead of the placeholder 1.0.0.
+* Keep the OpenAI key test result at its section and remove the redundant API billing explanation.
+* Remove the Activity Feed page from the menu while retaining internal event logging.
+* Handle GitHub bad-credential responses without allowing an invalid saved token to mask public repository access.
+
 
 = 1.2.39 =
 * Show clear success/error feedback after testing the saved OpenAI API key.

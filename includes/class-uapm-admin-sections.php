@@ -111,6 +111,7 @@ if (!class_exists('UAPM_Admin_Sections')) {
                 <div class="uapm-header">
                     <div class="uapm-header-content">
                         <h1><?php echo esc_html($title); ?></h1>
+                        <span class="uapm-version-tag">Версія <?php echo esc_html(defined('UAPM_VERSION') ? UAPM_VERSION : ''); ?></span>
 
                         <?php if ($description) : ?>
                             <p><?php echo esc_html($description); ?></p>

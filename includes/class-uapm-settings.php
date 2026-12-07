@@ -202,7 +202,7 @@ if (!class_exists('UAPM_Settings')) {
                 'message' => $message,
                 'tested_at' => current_time('mysql'),
             ), 60);
-            $url = add_query_arg(array('page' => 'uapm-settings', 'openai_key_test' => 1), admin_url('admin.php'));
+            $url = add_query_arg(array('page' => 'uapm-settings', 'openai_key_test' => 1), admin_url('admin.php')) . '#uapm-openai-api-settings';
             wp_safe_redirect($url);
             exit;
         }
@@ -319,11 +319,10 @@ if (!class_exists('UAPM_Settings')) {
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Сайт контактів</div><div class="uapm-settings-field"><input type="url" name="<?php echo esc_attr(self::OPTION_NAME); ?>[public_contact_url]" value="<?php echo esc_attr($settings['public_contact_url']); ?>"></div></div>
                     </div>
 
-                    <div class="uapm-settings-section">
+                    <div class="uapm-settings-section" id="uapm-openai-api-settings">
                         <h2>AI-генерація описів за кодом GitHub</h2>
-                        <p class="description">Після натискання кнопки аналізу фрагменти коду з обраного репозиторію передаються до OpenAI API для підготовки опису та рекламних матеріалів. Потрібен окремий OpenAI API key; використання API оплачується за тарифами OpenAI і не входить у підписку ChatGPT. Ключ зберігається в налаштуваннях WordPress.</p>
                         <?php if (is_array($openai_test_result) && !empty($openai_test_result['message'])): ?>
-                            <div class="uapm-openai-test-result <?php echo isset($openai_test_result['status']) && $openai_test_result['status'] === 'ok' ? 'is-success' : 'is-error'; ?>" role="status" aria-live="polite">
+                            <div id="uapm-openai-test-result" class="uapm-openai-test-result <?php echo isset($openai_test_result['status']) && $openai_test_result['status'] === 'ok' ? 'is-success' : 'is-error'; ?>" role="status" aria-live="polite">
                                 <strong><?php echo isset($openai_test_result['status']) && $openai_test_result['status'] === 'ok' ? '✓ Перевірку пройдено' : '✕ Перевірка не пройдена'; ?></strong>
                                 <span><?php echo esc_html($openai_test_result['message']); ?></span>
                                 <?php if (!empty($openai_test_result['tested_at'])): ?><small>Перевірено: <?php echo esc_html($openai_test_result['tested_at']); ?></small><?php endif; ?>

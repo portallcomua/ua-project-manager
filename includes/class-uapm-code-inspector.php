@@ -394,7 +394,9 @@ final class UAPM_Code_Inspector {
                 // A stale token must never turn a readable public repository into
                 // a "Bad credentials" failure. Keep the anonymous response when
                 // GitHub rejects the configured token itself.
-                if ($retry_status !== 401) {
+                $retry_body = (string) wp_remote_retrieve_body($retry);
+                $bad_credentials = stripos($retry_body, 'Bad credentials') !== false;
+                if ($retry_status !== 401 && !($retry_status === 403 && $bad_credentials)) {
                     return $retry;
                 }
             }
@@ -434,7 +436,10 @@ final class UAPM_Code_Inspector {
         $tree_sha = isset($commit_data['commit']['tree']['sha']) ? sanitize_text_field($commit_data['commit']['tree']['sha']) : '';
         if ($commit_status !== 200 || $tree_sha === '') {
             $api_message = isset($commit_data['message']) ? sanitize_text_field($commit_data['message']) : 'HTTP ' . $commit_status;
-            return new WP_Error('uapm_ai_github', 'GitHub не зміг відкрити репозиторій або гілку "' . $branch . '": ' . $api_message . '. Для публічного репозиторію токен не потрібен.');
+            if (stripos($api_message, 'Bad credentials') !== false) {
+                $api_message = 'GitHub відхилив збережений токен. Для публічного репозиторію токен не потрібен; видаліть або оновіть старий GitHub token у налаштуваннях.';
+            }
+            return new WP_Error('uapm_ai_github', 'GitHub не зміг відкрити репозиторій або гілку "' . $branch . '": ' . $api_message . ' Перевірте адресу репозиторію та назву гілки.');
         }
 
         $tree_url = 'https://api.github.com/repos/' . $repository . '/git/trees/' . rawurlencode($tree_sha) . '?recursive=1';

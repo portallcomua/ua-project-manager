@@ -1089,13 +1089,50 @@ JS;
         echo '</nav>';
     }
 
+    private static function plugin_version_label() {
+        if (defined('UAPM_FILE') && is_readable(UAPM_FILE)) {
+            $headers = get_file_data(UAPM_FILE, array('Version' => 'Version'));
+            if (!empty($headers['Version'])) return sanitize_text_field($headers['Version']);
+        }
+        return defined('UAPM_VERSION') ? sanitize_text_field(UAPM_VERSION) : '';
+    }
+
+    private static function github_project_version($project) {
+        $repository = trim((string) ($project->github_repository ?? ''));
+        if (class_exists('UAPM_GitHub')) {
+            $repository = UAPM_GitHub::normalize_repository($repository);
+            if (is_wp_error($repository)) return '';
+        } else {
+            $repository = preg_replace('#^https?://github\\.com/#i', '', $repository);
+            $repository = trim(preg_replace('/\\.git$/i', '', $repository), '/');
+        }
+        if (!preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~', $repository)) return '';
+        $cache_key = 'uapm_project_latest_version_' . md5($repository);
+        $cached = get_transient($cache_key);
+        if (is_string($cached)) return $cached;
+        $response = wp_remote_get('https://api.github.com/repos/' . $repository . '/releases/latest', array(
+            'timeout' => 12,
+            'redirection' => 2,
+            'headers' => array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Version'),
+        ));
+        if (is_wp_error($response) || 200 !== (int) wp_remote_retrieve_response_code($response)) {
+            set_transient($cache_key, '', 10 * MINUTE_IN_SECONDS);
+            return '';
+        }
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        $tag = is_array($data) && !empty($data['tag_name']) ? sanitize_text_field($data['tag_name']) : '';
+        $version = preg_replace('/^v/i', '', $tag);
+        set_transient($cache_key, $version, 30 * MINUTE_IN_SECONDS);
+        return $version;
+    }
+
     private static function header($title, $description = '', $section = '') {
         echo '<div class="wrap uapm-wrap">';
         if ($section !== '') {
             self::render_breadcrumb($section, $title);
         }
         echo '<div class="uapm-header">';
-        echo '<div class="uapm-brand">UA Project Manager <span>v' . esc_html(UAPM_VERSION) . '</span></div>';
+        echo '<div class="uapm-brand">UA Project Manager <span>v' . esc_html(self::plugin_version_label()) . '</span></div>';
         echo '<nav class="uapm-quick-nav" aria-label="' . esc_attr(self::t('Швидке меню', 'Quick menu')) . '">';
         $nav_items = array(
             'uapm'                => self::t('Головна', 'Home'),
@@ -1151,8 +1188,8 @@ JS;
         }
 
         self::header(
-            self::t('Головна сторінка — UA Project Manager v', 'Dashboard — UA Project Manager v') . (defined('UAPM_VERSION') ? UAPM_VERSION : '1.2.9'),
-            self::t('Централізоване керування проєктами, релізами, ліцензіями, рекламою та оплатами.', 'Central management of projects, releases, licenses, advertising and payments.')
+            self::t('Головна сторінка', 'Dashboard'),
+            self::t('Керування проєктами, релізами, рекламними матеріалами та інтеграціями.', 'Manage projects, releases, promotional materials and integrations.')
         );
 
         $projects_total = UAPM_Projects::count();
@@ -1346,7 +1383,7 @@ JS;
 
         self::field('project[name]', self::t('Назва проєкту', 'Project name'), $value('name'), 'text', true);
         self::field('project[slug]', self::t('Системна назва (slug)', 'System slug'), $value('slug'));
-        self::field('project[version]', self::t('Версія', 'Version'), $value('version', '1.0.0'));
+        self::field('project[version]', self::t('Версія', 'Version'), $value('version', ''));
         self::field('project[author]', self::t('Автор', 'Author'), $value('author', 'UAServer'));
 
         echo '<div class="uapm-field">';
@@ -1757,7 +1794,9 @@ JS;
             }
             echo '</td>';
             echo '<td>' . esc_html(ucwords(str_replace(array('-', '_'), ' ', $project->project_type))) . '</td>';
-            echo '<td>' . esc_html($project->version) . '</td>';
+            $github_version = self::github_project_version($project);
+            $display_version = $github_version !== '' ? $github_version : ((string) $project->version !== '1.0.0' ? (string) $project->version : '—');
+            echo '<td>' . esc_html($display_version) . '</td>';
             echo '<td>' . self::status_badge($project->status) . '</td>';
             echo '<td>';
             if (class_exists('UAPM_Advertising')) {
