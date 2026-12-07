@@ -32,17 +32,11 @@ class UAPM_Updater {
         );
 
         add_filter('plugins_api', array(__CLASS__, 'plugin_information'), 20, 3);
-        add_filter('plugin_action_links_' . (defined('UAPM_BASENAME') ? UAPM_BASENAME : 'ua-project-manager/ua-project-manager.php'), array(__CLASS__, 'action_links'));
+        // Use the native WordPress update row; no manual GitHub-check link is injected.
         add_action('admin_post_uapm_force_github_update', array(__CLASS__, 'force_check'));
         add_action('admin_notices', array(__CLASS__, 'force_check_notice'));
         add_filter('upgrader_source_selection', array(__CLASS__, 'fix_dir'), 10, 4);
         add_action('upgrader_process_complete', array(__CLASS__, 'clear_cache'), 10, 2);
-    }
-
-    public static function action_links($links) {
-        $url = wp_nonce_url(admin_url('admin-post.php?action=uapm_force_github_update'), 'uapm_force_github_update');
-        $links[] = '<a href="' . esc_url($url) . '">Перевірити оновлення GitHub</a>';
-        return $links;
     }
 
     public static function force_check() {
