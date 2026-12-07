@@ -1756,3 +1756,8 @@
 .uapm-openai-test-result small{opacity:.8}
 .uapm-openai-test-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .uapm-version-tag{display:inline-block;margin-top:9px;padding:3px 8px;border-radius:4px;background:rgba(255,255,255,.16);color:#fff;font-size:12px;font-weight:600}
+
+/* Ensure the shared product header remains readable on every UAPM admin screen. */
+.uapm-wrap .uapm-header{background:#173b68!important;color:#fff!important;min-height:105px}
+.uapm-wrap .uapm-header h1,.uapm-wrap .uapm-header h2,.uapm-wrap .uapm-header p,.uapm-wrap .uapm-brand{color:#fff!important}
+.uapm-wrap .uapm-header p{color:#dce9f7!important}
