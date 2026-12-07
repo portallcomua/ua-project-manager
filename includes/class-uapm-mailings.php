@@ -343,7 +343,7 @@ class UAPM_Mailings {
             $subject = strtr((string) $mailing->subject, $replacements);
             $subject = preg_replace('/[\\r\\n]+/', ' ', $subject);
             $message = strtr((string) $mailing->message, $replacements);
-            $body = wpautop($message);
+            $body = (strpos($message, '<') !== false) ? $message : wpautop($message);
             if (function_exists('UAPM\\WebFinder\\cmsf_mail_body')) {
                 $body = UAPM\WebFinder\cmsf_mail_body($body, true);
             }
