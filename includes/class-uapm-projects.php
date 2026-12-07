@@ -915,7 +915,16 @@ final class UAPM_Projects {
             }
         }
 
-        self::redirect_with_notice('success', __('Проєкт успішно збережено.', 'ua-project-manager'), 'uapm-projects');
+        $redirect_args = array(
+            'page' => 'uapm-projects',
+            'uapm_notice' => 'success',
+            'uapm_message' => rawurlencode(__('Проєкт успішно збережено.', 'ua-project-manager')),
+        );
+        if ($project_id) {
+            $redirect_args['edit_project'] = $saved_project_id;
+        }
+        wp_safe_redirect(add_query_arg($redirect_args, admin_url('admin.php')));
+        exit;
     }
 
     /**
