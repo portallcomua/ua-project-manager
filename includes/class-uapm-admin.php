@@ -1522,6 +1522,25 @@ JS;
         echo '<button type="button" class="button uapm-remove-logo"' . ($value('logo_url') ? '' : ' style="display:none"') . '>' . esc_html(self::t('Прибрати', 'Remove')) . '</button>';
         echo '<div style="margin-top:10px"><img id="uapm-logo-preview" src="' . esc_url($value('logo_url')) . '" alt="Logo" style="max-width:120px;max-height:120px;object-fit:contain;' . ($value('logo_url') ? '' : 'display:none;') . '"></div></div>';
 
+        if ($is_edit) {
+            $asset_status = (string) UAPM_Projects::get_meta($project_id, 'github_asset_sync_status', '');
+            $screenshot_status = (string) UAPM_Projects::get_meta($project_id, 'github_screenshots_sync_status', '');
+            echo '<div class="uapm-field" style="padding:12px;border:1px solid #dcdcde;margin:12px 0">';
+            echo '<strong>Скріншоти продукту</strong>';
+            echo '<p class="description">Виберіть реальні знімки інтерфейсу з медіатеки WordPress і завантажте їх у GitHub. Після цього вони автоматично з’являться на сторінці продукту.</p>';
+            echo '<div class="uapm-screenshot-ids"></div>';
+            echo '<button type="button" class="button uapm-select-project-screenshots">Вибрати скриншоти</button> ';
+            echo '<span class="uapm-selected-screenshot-count">Нічого не вибрано</span> ';
+            wp_nonce_field('uapm_upload_project_screenshots_' . $project_id, 'uapm_screenshot_nonce');
+            echo '<button type="submit" class="button button-secondary" onclick="this.form.querySelector(\'[name=action]\').value=\'uapm_upload_project_screenshots\';">Завантажити вибрані в GitHub</button>';
+            if ($asset_status !== '') echo '<p><strong>GitHub:</strong> ' . esc_html($asset_status) . '</p>';
+            if ($screenshot_status !== '') echo '<p><strong>Скріншоти:</strong> ' . esc_html($screenshot_status) . '</p>';
+            $gallery = do_shortcode('[uapm_project_screenshots id="' . absint($project_id) . '"]');
+            if ($gallery !== '') echo '<div class="uapm-admin-project-gallery">' . $gallery . '</div>';
+            else echo '<p class="description">Реальних скриншотів у GitHub поки не знайдено.</p>';
+            echo '</div>';
+        }
+
         echo '<div class="uapm-field">';
         echo '<label for="uapm-project-description">' . esc_html(self::t('Короткий опис проєкту', 'Short project description')) . '</label>';
         echo '<textarea id="uapm-project-description" name="project[description]" rows="3">' . esc_textarea($value('description')) . '</textarea>';
