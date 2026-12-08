@@ -789,7 +789,7 @@ final class UAPM_Admin {
         ';
 
         wp_add_inline_style('uapm-admin-inline', $css);
-        wp_add_inline_style('uapm-admin-inline', '.uapm-required-mark{color:#d63638;font-weight:700}.uapm-inline-editor .uapm-invalid,.uapm-inline-editor input:invalid,.uapm-inline-editor select:invalid,.uapm-inline-editor textarea:invalid{border:1px solid #d63638!important;box-shadow:0 0 0 1px #d63638!important}.uapm-inline-editor .uapm-field-invalid label{color:#b32d2e}.uapm-inline-editor .uapm-invalid:focus{border-color:#d63638!important;box-shadow:0 0 0 1px #d63638!important}');
+        wp_add_inline_style('uapm-admin-inline', '.uapm-required-mark{color:#d63638;font-weight:700}.uapm-inline-editor .uapm-invalid,.uapm-inline-editor input:invalid,.uapm-inline-editor select:invalid,.uapm-inline-editor textarea:invalid,.uapm-form .uapm-invalid{border:1px solid #d63638!important;box-shadow:0 0 0 1px #d63638!important}.uapm-inline-editor .uapm-field-invalid label,.uapm-form .uapm-field-invalid label{color:#b32d2e}.uapm-inline-editor .uapm-invalid:focus,.uapm-form .uapm-invalid:focus{border-color:#d63638!important;box-shadow:0 0 0 1px #d63638!important}');
         $media_js = <<<'JS'
 jQuery(function($){
     $(document).on('click','.uapm-select-logo',function(e){
@@ -1008,6 +1008,27 @@ JS;
             })
             .catch(function(){});
     }
+
+    document.addEventListener('submit', function(e){
+        var form = e.target;
+        if (!form || !form.classList.contains('uapm-project-main-form')) return;
+        var invalid = Array.prototype.slice.call(form.querySelectorAll('input,select,textarea')).filter(function(field){
+            if (field.disabled || field.type === 'hidden' || field.closest('[style*="display:none"]')) return false;
+            return field.willValidate && !field.checkValidity();
+        });
+        if (!invalid.length) return;
+        e.preventDefault();
+        invalid.forEach(markInvalidField);
+        var summary = form.querySelector('.uapm-validation-summary');
+        if (!summary) {
+            summary = document.createElement('div');
+            summary.className = 'notice notice-error uapm-validation-summary';
+            form.insertBefore(summary, form.firstChild);
+        }
+        summary.textContent = 'Перевірте поля, позначені червоною рамкою. Помилок: ' + invalid.length + '.';
+        invalid[0].scrollIntoView({behavior:'smooth',block:'center'});
+        if (typeof invalid[0].focus === 'function') invalid[0].focus({preventScroll:true});
+    });
 
     document.addEventListener('submit', function(e){
         var form = e.target;
@@ -1347,7 +1368,7 @@ JS;
         }
         echo '</div>';
 
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<form class="uapm-project-main-form" novalidate method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="uapm_save_project">';
 
         if ($is_edit) {
@@ -1405,7 +1426,7 @@ JS;
 
         echo '</select></div>';
 
-        self::field('project[website_url]', self::t('Посилання на сайт', 'Website URL'), $value('website_url'), 'url');
+        self::field('project[website_url]', self::t('Основний сайт / демо (не сторінка продукту)', 'Main website / demo (not the product page)'), $value('website_url'), 'url');
         self::field('project[github_repository]', self::t('GitHub репозиторій', 'GitHub repository'), $value('github_repository'), 'text', true, '(https?://)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/?|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+');
         echo '<p class="description">' . esc_html(self::t('Для WordPress-проєкту після збереження посилання автоматично створиться чернетка сторінки продукту з актуальними посиланнями на ZIP останнього релізу.', 'For a WordPress project, saving the repository URL automatically creates a product-page draft with current ZIP links from the latest release.')) . '</p>';
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
