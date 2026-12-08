@@ -110,6 +110,10 @@ function cmsf_rate_limit_stats() {
 }
 
 function cmsf_rate_limit_check() {
+    if (class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_check'))) {
+        $global_limit = UAPM_Settings::mail_rate_limit_check();
+        if (is_wp_error($global_limit)) return $global_limit;
+    }
     $st = cmsf_rate_limit_stats();
     if ($st['hour_limit'] > 0 && $st['hour_count'] >= $st['hour_limit']) {
         return new \WP_Error('rate_limit_hour', sprintf('Досягнуто погодинний ліміт відправки (%d/%d). Спробуйте пізніше або змініть ліміт у Налаштуваннях Finder.', $st['hour_count'], $st['hour_limit']));
@@ -128,6 +132,9 @@ function cmsf_rate_limit_record($count = 1) {
         'day_key' => $st['day_key'],
         'day_count' => $st['day_count'] + max(1, (int)$count),
     ], false);
+    if (class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_record'))) {
+        UAPM_Settings::mail_rate_limit_record();
+    }
 }
 
 function cmsf_rate_limit_reset() {
