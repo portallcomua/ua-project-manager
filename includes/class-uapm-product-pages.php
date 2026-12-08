@@ -232,6 +232,7 @@ final class UAPM_Product_Pages {
         $saved_description = (string) UAPM_Projects::get_meta($project->id, 'product_description', '');
         if (trim($saved_description) !== '') {
             $template = '[uapm_project_description id="' . absint($project->id) . '"]';
+            $has_logo_placeholder = false;
         }
         if ($template === '') {
             $description = trim((string) $project->description);
