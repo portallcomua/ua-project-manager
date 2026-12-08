@@ -1,6 +1,12 @@
 === UA Project Manager ===
 
-= 1.2.53 =
+= 1.2.54 =
+* Prevent optional GitHub/page/marketing sync failures from masking a successful project database save; return clear nonce and validation errors to the editor.
+* Refresh product page URL, logo preview and sync status without closing the project editor.
+* Add screenshot selection, GitHub upload and gallery preview to the project editor; fix authenticated screenshot fetching.
+* Run project assets before page generation so newly detected logos appear immediately; regenerate project templates after the final product page URL is known.
+* Reconcile project navigation from the actual product page status: drafts/private pages are removed, published pages are added, including cleanup for legacy links.
+* Rerun the existing-project automation migration for banners, project templates, and menu cleanup.
 * Fix project form saves using an explicit JSON response for inline editing, with server validation errors shown directly.
 * Show project product-page menu links only while the page is published; remove links when changed back to draft/private.
 
@@ -9,7 +15,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.53
+Stable tag: 1.2.54
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
