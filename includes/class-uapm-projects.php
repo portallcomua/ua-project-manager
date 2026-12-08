@@ -1091,6 +1091,7 @@ final class UAPM_Projects {
                 'logo_url' => $project_after_save ? (string) $project_after_save->logo_url : '',
                 'github_asset_sync_status' => (string) self::get_meta($saved_project_id, 'github_asset_sync_status', ''),
                 'product_page_generation_status' => (string) self::get_meta($saved_project_id, 'product_page_generation_status', ''),
+                'project_sync_status' => (string) self::get_meta($saved_project_id, 'project_sync_status', ''),
                 'warnings' => $sync_warnings,
             ));
         }
