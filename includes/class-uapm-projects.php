@@ -1080,7 +1080,7 @@ final class UAPM_Projects {
                 UAPM_Email_Templates::save_project_template($saved_project_id);
             }
             if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
-                \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+                \UAPM\WebFinder\cmsf_sync_project_templates();
             }
 
             // Keep the save request short and reliable. GitHub API calls,
