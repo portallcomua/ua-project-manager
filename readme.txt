@@ -1,10 +1,15 @@
 === UA Project Manager ===
+
+= 1.2.53 =
+* Fix project form saves using an explicit JSON response for inline editing, with server validation errors shown directly.
+* Show project product-page menu links only while the page is published; remove links when changed back to draft/private.
+
 Contributors: uaserver
 Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.52
+Stable tag: 1.2.53
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
