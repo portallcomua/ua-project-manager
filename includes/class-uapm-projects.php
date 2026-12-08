@@ -17,6 +17,7 @@ final class UAPM_Projects {
      */
     public static function init() {
         add_action('admin_post_uapm_save_project', array(__CLASS__, 'handle_save_project'));
+        add_action('wp_ajax_uapm_save_project', array(__CLASS__, 'handle_save_project'));
         add_action('admin_post_uapm_delete_project', array(__CLASS__, 'handle_delete_project'));
         add_action('admin_post_uapm_permanently_delete_project', array(__CLASS__, 'handle_permanently_delete_project'));
         add_action('admin_post_uapm_save_plan', array(__CLASS__, 'handle_save_plan'));
