@@ -2,17 +2,6 @@ name: Automatic plugin release
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - 'ua-project-manager.php'
-      - 'includes/**'
-      - 'assets/**'
-      - 'languages/**'
-      - 'readme.txt'
-      - 'README.md'
-      - '.github/workflows/auto-release.yml'
 
 permissions:
   contents: write
