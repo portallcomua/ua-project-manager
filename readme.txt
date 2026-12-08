@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.49
+Stable tag: 1.2.50
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,11 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.50 =
+* Protect manually edited product-page drafts from being overwritten by automatic regeneration.
+* Keep generated product pages synchronized only while their content remains unchanged by an editor.
+
 
 = 1.2.49 =
 * Add a queued AI analysis action for every active project with a GitHub repository, including Android, Windows, Web/PWA and other project types.
