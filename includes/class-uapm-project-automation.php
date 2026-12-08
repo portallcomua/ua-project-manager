@@ -91,6 +91,23 @@ final class UAPM_Project_Automation {
             }
             UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Логотип знайдено в GitHub.');
         } elseif (!is_wp_error($check) && (int) wp_remote_retrieve_response_code($check) === 404) {
+            $existing_logo_path = '';
+            foreach (array('icon.ico', 'icon.png', 'logo.png', 'logo.svg', 'assets/icon.png', 'assets/logo.png') as $candidate_path) {
+                $candidate_url = $base . $candidate_path . '?ref=' . rawurlencode($branch);
+                $candidate_check = wp_remote_get($candidate_url, array('timeout' => 8, 'headers' => $headers));
+                if (!is_wp_error($candidate_check) && (int) wp_remote_retrieve_response_code($candidate_check) === 200) {
+                    $existing_logo_path = $candidate_path;
+                    break;
+                }
+            }
+            if ($existing_logo_path !== '') {
+                $existing_logo_url = 'https://raw.githubusercontent.com/' . $repository . '/' . rawurlencode($branch) . '/' . $existing_logo_path;
+                if (empty($project->logo_url)) {
+                    global $wpdb;
+                    $wpdb->update($wpdb->prefix . 'uapm_projects', array('logo_url' => esc_url_raw($existing_logo_url)), array('id' => absint($project_id)), array('%s'), array('%d'));
+                }
+                UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Використовується наявний логотип із GitHub: ' . $existing_logo_path);
+            } else {
             $name = trim((string) $project->name);
             $words = preg_split('/\\s+/u', $name, -1, PREG_SPLIT_NO_EMPTY);
             $initials = '';
@@ -110,6 +127,7 @@ final class UAPM_Project_Automation {
                 delete_transient('uapm_project_logo_' . md5(strtolower($repository . ':' . $branch)));
             } else {
                 UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Не вдалося створити логотип у GitHub. Перевірте права токена Contents: Read and write.');
+            }
             }
         } else {
             UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Не вдалося перевірити GitHub-репозиторій.');
