@@ -23,6 +23,7 @@ class UAPM_Mailings {
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 60);
         add_action('admin_post_uapm_send_mailing', array(__CLASS__, 'send_mailing'));
         add_action('uapm_process_mailing_recipient', array(__CLASS__, 'process_mailing_recipient'));
+        add_action('admin_init', array(__CLASS__, 'schedule_queued_mailings'), 40);
         add_action('admin_post_uapm_save_mailing', array(__CLASS__, 'save_mailing'));
     }
 
@@ -297,6 +298,18 @@ class UAPM_Mailings {
             'uapm_mailing_id' => $id,
         ), admin_url('admin.php')));
         exit;
+    }
+
+    public static function schedule_queued_mailings() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) return;
+        global $wpdb;
+        $ids = $wpdb->get_col("SELECT id FROM " . self::table_name() . " WHERE status='queued' ORDER BY id ASC LIMIT 20");
+        foreach ((array) $ids as $id) {
+            $args = array(absint($id));
+            if (!wp_next_scheduled('uapm_process_mailing_recipient', $args)) {
+                wp_schedule_single_event(time() + 5, 'uapm_process_mailing_recipient', $args);
+            }
+        }
     }
 
     /**
