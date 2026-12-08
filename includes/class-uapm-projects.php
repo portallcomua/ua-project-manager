@@ -993,9 +993,6 @@ final class UAPM_Projects {
         }
 
         $saved_project_id = $project_id ? $project_id : absint($result);
-        if ($saved_project_id && class_exists('UAPM_Advertising')) {
-            UAPM_Advertising::save_project_extras($saved_project_id, $data);
-        }
         if ($saved_project_id) {
             if (array_key_exists('wporg_url', $data)) {
                 self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
@@ -1024,11 +1021,24 @@ final class UAPM_Projects {
             if (array_key_exists('product_page_slug', $data)) {
                 self::save_meta($saved_project_id, 'product_page_slug', sanitize_title($data['product_page_slug']));
             }
-            if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
-                UAPM_Email_Templates::save_project_template($saved_project_id);
-            }
+
+            // Generate the product page first so its final URL, logo and download
+            // links can be included in the project banner and both email templates.
             if (class_exists('UAPM_Product_Pages')) {
-                UAPM_Product_Pages::generate($saved_project_id);
+                $page_result = UAPM_Product_Pages::generate($saved_project_id);
+                if (is_wp_error($page_result)) {
+                    self::save_meta($saved_project_id, 'product_page_generation_status', $page_result->get_error_message());
+                } else {
+                    self::save_meta($saved_project_id, 'product_page_generation_status', 'Сторінку продукту синхронізовано.');
+                }
+            }
+            if (class_exists('UAPM_Advertising')) {
+                UAPM_Advertising::save_project_extras($saved_project_id, $data);
+            }
+            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'on_project_saved'))) {
+                UAPM_Project_Automation::on_project_saved($saved_project_id, $data);
+            } elseif (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
+                UAPM_Email_Templates::save_project_template($saved_project_id);
             }
         }
 
