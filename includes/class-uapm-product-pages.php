@@ -283,6 +283,24 @@ final class UAPM_Product_Pages {
         return wp_kses_post($template);
     }
 
+    private static function sync_project_promo_banner($project_id) {
+        if (!class_exists('UAPM_Advertising') || !class_exists('UAPM_Projects')) return;
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) return;
+        $extras = UAPM_Advertising::get_project_extras($project_id);
+        $banner_html = (string) ($extras['project_banner_html'] ?? '');
+        if ($banner_html !== '' && empty($extras['project_banner_auto'])) return;
+        UAPM_Advertising::save_project_extras($project_id, array(
+            'project_type' => $project->project_type,
+            'project_banner_html' => $banner_html,
+            'project_banner_visible' => !empty($extras['project_banner_visible']) ? 1 : 0,
+            'all_projects_url' => $extras['all_projects_url'] ?? 'https://uaserver.pp.ua/',
+            'all_projects_visible' => !empty($extras['all_projects_visible']),
+            'ads_available' => !empty($extras['ads_available']),
+            'adsense_enabled' => !empty($extras['adsense_enabled']),
+        ));
+    }
+
     public static function generate($project_id) {
         $project = UAPM_Projects::get($project_id);
         if (!$project || empty($project->github_repository)) {
@@ -360,6 +378,7 @@ final class UAPM_Product_Pages {
             }
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
+            self::sync_project_promo_banner($project_id);
             UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
             UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
@@ -401,6 +420,7 @@ final class UAPM_Product_Pages {
         if (!$preserve_manual_page) update_post_meta($saved_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $saved_id)));
         UAPM_Projects::save_meta($project_id, 'product_page_id', absint($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($saved_id));
+        self::sync_project_promo_banner($project_id);
         UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
         UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
         UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
