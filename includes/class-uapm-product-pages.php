@@ -137,7 +137,7 @@ final class UAPM_Product_Pages {
         return array($free_url, $pro_url);
     }
 
-    private static function first_release_asset_url($repository, $assets, $extensions, $prefer_terms = array()) {
+    private static function first_release_asset_url($repository, $assets, $extensions, $prefer_terms = array(), $require_preferred_match = false) {
         $fallback = '';
         foreach ((array) $assets as $filename) {
             $filename = sanitize_file_name($filename);
@@ -150,7 +150,7 @@ final class UAPM_Product_Pages {
             }
             if ($fallback === '') $fallback = $url;
         }
-        return $fallback;
+        return $require_preferred_match ? '' : $fallback;
     }
 
     private static function project_download_urls($project, $repository, $repo_slug, $assets) {
@@ -165,16 +165,16 @@ final class UAPM_Product_Pages {
         $type = sanitize_key($project->project_type ?? 'other');
         if ($type === 'android') {
             $free = $free ?: self::first_release_asset_url($repository, $assets, array('apk'), array('free', 'universal'));
-            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('apk', 'aab'), array('pro', 'premium'));
+            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('apk', 'aab'), array('pro', 'premium'), true);
         } elseif ($type === 'windows') {
             $free = $free ?: self::first_release_asset_url($repository, $assets, array('exe', 'msi', 'zip'), array('setup', 'installer', 'free'));
-            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('exe', 'msi', 'zip'), array('pro', 'premium'));
+            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('exe', 'msi', 'zip'), array('pro', 'premium'), true);
         } elseif ($type === 'web') {
             $free = $free ?: self::first_release_asset_url($repository, $assets, array('zip', 'tar', 'gz'), array('web', 'pwa', 'release'));
-            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('zip', 'tar', 'gz'), array('pro', 'premium'));
+            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('zip', 'tar', 'gz'), array('pro', 'premium'), true);
         } else {
             $free = $free ?: self::first_release_asset_url($repository, $assets, array('zip', 'exe', 'msi', 'apk'), array('free'));
-            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('zip', 'exe', 'msi', 'apk'), array('pro', 'premium'));
+            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('zip', 'exe', 'msi', 'apk'), array('pro', 'premium'), true);
         }
         return array($free, $pro);
     }
