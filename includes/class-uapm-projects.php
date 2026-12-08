@@ -1011,6 +1011,9 @@ final class UAPM_Projects {
             : self::create($data);
 
         if (is_wp_error($result)) {
+            if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower(sanitize_text_field(wp_unslash($_SERVER['HTTP_X_REQUESTED_WITH']))) === 'xmlhttprequest') {
+                wp_send_json_error(array('message' => $result->get_error_message()), 422);
+            }
             self::redirect_with_notice('error', $result->get_error_message());
         }
 
@@ -1069,6 +1072,12 @@ final class UAPM_Projects {
             'uapm_notice' => 'success',
             'uapm_message' => rawurlencode(__('Проєкт успішно збережено.', 'ua-project-manager')),
         );
+        if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower(sanitize_text_field(wp_unslash($_SERVER['HTTP_X_REQUESTED_WITH']))) === 'xmlhttprequest') {
+            wp_send_json_success(array(
+                'message' => __('Проєкт успішно збережено.', 'ua-project-manager'),
+                'project_id' => $saved_project_id,
+            ));
+        }
         if ($project_id) {
             $redirect_args['edit_project'] = $saved_project_id;
         }
