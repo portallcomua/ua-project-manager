@@ -459,6 +459,9 @@ class UAPM_Mailings {
         if (class_exists('UAPM_Admin')) { UAPM_Admin::render_breadcrumb('Збір і розсилка', 'Розсилки проєктів'); }
         echo '<h1>Розсилки проєктів</h1>';
 
+        if (!empty($_GET['uapm_queued'])) {
+            echo '<div class="notice notice-info"><p>Розсилку поставлено в чергу. Листи надсилатимуться автоматично з інтервалом, заданим у загальних налаштуваннях. Робота WP-Cron залежить від відвідуваності сайту.</p></div>';
+        }
         if (isset($_GET['uapm_sent'])) {
             echo '<div class="notice notice-success"><p>Надіслано всього: ' . absint($_GET['uapm_sent']) . '; помилок: ' . absint($_GET['uapm_failed'] ?? 0) . '.</p></div>';
         }
@@ -532,7 +535,9 @@ class UAPM_Mailings {
                 echo '<td>' . absint($mailing->failed_count) . '</td>';
                 echo '<td>';
 
-                if ($mailing->status !== 'sent') {
+                if ($mailing->status === 'queued') {
+                    echo 'У черзі';
+                } elseif ($mailing->status !== 'sent') {
                     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
                     echo '<input type="hidden" name="action" value="uapm_send_mailing">';
                     echo '<input type="hidden" name="mailing_id" value="' . absint($mailing->id) . '">';
