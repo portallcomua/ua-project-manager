@@ -621,14 +621,23 @@
     }
     async function load(selectId) {
       tpls = await api('tpls');
-      const groups = {};
-      tpls.forEach(t => { (groups[t.topic || 'Без теми'] = groups[t.topic || 'Без теми'] || []).push(t); });
-      $('#cmsf-tpl-groups').innerHTML = Object.keys(groups).map(g => `<h3>${esc(g)}</h3>` + groups[g].map(t => `<div class="cmsf-tpl-item" data-id="${t.id}">${esc(t.name)}</div>`).join('')).join('') || '<p>Шаблонів ще немає.</p>';
-      $('#cmsf-topics').innerHTML = Array.from(new Set(tpls.map(t => t.topic).filter(Boolean))).map(t => `<option value="${esc(t)}">`).join('');
+      tpls.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'uk', {sensitivity:'base'}));
+      $('#cmsf-tpl-groups').innerHTML = tpls.map(t => `<button type="button" class="cmsf-tpl-item" data-id="${t.id}">${esc(t.name)}</button>`).join('') || '<p>Шаблонів ще немає.</p>';
+      $('#cmsf-topics').innerHTML = Array.from(new Set(tpls.map(t => t.topic).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'uk')).map(t => `<option value="${esc(t)}">`).join('');
       const t = tpls.find(x => String(x.id) === String(selectId));
-      if (t) fill(t);
+      if (t) {
+        const fresh = await api('tpl_get', {id: selectId});
+        fill(fresh);
+      }
     }
-    $('#cmsf-tpl-groups').addEventListener('click', e => { const i = e.target.closest('.cmsf-tpl-item'); if (i) fill(tpls.find(t => String(t.id) === i.dataset.id)); });
+    $('#cmsf-tpl-groups').addEventListener('click', async e => {
+      const item = e.target.closest('.cmsf-tpl-item');
+      if (!item) return;
+      try {
+        const t = await api('tpl_get', {id: item.dataset.id});
+        fill(t);
+      } catch (err) { say(err.message, true); }
+    });
     $('#cmsf-tpl-new').onclick = () => fill(null);
     async function save(asNew) {
       try { const d = get(); if (asNew) d.id = 0; const r = await api('tpl_save', d); await load(r.id); say('Збережено'); }
@@ -685,7 +694,7 @@
         box.hidden = false;
       } catch (e) { say(e.message, true); }
     };
-    load().then(() => { if (tpls[0]) fill(tpls[0]); });
+    load().catch(e => say(e.message, true));
   }
 
   // ============ СТОРІНКА «НАЛАШТУВАННЯ» ============
