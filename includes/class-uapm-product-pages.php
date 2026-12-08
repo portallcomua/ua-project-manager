@@ -247,10 +247,15 @@ final class UAPM_Product_Pages {
             '{{WPORG_BUTTON}}' => $wporg_button,
         );
         $template = str_replace(array_keys($replacements), array_values($replacements), $template);
-        if ($tracked_button_ids && strpos($template, '[ua_click_counter') === false) {
+        if ($tracked_button_ids) {
             $tracked_ids = implode(',', array_map('absint', $tracked_button_ids));
-            $template .= "\n[ua_click_counter id=\"" . esc_attr($tracked_ids) . "\"]";
-        } elseif (!$tracked_button_ids) {
+            $tracked_shortcode = '[ua_click_counter id="' . esc_attr($tracked_ids) . '"]';
+            if (strpos($template, '[ua_click_counter') !== false) {
+                $template = preg_replace('/\\[ua_click_counter[^\\]]*\\]/', $tracked_shortcode, $template, 1);
+            } else {
+                $template .= "\n" . $tracked_shortcode;
+            }
+        } else {
             if (strpos($template, 'uapm-download-free') === false) {
                 $free_button_url = $free_url ?: $release_url;
                 $free_button_label = $free_url
