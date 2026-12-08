@@ -1127,6 +1127,48 @@ JS;
                 }
                 return {success:true};
             }).then(function(payload){
+                if (isProject && payload && payload.data) {
+                    var pageField = box.querySelector('#uapm-product-page-url');
+                    var pageUrl = payload.data.product_page_url || '';
+                    if (pageField) {
+                        pageField.value = pageUrl;
+                        var pageWrap = pageField.parentNode;
+                        var pageLink = pageWrap && pageWrap.querySelector('.uapm-generated-page-link');
+                        if (pageUrl && pageWrap) {
+                            if (!pageLink) {
+                                pageLink = document.createElement('p');
+                                pageLink.className = 'uapm-generated-page-link';
+                                pageWrap.appendChild(pageLink);
+                            }
+                            pageLink.innerHTML = '';
+                            var link = document.createElement('a');
+                            link.href = pageUrl;
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            link.textContent = 'Відкрити сторінку проєкту';
+                            pageLink.appendChild(link);
+                        } else if (pageLink) pageLink.remove();
+                    }
+                    var logoField = box.querySelector('#uapm-logo-url');
+                    var logoPreview = box.querySelector('#uapm-logo-preview');
+                    if (logoField && payload.data.logo_url) logoField.value = payload.data.logo_url;
+                    if (logoPreview && payload.data.logo_url) {
+                        logoPreview.src = payload.data.logo_url;
+                        logoPreview.style.display = '';
+                    }
+                    var statusLines = [];
+                    if (payload.data.github_asset_sync_status) statusLines.push('GitHub: ' + payload.data.github_asset_sync_status);
+                    if (payload.data.product_page_generation_status) statusLines.push('Сторінка: ' + payload.data.product_page_generation_status);
+                    if (statusLines.length) {
+                        var statusBox = box.querySelector('.uapm-project-sync-status');
+                        if (!statusBox) {
+                            statusBox = document.createElement('p');
+                            statusBox.className = 'uapm-project-sync-status description';
+                            box.querySelector('.uapm-project-main-form').appendChild(statusBox);
+                        }
+                        statusBox.textContent = statusLines.join(' | ');
+                    }
+                }
                 var editorRow = box.closest('tr');
                 var sourceRow = editorRow ? editorRow.previousElementSibling : null;
                 var id = box.dataset.recordId || (isProject ? (data.get('project_id')||'0') : (data.get('id')||'0'));
@@ -1134,11 +1176,9 @@ JS;
                 box.querySelectorAll('.uapm-field-invalid').forEach(function(field){field.classList.remove('uapm-field-invalid');});
                 var saveMessage = payload && payload.data && payload.data.message ? payload.data.message : 'Зміни збережено. Форму залишено відкритою.';
                 if (payload && payload.data && payload.data.warnings && payload.data.warnings.length) {
-                    saveMessage += ' Є попередження синхронізації: ' + payload.data.warnings.join(' | ');
-                    addMessage(box, saveMessage, 'error');
-                } else {
-                    addMessage(box, saveMessage + ' Форму залишено відкритою.', 'success');
+                    saveMessage += ' Попередження синхронізації: ' + payload.data.warnings.join(' | ');
                 }
+                addMessage(box, saveMessage + ' Форму залишено відкритою.', 'success');
                 if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти зміни'; }
                 if (sourceRow) {
                     sourceRow.setAttribute('data-uapm-saving', '1');
