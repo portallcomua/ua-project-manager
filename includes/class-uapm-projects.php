@@ -1031,6 +1031,7 @@ final class UAPM_Projects {
         }
 
         $saved_project_id = $project_id ? $project_id : absint($result);
+        $sync_warnings = array();
         if ($saved_project_id) {
             if (array_key_exists('wporg_url', $data)) {
                 self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
@@ -1063,7 +1064,6 @@ final class UAPM_Projects {
             // The database save is authoritative. Ancillary GitHub, page and
             // marketing integrations must never turn a successful project save
             // into a misleading form error.
-            $sync_warnings = array();
             if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'on_project_saved'))) {
                 try {
                     UAPM_Project_Automation::on_project_saved($saved_project_id, $data);
