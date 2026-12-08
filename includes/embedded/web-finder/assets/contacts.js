@@ -1431,7 +1431,7 @@
 
                 campaignTimer = window.setTimeout(
                     campaignStep,
-                    1000
+                    Math.max(10000, Number(CMSFC.mailInterval || 60) * 1000)
                 );
 
             } catch (error) {
