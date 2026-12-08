@@ -182,9 +182,9 @@ final class UAPM_Product_Pages {
         $headers = array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Logo');
         if (!empty($github_settings['token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_settings['token']);
         $logo = '';
-        foreach (array('marketing-assets/icon.svg', 'marketing-assets/logo.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.png', 'marketing-assets/logo.webp', 'icon.png', 'logo.png', 'assets/icon.png') as $file) {
+        foreach (array('marketing-assets/icon.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.svg', 'icon.png', 'logo.png') as $file) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file . '?ref=' . rawurlencode($branch);
-            $response = wp_remote_get($url, array('timeout' => 12, 'redirection' => 1, 'headers' => $headers));
+            $response = wp_remote_get($url, array('timeout' => 5, 'redirection' => 1, 'headers' => $headers));
             if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
             $item = json_decode(wp_remote_retrieve_body($response), true);
             if (!empty($item['download_url'])) { $logo = esc_url_raw($item['download_url']); break; }
@@ -363,7 +363,7 @@ final class UAPM_Product_Pages {
         $images = array();
         foreach (array('marketing-assets/screenshots', 'screenshots') as $directory) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $directory . '?ref=' . rawurlencode($branch);
-            $response = wp_remote_get($url, array('timeout' => 15, 'redirection' => 2, 'headers' => $headers));
+            $response = wp_remote_get($url, array('timeout' => 5, 'redirection' => 1, 'headers' => $headers));
             if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
             $items = json_decode(wp_remote_retrieve_body($response), true);
             if (!is_array($items)) continue;
