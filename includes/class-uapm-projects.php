@@ -262,7 +262,39 @@ final class UAPM_Projects {
             'meta_value' => $project_id,
             'no_found_rows' => true,
         ));
-        foreach ((array) $linked_posts as $post_id) wp_delete_post(absint($post_id), true);
+        foreach ((array) $linked_posts as $post_id) {
+            $post_id = absint($post_id);
+            $menu_items = get_posts(array(
+                'post_type' => 'nav_menu_item',
+                'post_status' => array('publish', 'draft', 'private', 'trash'),
+                'posts_per_page' => -1,
+                'fields' => 'ids',
+                'meta_key' => '_menu_item_object_id',
+                'meta_value' => $post_id,
+            ));
+            foreach ((array) $menu_items as $menu_item_id) wp_delete_post(absint($menu_item_id), true);
+            wp_delete_post($post_id, true);
+        }
+
+        $uacc_buttons = get_posts(array(
+            'post_type' => 'uacc_button',
+            'post_status' => array('publish', 'draft', 'private', 'trash'),
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'meta_key' => '_uacc_project_id',
+            'meta_value' => $project_id,
+        ));
+        $emails_table = $wpdb->prefix . 'uacc_emails';
+        $counters_table = $wpdb->prefix . 'uacc_counters';
+        foreach ((array) $uacc_buttons as $button_id) {
+            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $emails_table)) === $emails_table) {
+                $wpdb->delete($emails_table, array('button_id' => absint($button_id)), array('%d'));
+            }
+            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $counters_table)) === $counters_table) {
+                $wpdb->delete($counters_table, array('button_id' => absint($button_id)), array('%d'));
+            }
+            wp_delete_post(absint($button_id), true);
+        }
 
         $prefix = $wpdb->prefix . 'uapm_';
         $tables = $wpdb->get_col($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($prefix) . '%'));
@@ -296,6 +328,16 @@ final class UAPM_Projects {
         }
         update_option('uapm_email_templates', $templates, false);
         update_option('uapm_project_template_generated_snapshots', $snapshots, false);
+        $post_snapshots = get_option('uapm_project_post_generated_snapshots', array());
+        if (is_array($post_snapshots)) {
+            unset($post_snapshots[$project_id]);
+            update_option('uapm_project_post_generated_snapshots', $post_snapshots, false);
+        }
+        $paybox_map = get_option('uapm_paybox_project_map', array());
+        if (is_array($paybox_map) && isset($paybox_map[$project_id])) {
+            unset($paybox_map[$project_id]);
+            update_option('uapm_paybox_project_map', $paybox_map, false);
+        }
 
         $result = $wpdb->delete(self::table(), array('id' => $project_id), array('%d'));
         if (!$result) return new WP_Error('uapm_database_error', 'Не вдалося остаточно видалити проєкт.');
