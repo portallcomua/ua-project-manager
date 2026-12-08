@@ -17,8 +17,9 @@ final class UAPM_Project_Automation {
         add_action('admin_init', array(__CLASS__, 'maybe_migrate'), 30);
         add_action('admin_init', array(__CLASS__, 'schedule_assets_migration'), 31);
         add_action('uapm_process_project_assets_queue', array(__CLASS__, 'process_assets_migration'));
-        add_action('uapm_project_created', array(__CLASS__, 'on_project_saved'), 30, 2);
-        add_action('uapm_project_updated', array(__CLASS__, 'on_project_saved'), 30, 2);
+        add_action('uapm_project_created', array(__CLASS__, 'schedule_project_sync'), 30, 2);
+        add_action('uapm_project_updated', array(__CLASS__, 'schedule_project_sync'), 30, 2);
+        add_action('uapm_sync_single_project', array(__CLASS__, 'process_single_project_sync'), 10, 1);
     }
 
     public static function sync_project_menu($project_id) {
@@ -36,6 +37,49 @@ final class UAPM_Project_Automation {
             'no_found_rows' => true,
         ));
         self::sync_menu_items($project, !empty($posts) ? absint($posts[0]) : 0);
+    }
+
+    public static function schedule_project_sync($project_id, $data = array()) {
+        $project_id = absint($project_id);
+        if (!$project_id) return;
+        $args = array($project_id);
+        if (!wp_next_scheduled('uapm_sync_single_project', $args)) {
+            wp_schedule_single_event(time() + 5, 'uapm_sync_single_project', $args);
+        }
+    }
+
+    public static function process_single_project_sync($project_id) {
+        $project_id = absint($project_id);
+        if (!$project_id || !class_exists('UAPM_Projects')) return;
+        $lock = 'uapm_project_sync_lock_' . $project_id;
+        if (get_transient($lock)) {
+            wp_schedule_single_event(time() + 60, 'uapm_sync_single_project', array($project_id));
+            return;
+        }
+        set_transient($lock, 1, 180);
+        try {
+            $project = UAPM_Projects::get($project_id);
+            if (!$project || ($project->status ?? '') === 'archived') return;
+
+            self::prepare_project_assets($project_id);
+            if (class_exists('UAPM_Product_Pages')) {
+                $page_result = UAPM_Product_Pages::generate($project_id);
+                UAPM_Projects::save_meta(
+                    $project_id,
+                    'product_page_generation_status',
+                    is_wp_error($page_result) ? $page_result->get_error_message() : 'Сторінку продукту синхронізовано.'
+                );
+            }
+            self::ensure_project_default_banner($project_id);
+            self::on_project_saved($project_id, (array) $project, true);
+            self::sync_project_menu($project_id);
+            UAPM_Projects::save_meta($project_id, 'project_sync_status', 'Синхронізацію завершено: ' . current_time('mysql'));
+        } catch (Throwable $error) {
+            UAPM_Projects::save_meta($project_id, 'project_sync_status', 'Помилка синхронізації: ' . $error->getMessage());
+            UAPM_Projects::save_meta($project_id, 'project_automation_status', $error->getMessage());
+        } finally {
+            delete_transient($lock);
+        }
     }
 
     public static function prepare_project_assets($project_id) {
