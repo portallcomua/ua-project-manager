@@ -73,6 +73,12 @@ final class UAPM_Project_Automation {
     }
 
     private static function generated_post_content($project, $category_id) {
+        if (class_exists('UAPM_Email_Templates')) {
+            $template = UAPM_Email_Templates::get('project_' . absint($project->id) . '_uk');
+            if (is_array($template) && !empty($template['body'])) {
+                return wp_kses_post($template['body']);
+            }
+        }
         $content = '';
         if (!empty($project->logo_url)) {
             $content .= '<p><img src="' . esc_url($project->logo_url) . '" alt="' . esc_attr($project->name) . '" style="max-width:180px;height:auto"></p>';
