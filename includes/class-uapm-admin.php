@@ -1350,11 +1350,14 @@ JS;
         }
 
         $search = isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';
+        $status_filter = isset($_GET['status']) ? sanitize_key(wp_unslash($_GET['status'])) : '';
+        if (!in_array($status_filter, array('', 'active', 'archived'), true)) $status_filter = '';
         $orderby = isset($_GET['orderby']) ? sanitize_key(wp_unslash($_GET['orderby'])) : 'name';
         $order = (isset($_GET['order']) && strtoupper(wp_unslash($_GET['order'])) === 'DESC') ? 'DESC' : 'ASC';
 
         $projects = UAPM_Projects::get_all(array(
             'search' => $search,
+            'status' => $status_filter,
             'limit' => 200,
             'orderby' => $orderby,
             'order' => $order,
@@ -1366,7 +1369,8 @@ JS;
         echo '<input type="hidden" name="page" value="uapm-projects">';
         echo '<input type="hidden" name="orderby" value="' . esc_attr($orderby) . '">';
         echo '<input type="hidden" name="order" value="' . esc_attr($order) . '">';
-        echo '<input type="search" name="s" value="' . esc_attr($search) . '" placeholder="' . esc_attr(self::t('Пошук проєктів...', 'Search projects...')) . '">';
+        echo '<input type="search" name="s" value="' . esc_attr($search) . '" placeholder="' . esc_attr(self::t('Пошук проєктів...', 'Search projects...')) . '"> ';
+        echo '<select name="status"><option value="" ' . selected($status_filter, '', false) . '>Усі проєкти</option><option value="active" ' . selected($status_filter, 'active', false) . '>Активні</option><option value="archived" ' . selected($status_filter, 'archived', false) . '>Архів</option></select>';
         echo ' <button class="button">' . esc_html(self::t('Знайти', 'Find')) . '</button>';
         echo '</form>';
 
