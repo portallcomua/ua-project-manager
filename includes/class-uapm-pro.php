@@ -514,7 +514,7 @@ final class UAPM_PRO_Core {
                 UAPM_Email_Templates::save_project_template($id);
             }
             if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
-                \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+                \UAPM\WebFinder\cmsf_sync_project_templates();
             }
             $template_map = get_option('cmsf_project_template_map', array());
             $template_id = is_array($template_map) && isset($template_map['project_' . absint($id) . '_uk'])
