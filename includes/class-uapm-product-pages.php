@@ -797,7 +797,10 @@ final class UAPM_Product_Pages {
     public static function handle_upload_project_screenshots() {
         if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) wp_die('Недостатньо прав.');
         $project_id = absint($_POST['project_id'] ?? 0);
-        check_admin_referer('uapm_upload_project_screenshots_' . $project_id);
+        $screenshot_nonce = sanitize_text_field(wp_unslash($_POST['uapm_screenshot_nonce'] ?? ''));
+        if (!$project_id || !$screenshot_nonce || !wp_verify_nonce($screenshot_nonce, 'uapm_upload_project_screenshots_' . $project_id)) {
+            wp_die('Перевірка безпеки не пройдена. Оновіть сторінку та повторіть завантаження.');
+        }
         $project = UAPM_Projects::get($project_id);
         if (!$project || empty($project->github_repository)) wp_die('Проєкт або GitHub-репозиторій не знайдено.');
         $repository = self::repository($project->github_repository);
