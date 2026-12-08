@@ -280,7 +280,7 @@ class UACC_Embedded {
     /* ---------- Shortcode ---------- */
     function shortcode($atts) {
         $atts = shortcode_atts(['id' => 0], $atts, 'ua_click_counter');
-        $ids = $atts['id'] ? [(int) $atts['id']] : get_posts([
+        $ids = $atts['id'] ? array_values(array_filter(array_map('absint', preg_split('/[,\\s]+/', (string) $atts['id'])))) : get_posts([
             'post_type' => self::CPT, 'numberposts' => -1,
             'post_status' => 'publish', 'fields' => 'ids',
         ]);
