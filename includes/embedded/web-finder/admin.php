@@ -262,18 +262,19 @@ function cmsf_page_settings() {
         <div class="cmsf-card">
             <form id="cmsf-settings-form" onsubmit="return false">
                 <h2>Відправка листів</h2>
+                <p class="description">Адреса відправника, Reply-To, інтервал і ліміти задаються централізовано: UA Project Manager → Налаштування. Web Finder та розсилки проєктів використовують ті самі значення.</p>
                 <div class="cmsf-grid">
-                    <label><span>Ім'я відправника</span><input type="text" name="from_name" value="<?php echo esc_attr($s['from_name']); ?>"></label>
-                    <label><span>Email відправника (за замовчуванням support@uaserver.pp.ua)</span><input type="email" name="from_email" value="<?php echo esc_attr($s['from_email'] ?: 'support@uaserver.pp.ua'); ?>"></label>
-                    <label><span>Reply-To (необов'язково)</span><input type="email" name="reply_to" value="<?php echo esc_attr($s['reply_to']); ?>"></label>
-                    <label><span>Пауза між листами, сек.</span><input type="number" min="0" max="120" name="delay" value="<?php echo (int)$s['delay']; ?>"></label>
+                    <label><span>Ім'я відправника (спільні налаштування UPM)</span><input type="text" name="from_name" value="<?php echo esc_attr($s['from_name']); ?>" readonly></label>
+                    <label><span>Email відправника (спільні налаштування UPM)</span><input type="email" name="from_email" value="<?php echo esc_attr($s['from_email'] ?: 'support@uaserver.pp.ua'); ?>" readonly></label>
+                    <label><span>Reply-To (спільні налаштування UPM)</span><input type="email" name="reply_to" value="<?php echo esc_attr($s['reply_to']); ?>" readonly></label>
+                    <label><span>Інтервал між листами, сек. (UPM)</span><input type="number" name="delay" value="<?php echo (int)$s['delay']; ?>" readonly></label>
                     <label class="cmsf-wide"><span>Підпис / футер (додається до кожного листа)</span><textarea name="footer" rows="3"><?php echo esc_textarea($s['footer']); ?></textarea></label>
                 </div>
                 <h2>Ліміти пошуку, збору та розсилки</h2>
                 <p class="description" id="cmsf-limit-usage">За цю годину надіслано: <b><?php echo (int)$usage['hour_count']; ?></b> / <?php echo (int)$usage['hour_limit'] ?: '∞'; ?> · Сьогодні: <b><?php echo (int)$usage['day_count']; ?></b> / <?php echo (int)$usage['day_limit'] ?: '∞'; ?>. <button type="button" class="button button-small" id="cmsf-reset-limits">Скинути лічильники</button> <span id="cmsf-limits-msg" class="cmsf-msg"></span></p>
                 <div class="cmsf-grid">
-                    <label><span>Ліміт листів на годину (0 = без ліміту)</span><input type="number" min="0" max="10000" name="hourly_email_limit" value="<?php echo (int)$s['hourly_email_limit']; ?>"></label>
-                    <label><span>Ліміт листів на добу (0 = без ліміту)</span><input type="number" min="0" max="50000" name="daily_email_limit" value="<?php echo (int)$s['daily_email_limit']; ?>"></label>
+                    <label><span>Ліміт листів на годину (UPM)</span><input type="number" name="hourly_email_limit" value="<?php echo (int)$s['hourly_email_limit']; ?>" readonly></label>
+                    <label><span>Ліміт листів на добу (UPM)</span><input type="number" name="daily_email_limit" value="<?php echo (int)$s['daily_email_limit']; ?>" readonly></label>
                     <label><span>Типовий ліміт доменів у пошуку</span><input type="number" min="50" max="50000" name="search_max_domains" value="<?php echo (int)$s['search_max_domains']; ?>"></label>
                     <label><span>Типовий ліміт сторінок при зборі email</span><input type="number" min="1" max="5000" name="crawl_max_pages_limit" value="<?php echo (int)$s['crawl_max_pages_limit']; ?>"></label>
                 </div>
