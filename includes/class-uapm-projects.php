@@ -18,6 +18,7 @@ final class UAPM_Projects {
     public static function init() {
         add_action('admin_post_uapm_save_project', array(__CLASS__, 'handle_save_project'));
         add_action('admin_post_uapm_delete_project', array(__CLASS__, 'handle_delete_project'));
+        add_action('admin_post_uapm_permanently_delete_project', array(__CLASS__, 'handle_permanently_delete_project'));
         add_action('admin_post_uapm_save_plan', array(__CLASS__, 'handle_save_plan'));
         add_action('admin_post_uapm_delete_plan', array(__CLASS__, 'handle_delete_plan'));
     }
@@ -233,6 +234,72 @@ final class UAPM_Projects {
 
         do_action('uapm_project_archived', $project_id);
 
+        return true;
+    }
+
+    /**
+     * Permanently remove an archived project and its project-owned content.
+     * Financial, customer, license and installation history is intentionally preserved.
+     */
+    public static function permanently_delete($project_id) {
+        global $wpdb;
+        if (!self::can_manage()) {
+            return new WP_Error('uapm_forbidden', 'Недостатньо прав для видалення проєкту.');
+        }
+        $project_id = absint($project_id);
+        $project = self::get($project_id);
+        if (!$project) return new WP_Error('uapm_not_found', 'Проєкт не знайдено.');
+        if (($project->status ?? '') !== 'archived') {
+            return new WP_Error('uapm_project_not_archived', 'Спочатку перемістіть проєкт в архів.');
+        }
+
+        $linked_posts = get_posts(array(
+            'post_type' => array('page', 'post', 'nav_menu_item'),
+            'post_status' => array('publish', 'draft', 'pending', 'private', 'trash'),
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'meta_value' => $project_id,
+            'no_found_rows' => true,
+        ));
+        foreach ((array) $linked_posts as $post_id) wp_delete_post(absint($post_id), true);
+
+        $prefix = $wpdb->prefix . 'uapm_';
+        $tables = $wpdb->get_col($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($prefix) . '%'));
+        $preserve = array('payments', 'customers', 'clients', 'installations', 'licenses', 'license_sites', 'commissions');
+        foreach ((array) $tables as $table) {
+            if ($table === self::table() || strpos($table, $prefix) !== 0) continue;
+            $suffix = substr($table, strlen($prefix));
+            $skip = false;
+            foreach ($preserve as $word) {
+                if (strpos($suffix, $word) !== false) { $skip = true; break; }
+            }
+            if ($skip) continue;
+            $columns = $wpdb->get_col("SHOW COLUMNS FROM `" . esc_sql($table) . "`", 0);
+            if (is_array($columns) && in_array('project_id', $columns, true)) {
+                $wpdb->delete($table, array('project_id' => $project_id), array('%d'));
+            }
+        }
+
+        $meta_table = $wpdb->prefix . 'uapm_pro_meta';
+        $wpdb->delete($meta_table, array('project_id' => $project_id), array('%d'));
+
+        $display = get_option('uapm_project_display_options', array());
+        if (is_array($display) && isset($display[$project_id])) {
+            unset($display[$project_id]);
+            update_option('uapm_project_display_options', $display, false);
+        }
+        $templates = get_option('uapm_email_templates', array());
+        $snapshots = get_option('uapm_project_template_generated_snapshots', array());
+        foreach (array('project_' . $project_id, 'project_' . $project_id . '_uk', 'project_' . $project_id . '_en') as $key) {
+            unset($templates[$key], $snapshots[$key]);
+        }
+        update_option('uapm_email_templates', $templates, false);
+        update_option('uapm_project_template_generated_snapshots', $snapshots, false);
+
+        $result = $wpdb->delete(self::table(), array('id' => $project_id), array('%d'));
+        if (!$result) return new WP_Error('uapm_database_error', 'Не вдалося остаточно видалити проєкт.');
+        do_action('uapm_project_permanently_deleted', $project_id, $project);
         return true;
     }
 
@@ -664,6 +731,16 @@ final class UAPM_Projects {
         }
 
         $name = isset($data['name']) ? sanitize_text_field($data['name']) : '';
+        $github_repository = isset($data['github_repository']) ? trim(sanitize_text_field($data['github_repository'])) : '';
+        if ($github_repository !== '') {
+            $github_repository = preg_replace('#^https?://github\\.com/#i', '', $github_repository);
+            $github_repository = preg_replace('/\\.git$/i', '', $github_repository);
+            $github_repository = trim($github_repository, '/');
+            if (!preg_match('/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/', $github_repository)) {
+                return new WP_Error('uapm_invalid_github_repository', 'Вкажіть GitHub як повне посилання https://github.com/власник/репозиторій або у форматі власник/репозиторій.');
+            }
+            $github_repository = 'https://github.com/' . $github_repository;
+        }
 
         if (!$name) {
             return new WP_Error('uapm_missing_name', __('Project name is required.', 'ua-project-manager'));
@@ -733,9 +810,7 @@ final class UAPM_Projects {
             'documentation_url' => isset($data['documentation_url'])
                 ? esc_url_raw($data['documentation_url'])
                 : '',
-            'github_repository' => isset($data['github_repository'])
-                ? sanitize_text_field($data['github_repository'])
-                : '',
+            'github_repository' => $github_repository,
             'github_branch' => isset($data['github_branch'])
                 ? sanitize_text_field($data['github_branch'])
                 : 'main',
@@ -948,6 +1023,15 @@ final class UAPM_Projects {
         }
 
         self::redirect_with_notice('success', __('Project archived successfully.', 'ua-project-manager'));
+    }
+
+    public static function handle_permanently_delete_project() {
+        if (!self::can_manage()) wp_die('Access denied.');
+        self::verify_request('uapm_permanently_delete_project');
+        $project_id = isset($_GET['project_id']) ? absint($_GET['project_id']) : 0;
+        $result = self::permanently_delete($project_id);
+        if (is_wp_error($result)) self::redirect_with_notice('error', $result->get_error_message(), 'uapm-projects');
+        self::redirect_with_notice('success', 'Проєкт і його пов’язані матеріали остаточно видалено.', 'uapm-projects');
     }
 
     /**
