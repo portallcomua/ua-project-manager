@@ -817,11 +817,14 @@ final class UAPM_Product_Pages {
         $version = UAPM_Projects::get_meta($project_id, 'product_page_version', '');
         $free_download = UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         $pro_download = UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
-        $screenshot_count = count(self::repository_screenshots($project));
+        $screenshots = self::repository_screenshots($project);
+        $screenshot_count = count($screenshots);
         $logo_url = self::project_logo_url($project);
         $asset_status = (string) UAPM_Projects::get_meta($project_id, 'github_asset_sync_status', '');
+        $screenshot_status = (string) UAPM_Projects::get_meta($project_id, 'github_screenshots_sync_status', '');
         $page_status = (string) UAPM_Projects::get_meta($project_id, 'product_page_generation_status', '');
         $tracked_buttons = class_exists('\\UAPM\\ClickCounter\\UACC_Embedded') ? \UAPM\ClickCounter\UACC_Embedded::get_project_buttons($project_id) : array();
+        wp_enqueue_media();
         echo '<div class="uapm-form" style="margin-top:16px">';
         echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
         if ($logo_url) echo '<p><img src="' . esc_url($logo_url) . '" alt="' . esc_attr($project->name) . '" style="width:96px;height:96px;object-fit:contain;border:1px solid #dcdcde;border-radius:12px;padding:6px;background:#fff"> <a href="' . esc_url($logo_url) . '" target="_blank" rel="noopener noreferrer">Логотип у GitHub</a></p>';
@@ -829,7 +832,20 @@ final class UAPM_Product_Pages {
         if ($page_status) echo '<p class="description">' . esc_html($page_status) . '</p>';
         echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки продукту з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
         echo '<p>' . esc_html(self::label('Кнопок завантаження Click Counter створено: ', 'Tracked download buttons created: ')) . count($tracked_buttons) . '</p>';
-        echo '<p>' . esc_html(self::label('Скріншотів у GitHub: ', 'GitHub screenshots: ')) . absint($screenshot_count) . ($screenshot_count ? '' : ' · ' . esc_html(self::label('У репозиторії створено папку-інструкцію. Додайте реальні PNG/JPG/WebP скриншоти інтерфейсу до цієї папки.', 'A folder guide is created in the repository. Add real PNG/JPG/WebP interface screenshots there.'))) . '</p>';
+        echo '<p>' . esc_html(self::label('Скріншотів у GitHub: ', 'GitHub screenshots: ')) . absint($screenshot_count) . '</p>';
+        if ($screenshot_status) echo '<p class="description">' . esc_html($screenshot_status) . '</p>';
+        if ($screenshots) {
+            echo '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">';
+            foreach (array_slice($screenshots, 0, 8) as $shot) echo '<a href="' . esc_url($shot['url']) . '" target="_blank" rel="noopener noreferrer"><img src="' . esc_url($shot['url']) . '" alt="' . esc_attr($shot['name']) . '" style="width:112px;height:76px;object-fit:cover;border:1px solid #dcdcde;border-radius:6px"></a>';
+            echo '</div>';
+        }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:12px 0;padding:12px;background:#f8fafc;border:1px solid #dcdcde;border-radius:8px">';
+        echo '<input type="hidden" name="action" value="uapm_upload_project_screenshots"><input type="hidden" name="project_id" value="' . $project_id . '">';
+        wp_nonce_field('uapm_upload_project_screenshots_' . $project_id);
+        echo '<div class="uapm-screenshot-ids"></div><button type="button" class="button uapm-select-project-screenshots">Вибрати скриншоти з медіатеки</button> <span class="uapm-selected-screenshot-count">Зображення не вибрано</span> ';
+        echo '<button type="submit" class="button button-primary">Завантажити в GitHub</button>';
+        echo '<p class="description">Вибирай реальні скриншоти інтерфейсу продукту. Вони будуть збережені в marketing-assets/screenshots/ у цьому репозиторії.</p>';
+        echo '</form>';
         if ($page_id && $page_url) {
             echo '<p><strong>' . esc_html(self::label('Сторінку створено', 'Page created')) . '</strong>';
             if ($version) echo ' · ' . esc_html($version);
