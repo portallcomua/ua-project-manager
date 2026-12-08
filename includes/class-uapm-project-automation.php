@@ -119,13 +119,17 @@ final class UAPM_Project_Automation {
      */
     public static function schedule_assets_migration() {
         if (!current_user_can('manage_options') || !class_exists('UAPM_Projects')) return;
-        if (get_option('uapm_project_assets_migration') === '1.0.0') return;
-        if (!self::github_write_token() || wp_next_scheduled('uapm_process_project_assets_queue')) return;
+        $token = self::github_write_token();
+        $token_hash = $token ? md5($token) : 'no-token';
+        if (get_option('uapm_project_assets_migration') === '1.0.0'
+            && get_option('uapm_project_assets_migration_token_hash') === $token_hash) return;
+        if (wp_next_scheduled('uapm_process_project_assets_queue')) return;
         $ids = array();
         $projects = UAPM_Projects::get_all(array('limit' => 500, 'orderby' => 'id', 'order' => 'ASC'));
         foreach ((array) $projects as $project) {
-            if (!empty($project->github_repository) && ($project->status ?? '') !== 'archived') $ids[] = absint($project->id);
+            if (($project->status ?? '') !== 'archived') $ids[] = absint($project->id);
         }
+        update_option('uapm_project_assets_migration_token_hash', $token_hash, false);
         update_option('uapm_project_assets_migration_queue', $ids, false);
         if ($ids) {
             wp_schedule_single_event(time() + 5, 'uapm_process_project_assets_queue');
@@ -134,8 +138,24 @@ final class UAPM_Project_Automation {
         }
     }
 
+    private static function ensure_project_default_banner($project_id) {
+        if (!class_exists('UAPM_Advertising') || !class_exists('UAPM_Projects')) return;
+        $extras = UAPM_Advertising::get_project_extras($project_id);
+        if (!empty($extras['project_banner_html'])) return;
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) return;
+        UAPM_Advertising::save_project_extras($project_id, array(
+            'project_type' => $project->project_type,
+            'project_banner_html' => '',
+            'project_banner_visible' => 1,
+            'all_projects_url' => $extras['all_projects_url'] ?? 'https://uaserver.pp.ua/',
+            'all_projects_visible' => !empty($extras['all_projects_visible']),
+            'ads_available' => !empty($extras['ads_available']),
+            'adsense_enabled' => !empty($extras['adsense_enabled']),
+        ));
+    }
+
     public static function process_assets_migration() {
-        if (!self::github_write_token()) return;
         $queue = get_option('uapm_project_assets_migration_queue', array());
         if (!is_array($queue) || !$queue) {
             update_option('uapm_project_assets_migration', '1.0.0', false);
@@ -143,7 +163,10 @@ final class UAPM_Project_Automation {
             return;
         }
         $project_id = absint(array_shift($queue));
-        if ($project_id) self::ensure_github_assets($project_id);
+        if ($project_id) {
+            if (self::github_write_token()) self::ensure_github_assets($project_id);
+            self::ensure_project_default_banner($project_id);
+        }
         update_option('uapm_project_assets_migration_queue', $queue, false);
         if ($queue) {
             wp_schedule_single_event(time() + 10, 'uapm_process_project_assets_queue');
