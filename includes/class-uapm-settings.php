@@ -16,6 +16,8 @@ if (!class_exists('UAPM_Settings')) {
         const OPTION_NAME = 'uapm_settings';
 
         public static function init() {
+            add_filter('wp_mail_from', array(__CLASS__, 'filter_mail_from'), 100);
+            add_filter('wp_mail_from_name', array(__CLASS__, 'filter_mail_from_name'), 100);
             add_action('admin_init', array(__CLASS__, 'register_settings'));
             add_action('admin_post_uapm_test_openai_key', array(__CLASS__, 'test_openai_key'));
             add_action('admin_post_uapm_test_mailing_email', array(__CLASS__, 'test_mailing_email'));
@@ -209,6 +211,18 @@ if (!class_exists('UAPM_Settings')) {
                 'day_key' => $day, 'day_count' => $day_count + max(1, absint($count)),
                 'last_sent' => time(),
             ), false);
+        }
+
+        public static function filter_mail_from($original) {
+            $settings = self::get_all();
+            $from = sanitize_email($settings['mail_from_email'] ?? '');
+            return is_email($from) ? $from : $original;
+        }
+
+        public static function filter_mail_from_name($original) {
+            $settings = self::get_all();
+            $name = sanitize_text_field($settings['mail_from_name'] ?? '');
+            return $name !== '' ? $name : $original;
         }
 
         public static function mail_headers($is_html = true) {
