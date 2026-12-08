@@ -178,9 +178,9 @@ final class UAPM_Product_Pages {
         $cache_key = 'uapm_project_logo_' . md5(strtolower($repository . ':' . $branch));
         $cached = get_transient($cache_key);
         if (is_string($cached) && $cached !== '') return $cached;
-        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $github_settings = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
         $headers = array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Logo');
-        if (!empty($settings['github_token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($settings['github_token']);
+        if (!empty($github_settings['token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_settings['token']);
         $logo = '';
         foreach (array('marketing-assets/icon.svg', 'marketing-assets/logo.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.png', 'marketing-assets/logo.webp', 'icon.png', 'logo.png', 'assets/icon.png') as $file) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file . '?ref=' . rawurlencode($branch);
@@ -351,13 +351,13 @@ final class UAPM_Product_Pages {
         $cached = get_transient($cache_key);
         if (is_array($cached)) return $cached;
 
-        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $github_settings = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
         $headers = array(
             'Accept' => 'application/vnd.github+json',
             'User-Agent' => 'UA-Project-Manager-Screenshots',
             'X-GitHub-Api-Version' => '2022-11-28',
         );
-        if (!empty($settings['github_token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($settings['github_token']);
+        if (!empty($github_settings['token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_settings['token']);
 
         $images = array();
         foreach (array('marketing-assets/screenshots', 'screenshots') as $directory) {
