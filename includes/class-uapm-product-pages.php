@@ -729,11 +729,15 @@ final class UAPM_Product_Pages {
         $screenshot_count = count(self::repository_screenshots($project));
         $logo_url = self::project_logo_url($project);
         $asset_status = (string) UAPM_Projects::get_meta($project_id, 'github_asset_sync_status', '');
+        $page_status = (string) UAPM_Projects::get_meta($project_id, 'product_page_generation_status', '');
+        $tracked_buttons = class_exists('\\UAPM\\ClickCounter\\UACC_Embedded') ? \\UAPM\\ClickCounter\\UACC_Embedded::get_project_buttons($project_id) : array();
         echo '<div class="uapm-form" style="margin-top:16px">';
         echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
         if ($logo_url) echo '<p><img src="' . esc_url($logo_url) . '" alt="' . esc_attr($project->name) . '" style="width:96px;height:96px;object-fit:contain;border:1px solid #dcdcde;border-radius:12px;padding:6px;background:#fff"> <a href="' . esc_url($logo_url) . '" target="_blank" rel="noopener noreferrer">Логотип у GitHub</a></p>';
         if ($asset_status) echo '<p class="description">' . esc_html($asset_status) . '</p>';
+        if ($page_status) echo '<p class="description">' . esc_html($page_status) . '</p>';
         echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки продукту з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
+        echo '<p>' . esc_html(self::label('Кнопок завантаження Click Counter створено: ', 'Tracked download buttons created: ')) . count($tracked_buttons) . '</p>';
         echo '<p>' . esc_html(self::label('Скріншотів у GitHub: ', 'GitHub screenshots: ')) . absint($screenshot_count) . ($screenshot_count ? '' : ' · ' . esc_html(self::label('У репозиторії створено папку-інструкцію. Додайте реальні PNG/JPG/WebP скриншоти інтерфейсу до цієї папки.', 'A folder guide is created in the repository. Add real PNG/JPG/WebP interface screenshots there.'))) . '</p>';
         if ($page_id && $page_url) {
             echo '<p><strong>' . esc_html(self::label('Сторінку створено', 'Page created')) . '</strong>';
