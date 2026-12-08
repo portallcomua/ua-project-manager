@@ -868,6 +868,8 @@ JS;
                 var root = kind === 'project' ? doc.querySelector('.uapm-form') : doc.querySelector('.upb-wrap');
                 if (!root) throw new Error('Не вдалося знайти форму редагування.');
                 editor.box.innerHTML = root.outerHTML;
+                var editorForm = editor.box.querySelector('form');
+                if (editorForm) editorForm.noValidate = true;
                 editor.box.querySelectorAll('input[required],select[required],textarea[required]').forEach(function(field){
                     var label = field.id ? editor.box.querySelector('label[for="' + field.id.replace(/"/g, '\\"') + '"]') : null;
                     if (!label) label = field.closest('label');
@@ -914,7 +916,7 @@ JS;
 
     document.addEventListener('change', function(e){
         if (e.target && e.target.id === 'uapm-project-type') {
-            var editor = e.target.closest('.uapm-inline-editor');
+            var editor = e.target.closest('.uapm-inline-editor, .uapm-form');
             var wrap = editor && editor.querySelector('#uapm-custom-type-wrap');
             var custom = editor && editor.querySelector('#uapm-custom-project-type');
             var isCustom = e.target.value === 'custom';
@@ -1019,6 +1021,17 @@ JS;
         if (!isProject && !isPaybox) return;
 
         e.preventDefault();
+        var invalidFields = Array.prototype.slice.call(form.querySelectorAll('input,select,textarea')).filter(function(field){
+            if (field.disabled || field.type === 'hidden' || (field.closest('[style*="display:none"]'))) return false;
+            return field.willValidate && !field.checkValidity();
+        });
+        if (invalidFields.length) {
+            invalidFields.forEach(markInvalidField);
+            addMessage(box, 'Перевірте обов’язкові поля та формат значень. Підсвічено всі помилки.', 'error');
+            invalidFields[0].scrollIntoView({behavior:'smooth',block:'center'});
+            if (typeof invalidFields[0].focus === 'function') invalidFields[0].focus({preventScroll:true});
+            return;
+        }
         var button = form.querySelector('[type="submit"]');
         if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
         var data = new FormData(form);
@@ -1030,16 +1043,16 @@ JS;
                     ? finalParams.get('uapm_notice') === 'success'
                     : (finalParams.get('upb_notice') === 'saved' || finalParams.get('pb_saved') === '1');
                 if (!response.ok || !success) {
-                    var serverMessage = finalParams.get('uapm_message');
-                    if (isProject && serverMessage) {
-                        try { serverMessage = decodeURIComponent(serverMessage.replace(/\\+/g, ' ')); } catch (ignore) {}
-                    }
-                    throw new Error(serverMessage || (isProject ? 'Не вдалося зберегти проєкт. Перевірте позначені поля.' : 'Не вдалося зберегти послугу. Перевірте позначені поля.'));
+                    var serverMessage = finalParams.get('uapm_message') || finalParams.get('upb_message');
+                    throw new Error(serverMessage || (isProject ? 'Не вдалося зберегти проєкт. Перевірте поля.' : 'Не вдалося зберегти послугу. Перевірте поля.'));
                 }
                 var editorRow = box.closest('tr');
                 var sourceRow = editorRow ? editorRow.previousElementSibling : null;
                 var id = box.dataset.recordId || (isProject ? (data.get('project_id')||'0') : (data.get('id')||'0'));
-                if (editorRow) editorRow.remove();
+                box.querySelectorAll('.uapm-invalid').forEach(function(field){field.classList.remove('uapm-invalid');field.removeAttribute('aria-invalid');});
+                box.querySelectorAll('.uapm-field-invalid').forEach(function(field){field.classList.remove('uapm-field-invalid');});
+                addMessage(box, 'Зміни збережено. Форму залишено відкритою.', 'success');
+                if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти зміни'; }
                 if (sourceRow) {
                     sourceRow.setAttribute('data-uapm-saving', '1');
                     refreshListRow(box, sourceRow, kind, id).then(function(){
@@ -1393,11 +1406,15 @@ JS;
         echo '</select></div>';
 
         self::field('project[website_url]', self::t('Посилання на сайт', 'Website URL'), $value('website_url'), 'url');
-        self::field('project[github_repository]', self::t('GitHub репозиторій (повне посилання)', 'GitHub repository (full URL)'), $value('github_repository'), 'url');
+        self::field('project[github_repository]', self::t('GitHub репозиторій', 'GitHub repository'), $value('github_repository'), 'text', true, '(https?://)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/?|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+');
         echo '<p class="description">' . esc_html(self::t('Для WordPress-проєкту після збереження посилання автоматично створиться чернетка сторінки продукту з актуальними посиланнями на ZIP останнього релізу.', 'For a WordPress project, saving the repository URL automatically creates a product-page draft with current ZIP links from the latest release.')) . '</p>';
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
         self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
         self::field('project[product_page_slug]', self::t('Адреса сторінки продукту (аліас)', 'Product page address (slug)'), $page_slug);
+        $product_page_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '') : '';
+        echo '<div class="uapm-field"><label for="uapm-product-page-url">' . esc_html(self::t('Посилання на сторінку проєкту на сайті (створюється автоматично)', 'Project page on website (generated automatically)')) . '</label><input type="url" id="uapm-product-page-url" class="large-text" readonly value="' . esc_attr($product_page_url) . '" placeholder="З’явиться після синхронізації з GitHub">';
+        if ($product_page_url) echo '<p><a href="' . esc_url($product_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку проєкту</a></p>';
+        echo '</div>';
 
 
         // Email template link per project
@@ -1676,12 +1693,12 @@ JS;
         echo '</form></div>';
     }
 
-    private static function field($name, $label, $value = '', $type = 'text', $required = false) {
+    private static function field($name, $label, $value = '', $type = 'text', $required = false, $pattern = '') {
         $id = 'uapm-' . sanitize_html_class(str_replace(array('[', ']'), '-', $name));
 
         echo '<div class="uapm-field">';
         echo '<label for="' . esc_attr($id) . '">' . esc_html($label) . ($required ? ' <span class="uapm-required-mark" aria-hidden="true">*</span>' : '') . '</label>';
-        echo '<input type="' . esc_attr($type) . '" id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" value="' . esc_attr($value) . '" ' . ($required ? 'required aria-required="true"' : '') . '>';
+        echo '<input type="' . esc_attr($type) . '" id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" value="' . esc_attr($value) . '" ' . ($required ? 'required aria-required="true"' : '') . ($pattern !== '' ? ' pattern="' . esc_attr($pattern) . '" title="' . esc_attr(self::t('Вкажіть GitHub URL або власник/репозиторій.', 'Enter a GitHub URL or owner/repository.')) . '"' : '') . '>';
         echo '</div>';
     }
 
@@ -1793,6 +1810,9 @@ JS;
                     );
 
                     echo '<a class="button button-small" href="' . esc_url($archive_url) . '" onclick="return confirm(' . esc_attr(wp_json_encode(self::t('Перемістити проєкт в архів?', 'Archive this project?'))) . ')">' . esc_html(self::t('В архів', 'Archive')) . '</a>';
+                } else {
+                    $purge_url = wp_nonce_url(add_query_arg(array('action' => 'uapm_permanently_delete_project', 'project_id' => (int) $project->id), admin_url('admin-post.php')), 'uapm_permanently_delete_project');
+                    echo '<a class="button button-small button-link-delete" href="' . esc_url($purge_url) . '" onclick="return confirm(' . esc_attr(wp_json_encode(self::t('Остаточно видалити проєкт і пов’язані матеріали? Цю дію неможливо скасувати.', 'Permanently delete this project and linked content? This cannot be undone.'))) . ')">' . esc_html(self::t('Видалити назавжди', 'Delete permanently')) . '</a>';
                 }
 
                 echo '</div></td>';
