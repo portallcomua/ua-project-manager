@@ -220,12 +220,12 @@ function cmsf_page_templates() {
     <div class="wrap cmsf" data-page="templates">
         <?php if (class_exists('\\UAPM_Admin')) { \UAPM_Admin::render_breadcrumb('Збір і розсилка', 'Шаблони листів'); } ?>
         <h1>Шаблони листів</h1>
-        <div class="cmsf-twocol">
+        <div class="cmsf-twocol" style="display:block">
             <div class="cmsf-card cmsf-tpl-list">
                 <p><button class="button button-primary" id="cmsf-tpl-new">Створити шаблон</button></p>
                 <div id="cmsf-tpl-groups"></div>
             </div>
-            <div class="cmsf-card">
+            <div class="cmsf-card" id="cmsf-tpl-editor-card" hidden>
                 <form id="cmsf-tpl-form" onsubmit="return false">
                     <input type="hidden" name="id" value="0">
                     <div class="cmsf-grid">
