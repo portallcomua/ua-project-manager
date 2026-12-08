@@ -1109,10 +1109,15 @@ final class UAPM_Projects {
             'uapm_message' => rawurlencode(__('Проєкт успішно збережено.', 'ua-project-manager')),
         );
         if ($is_ajax) {
+            $project_after_save = self::get($saved_project_id);
             wp_send_json_success(array(
-                'message' => __('Проєкт збережено. Синхронізацію сторінки, GitHub і матеріалів перевірте за статусами проєкту.', 'ua-project-manager'),
+                'message' => __('Проєкт збережено.', 'ua-project-manager'),
                 'project_id' => $saved_project_id,
-                'warnings' => isset($sync_warnings) ? $sync_warnings : array(),
+                'product_page_url' => (string) self::get_meta($saved_project_id, 'product_page_url', ''),
+                'logo_url' => $project_after_save ? (string) $project_after_save->logo_url : '',
+                'github_asset_sync_status' => (string) self::get_meta($saved_project_id, 'github_asset_sync_status', ''),
+                'product_page_generation_status' => (string) self::get_meta($saved_project_id, 'product_page_generation_status', ''),
+                'warnings' => $sync_warnings,
             ));
         }
         if ($project_id) {
