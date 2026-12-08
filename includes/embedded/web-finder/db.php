@@ -331,9 +331,53 @@ function cmsf_add_queued($list_id, $domains) {
 }
 
 // ---------- Шаблони ----------
+function cmsf_sync_project_templates() {
+    if (!class_exists('\\\\UAPM_Email_Templates')) return;
+    $project_templates = \\UAPM_Email_Templates::get_all();
+    if (!is_array($project_templates)) return;
+
+    $map = get_option('cmsf_project_template_map', array());
+    $snapshots = get_option('cmsf_project_template_snapshots', array());
+    if (!is_array($map)) $map = array();
+    if (!is_array($snapshots)) $snapshots = array();
+
+    foreach ($project_templates as $key => $template) {
+        if (!preg_match('/^project_(\\d+)_(uk|en)$/', (string)$key, $match) || !is_array($template)) continue;
+        $project_id = (int)$match[1];
+        $name = sanitize_text_field($template['name'] ?? '');
+        if ($name === '') continue;
+        $subject = sanitize_text_field($template['subject'] ?? $name);
+        $body = wp_kses_post($template['body'] ?? '');
+        $hash = md5($name . "\\n" . $subject . "\\n" . $body);
+        $id = isset($map[$key]) ? (int)$map[$key] : 0;
+        $existing = $id ? cmsf_template_get($id) : false;
+
+        if (!$existing) {
+            $id = cmsf_template_save(0, array('name'=>$name, 'topic'=>'Проєкти', 'subject'=>$subject, 'body'=>$body, 'is_html'=>1));
+            if ($id) {
+                $map[$key] = $id;
+                $snapshots[$key] = $hash;
+            }
+            continue;
+        }
+
+        $existing_hash = md5((string)$existing['name'] . "\\n" . (string)$existing['subject'] . "\\n" . (string)$existing['body']);
+        // Оновлюємо з проєкту лише поки шаблон у редакторі розсилок не редагували вручну.
+        if (!isset($snapshots[$key]) || $existing_hash === $snapshots[$key]) {
+            if ($existing_hash !== $hash) {
+                cmsf_template_save($id, array('name'=>$name, 'topic'=>'Проєкти', 'subject'=>$subject, 'body'=>$body, 'is_html'=>1));
+            }
+            $snapshots[$key] = $hash;
+        }
+    }
+    update_option('cmsf_project_template_map', $map, false);
+    update_option('cmsf_project_template_snapshots', $snapshots, false);
+}
+
 function cmsf_templates_all() {
     global $wpdb;
-    return $wpdb->get_results("SELECT * FROM " . cmsf_t('templates') . " ORDER BY topic ASC, name ASC", ARRAY_A);
+    cmsf_sync_project_templates();
+    return $wpdb->get_results("SELECT * FROM " . cmsf_t('templates') . " ORDER BY name ASC, id ASC", ARRAY_A);
 }
 
 function cmsf_template_get($id) {
