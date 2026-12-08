@@ -144,6 +144,7 @@ final class UAPM_Projects {
         if (!array_key_exists('github_branch', $data)) {
             $data['github_branch'] = (string) $existing->github_branch !== '' ? (string) $existing->github_branch : 'main';
         }
+        $has_explicit_project_key = array_key_exists('project_key', $data);
         $prepared = self::sanitize_project_data($data);
 
         if (is_wp_error($prepared)) {
@@ -161,7 +162,7 @@ final class UAPM_Projects {
             array(
                 'name' => $prepared['name'],
                 'slug' => $slug,
-                'project_key' => $prepared['project_key'] !== $existing->project_key
+                'project_key' => $has_explicit_project_key && $prepared['project_key'] !== ''
                     ? self::unique_slug($prepared['project_key'], $project_id)
                     : $existing->project_key,
                 'description' => $prepared['description'],
@@ -1056,6 +1057,18 @@ final class UAPM_Projects {
             }
             if (array_key_exists('promo_title', $data)) {
                 self::save_meta($saved_project_id, 'promo_title', sanitize_text_field($data['promo_title']));
+            }
+            // Save both language variants from the project editor; otherwise manual edits
+            // to English campaign fields are silently discarded.
+            foreach (array('promo_title_en', 'mailing_subject_en') as $text_field) {
+                if (array_key_exists($text_field, $data)) {
+                    self::save_meta($saved_project_id, $text_field, sanitize_text_field($data[$text_field]));
+                }
+            }
+            foreach (array('mailing_text_en', 'pro_benefits_en') as $area_field) {
+                if (array_key_exists($area_field, $data)) {
+                    self::save_meta($saved_project_id, $area_field, sanitize_textarea_field($data[$area_field]));
+                }
             }
             if (array_key_exists('product_page_slug', $data)) {
                 self::save_meta($saved_project_id, 'product_page_slug', sanitize_title($data['product_page_slug']));
