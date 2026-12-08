@@ -13,6 +13,7 @@ final class UAPM_Product_Pages {
     public static function init() {
         add_action('admin_post_uapm_generate_product_page', array(__CLASS__, 'handle_generate'));
         add_action('admin_post_uapm_save_project_download_urls', array(__CLASS__, 'handle_save_download_urls'));
+        add_action('admin_post_uapm_upload_project_screenshots', array(__CLASS__, 'handle_upload_project_screenshots'));
         add_action('admin_init', array(__CLASS__, 'schedule_missing_pages_migration'), 30);
         add_action('uapm_generate_missing_product_pages', array(__CLASS__, 'process_missing_pages_migration'));
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
@@ -733,6 +734,76 @@ final class UAPM_Product_Pages {
             update_option('uapm_product_pages_migration_1249', 'completed', false);
             delete_option('uapm_product_pages_migration_queue');
         }
+    }
+
+    public static function handle_upload_project_screenshots() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) wp_die('Недостатньо прав.');
+        $project_id = absint($_POST['project_id'] ?? 0);
+        check_admin_referer('uapm_upload_project_screenshots_' . $project_id);
+        $project = UAPM_Projects::get($project_id);
+        if (!$project || empty($project->github_repository)) wp_die('Проєкт або GitHub-репозиторій не знайдено.');
+        $repository = self::repository($project->github_repository);
+        if (is_wp_error($repository)) wp_die(esc_html($repository->get_error_message()));
+        $github = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $token = !empty($github['token']) ? $github['token'] : ($settings['github_token'] ?? '');
+        if (!$token) {
+            UAPM_Projects::save_meta($project_id, 'github_screenshots_sync_status', 'Для завантаження скриншотів потрібен GitHub token із правами Contents: Read and write.');
+            wp_safe_redirect(add_query_arg(array('page'=>'uapm-projects','edit_project'=>$project_id,'uapm_notice'=>'error','uapm_message'=>rawurlencode('Потрібен GitHub token із правами Contents: Read and write.')), admin_url('admin.php')));
+            exit;
+        }
+        $branch = !empty($project->github_branch) ? sanitize_text_field($project->github_branch) : 'main';
+        $headers = array(
+            'Authorization' => 'Bearer ' . sanitize_text_field($token),
+            'Accept' => 'application/vnd.github+json',
+            'X-GitHub-Api-Version' => '2022-11-28',
+            'User-Agent' => 'UA-Project-Manager-Screenshot-Uploader',
+            'Content-Type' => 'application/json',
+        );
+        $ids = isset($_POST['attachment_ids']) ? array_values(array_unique(array_filter(array_map('absint', (array) wp_unslash($_POST['attachment_ids']))))) : array();
+        if (!$ids) {
+            wp_safe_redirect(add_query_arg(array('page'=>'uapm-projects','edit_project'=>$project_id,'uapm_notice'=>'error','uapm_message'=>rawurlencode('Спочатку виберіть зображення у медіатеці.')), admin_url('admin.php')));
+            exit;
+        }
+        $base = 'https://api.github.com/repos/' . $repository . '/contents/marketing-assets/screenshots/';
+        $uploaded = 0;
+        $failed = array();
+        foreach ($ids as $attachment_id) {
+            $file = get_attached_file($attachment_id);
+            if (!$file || !is_file($file)) { $failed[] = $attachment_id . ': файл не знайдено'; continue; }
+            $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+            if (!in_array($extension, array('png','jpg','jpeg','webp','gif'), true)) { $failed[] = $attachment_id . ': непідтримуваний формат'; continue; }
+            $size = filesize($file);
+            if (!$size || $size > 15 * MB_IN_BYTES) { $failed[] = $attachment_id . ': файл більший за 15 МБ або порожній'; continue; }
+            $filename = sanitize_file_name(pathinfo($file, PATHINFO_FILENAME) . '-' . $attachment_id . '.' . $extension);
+            $path = 'marketing-assets/screenshots/' . $filename;
+            $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $path . '?ref=' . rawurlencode($branch);
+            $check = wp_remote_get($url, array('timeout'=>15,'headers'=>$headers));
+            if (!is_wp_error($check) && (int) wp_remote_retrieve_response_code($check) === 200) { $uploaded++; continue; }
+            if (is_wp_error($check) || (int) wp_remote_retrieve_response_code($check) !== 404) { $failed[] = $filename . ': не вдалося перевірити GitHub'; continue; }
+            $binary = file_get_contents($file);
+            if (!is_string($binary)) { $failed[] = $filename . ': не вдалося прочитати файл'; continue; }
+            $payload = array(
+                'message' => 'Add product screenshot: ' . $filename,
+                'content' => base64_encode($binary),
+                'branch' => $branch,
+            );
+            $write = wp_remote_request('https://api.github.com/repos/' . $repository . '/contents/' . $path, array(
+                'method' => 'PUT',
+                'timeout' => 30,
+                'headers' => $headers,
+                'body' => wp_json_encode($payload),
+            ));
+            if (!is_wp_error($write) && in_array((int) wp_remote_retrieve_response_code($write), array(200,201), true)) $uploaded++;
+            else $failed[] = $filename . ': GitHub не прийняв файл';
+        }
+        $status = 'Скриншотів у GitHub: ' . $uploaded . '.';
+        if ($failed) $status .= ' Помилки: ' . implode('; ', array_slice($failed, 0, 5));
+        UAPM_Projects::save_meta($project_id, 'github_screenshots_sync_status', $status);
+        delete_transient('uapm_project_shots_' . md5(strtolower($repository . ':' . $branch)));
+        $type = $failed ? 'warning' : 'success';
+        wp_safe_redirect(add_query_arg(array('page'=>'uapm-projects','edit_project'=>$project_id,'uapm_notice'=>$type,'uapm_message'=>rawurlencode($status)), admin_url('admin.php')));
+        exit;
     }
 
     public static function render_project_panel($project) {
