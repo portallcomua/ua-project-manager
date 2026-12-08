@@ -175,7 +175,7 @@ final class UAPM_Project_Automation {
                 if ((int) $item->object_id === (int) $post_id && $item->type === 'post_type' && $item->object === 'post') {
                     $existing_item = (int) $item->ID;
                 }
-                if (in_array(remove_accents(mb_strtolower(trim((string) $item->title))), array('proekty', 'proekti'), true)) {
+                $parent_slug = sanitize_title((string) $item->title);\n                if (in_array($parent_slug, array('proekty', 'proekti', 'projects'), true)) {
                     $parent_id = (int) $item->ID;
                 }
             }
