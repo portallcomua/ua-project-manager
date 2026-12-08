@@ -181,18 +181,52 @@ class UAPM_Email_Templates {
         $en .= '</div>';
 
         $templates = self::get_all();
-        $templates['project_' . $project_id . '_uk'] = array(
-            'name' => sanitize_text_field($project->name . ' — розсилка українською'),
-            'subject' => sanitize_text_field($subject),
-            'body' => wp_kses_post($uk),
+        $snapshots = get_option('uapm_project_template_generated_snapshots', array());
+        if (!is_array($snapshots)) {
+            $snapshots = array();
+        }
+
+        $generated = array(
+            'project_' . $project_id . '_uk' => array(
+                'name' => sanitize_text_field($project->name . ' — розсилка українською'),
+                'subject' => sanitize_text_field($subject),
+                'body' => wp_kses_post($uk),
+            ),
+            'project_' . $project_id . '_en' => array(
+                'name' => sanitize_text_field($project->name . ' — email in English'),
+                'subject' => sanitize_text_field($subject_en),
+                'body' => wp_kses_post($en),
+            ),
         );
-        $templates['project_' . $project_id . '_en'] = array(
-            'name' => sanitize_text_field($project->name . ' — email in English'),
-            'subject' => sanitize_text_field($subject_en),
-            'body' => wp_kses_post($en),
-        );
+
+        foreach ($generated as $key => $candidate) {
+            if (isset($templates[$key]) && is_array($templates[$key])) {
+                $previous = isset($snapshots[$key]) && is_array($snapshots[$key]) ? $snapshots[$key] : null;
+                $was_manually_edited = $previous
+                    ? ((string) ($templates[$key]['subject'] ?? '') !== (string) ($previous['subject'] ?? '')
+                        || (string) ($templates[$key]['body'] ?? '') !== (string) ($previous['body'] ?? ''))
+                    : true;
+                if ($was_manually_edited) {
+                    // Preserve existing/manual template content. New projects still get generated templates.
+                    if (!$previous) {
+                        $snapshots[$key] = array(
+                            'subject' => (string) ($templates[$key]['subject'] ?? ''),
+                            'body' => (string) ($templates[$key]['body'] ?? ''),
+                        );
+                    }
+                    continue;
+                }
+            }
+            $templates[$key] = $candidate;
+            $snapshots[$key] = array(
+                'subject' => $candidate['subject'],
+                'body' => $candidate['body'],
+            );
+        }
+
         // Keep the legacy key available for existing links and integrations.
         $templates['project_' . $project_id] = $templates['project_' . $project_id . '_uk'];
+        update_option('uapm_project_template_generated_snapshots', $snapshots, false);
         return update_option(self::OPTION_KEY, $templates, false);
     }
 
