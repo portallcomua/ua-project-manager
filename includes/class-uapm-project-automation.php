@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
 }
 
 final class UAPM_Project_Automation {
-    const MIGRATION_VERSION = '1.0.0';
+    const MIGRATION_VERSION = '1.0.1';
     const CATEGORY_NAME = 'Проекти';
 
     public static function init() {
@@ -35,7 +35,7 @@ final class UAPM_Project_Automation {
             'meta_value' => $project_id,
             'no_found_rows' => true,
         ));
-        if ($posts) self::sync_menu_items($project, absint($posts[0]));
+        self::sync_menu_items($project, !empty($posts) ? absint($posts[0]) : 0);
     }
 
     public static function on_project_saved($project_id, $data = array()) {
@@ -350,12 +350,12 @@ final class UAPM_Project_Automation {
     }
 
     private static function sync_menu_items($project, $post_id) {
-        if (!$post_id || !function_exists('wp_get_nav_menus') || !function_exists('wp_update_nav_menu_item')) return;
+        if (!function_exists('wp_get_nav_menus') || !function_exists('wp_update_nav_menu_item')) return;
         $project_id = absint($project->id);
         $product_page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
         if (!$product_page_id || get_post_type($product_page_id) !== 'page' || get_post_status($product_page_id) !== 'publish') {
             // Only published product pages may appear in public navigation.
-            self::remove_project_menu_links($product_page_id, $post_id);
+            self::remove_project_menu_links($product_page_id, $post_id, $project_id);
             return;
         }
         $menus = wp_get_nav_menus();
@@ -368,12 +368,18 @@ final class UAPM_Project_Automation {
             foreach ($items as $item) {
                 $parent_slug = sanitize_title((string) $item->title);
                 if (in_array($parent_slug, array('proekty', 'proekti', 'projects'), true)) $parent_id = (int) $item->ID;
-                if ($item->type === 'post_type' && $item->object === 'post' && (int) $item->object_id === (int) $post_id) {
-                    // This is the old generated draft-post menu link, not the product page.
+                $item_project_id = absint(get_post_meta((int) $item->object_id, '_uapm_project_id', true));
+                if ($item->type === 'post_type' && $item->object === 'post' && $item_project_id === $project_id) {
+                    // Legacy generated project posts are drafts and must never appear in public menus.
                     wp_delete_post((int) $item->ID, true);
                     continue;
                 }
-                if ($item->type === 'post_type' && $item->object === 'page' && (int) $item->object_id === $product_page_id) {
+                if ($item->type === 'post_type' && $item->object === 'page' && $item_project_id === $project_id
+                    && get_post_status((int) $item->object_id) !== 'publish') {
+                    wp_delete_post((int) $item->ID, true);
+                    continue;
+                }
+                if ($product_page_id && $item->type === 'post_type' && $item->object === 'page' && (int) $item->object_id === $product_page_id) {
                     if (!$existing_item) $existing_item = (int) $item->ID;
                     else $duplicate_items[] = (int) $item->ID;
                 }
@@ -392,13 +398,16 @@ final class UAPM_Project_Automation {
         }
     }
 
-    private static function remove_project_menu_links($product_page_id, $post_id = 0) {
+    private static function remove_project_menu_links($product_page_id, $post_id = 0, $project_id = 0) {
         if (!function_exists('wp_get_nav_menus')) return;
         foreach ((array) wp_get_nav_menus() as $menu) {
             $items = wp_get_nav_menu_items($menu->term_id);
             foreach ((array) $items as $item) {
-                $is_product_link = $product_page_id && $item->type === 'post_type' && $item->object === 'page' && (int) $item->object_id === (int) $product_page_id;
-                $is_legacy_draft_link = $post_id && $item->type === 'post_type' && $item->object === 'post' && (int) $item->object_id === (int) $post_id;
+                $item_project_id = absint(get_post_meta((int) $item->object_id, '_uapm_project_id', true));
+                $is_product_link = ($product_page_id && $item->type === 'post_type' && $item->object === 'page' && (int) $item->object_id === (int) $product_page_id)
+                    || ($project_id && $item->type === 'post_type' && $item->object === 'page' && $item_project_id === $project_id);
+                $is_legacy_draft_link = $item->type === 'post_type' && $item->object === 'post'
+                    && (($post_id && (int) $item->object_id === (int) $post_id) || ($project_id && $item_project_id === $project_id));
                 if ($is_product_link || $is_legacy_draft_link) wp_delete_post((int) $item->ID, true);
             }
         }
@@ -409,7 +418,7 @@ final class UAPM_Project_Automation {
         $project_id = absint(get_post_meta($post->ID, '_uapm_project_id', true));
         if (!$project_id) return;
         if ($new_status !== 'publish') {
-            self::remove_project_menu_links((int) $post->ID);
+            self::remove_project_menu_links((int) $post->ID, 0, $project_id);
             return;
         }
         self::sync_project_menu($project_id);
