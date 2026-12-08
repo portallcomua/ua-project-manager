@@ -217,12 +217,21 @@ final class UAPM_Project_Automation {
             $project = UAPM_Projects::get($project_id);
             if ($project && ($project->status ?? '') !== 'archived') {
                 try {
-                    self::on_project_saved($project_id, (array) $project);
+                    self::prepare_project_assets($project_id);
+                    if (class_exists('UAPM_Product_Pages')) {
+                        $page_result = UAPM_Product_Pages::generate($project_id);
+                        UAPM_Projects::save_meta(
+                            $project_id,
+                            'product_page_generation_status',
+                            is_wp_error($page_result) ? $page_result->get_error_message() : 'Сторінку продукту синхронізовано.'
+                        );
+                    }
+                    self::ensure_project_default_banner($project_id);
+                    self::on_project_saved($project_id, (array) $project, true);
+                    self::sync_project_menu($project_id);
                 } catch (Throwable $error) {
                     UAPM_Projects::save_meta($project_id, 'project_automation_status', $error->getMessage());
                 }
-                self::ensure_project_default_banner($project_id);
-                self::sync_project_menu($project_id);
             }
         }
 
