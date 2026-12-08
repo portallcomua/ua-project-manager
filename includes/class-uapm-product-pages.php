@@ -409,7 +409,6 @@ final class UAPM_Product_Pages {
             self::cleanup_duplicate_generated_pages($project_id, $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
             self::sync_project_promo_banner($project_id);
-        if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
             if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
             UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
             UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
@@ -482,7 +481,7 @@ final class UAPM_Product_Pages {
             'User-Agent' => 'UA-Project-Manager-Screenshots',
             'X-GitHub-Api-Version' => '2022-11-28',
         );
-        if (!empty($github_settings['token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_settings['token']);
+        if ($github_token) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_token);
 
         $images = array();
         foreach (array('marketing-assets/screenshots', 'screenshots') as $directory) {
