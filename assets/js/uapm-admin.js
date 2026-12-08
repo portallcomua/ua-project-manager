@@ -428,7 +428,6 @@
             }
             return response;
         }).then(function(response){
-            .then(function(response){
                 if (isProject) {
                     return response.text().then(function(raw){
                         var payload = null;
