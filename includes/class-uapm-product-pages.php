@@ -292,10 +292,11 @@ final class UAPM_Product_Pages {
             }
             if ($alias_page) {
                 $owner_project = absint(get_post_meta($alias_page->ID, '_uapm_project_id', true));
-                if (!$owner_project || $owner_project === absint($project_id)) {
-                    $existing = $alias_page;
-                    $page_id = absint($alias_page->ID);
+                if ($owner_project && $owner_project !== absint($project_id)) {
+                    return new WP_Error('uapm_product_alias_in_use', 'Наявний alias сторінки вже пов’язаний з іншим проєктом. Вкажіть для цього проєкту інший alias, щоб не створювати дублікат.');
                 }
+                $existing = $alias_page;
+                $page_id = absint($alias_page->ID);
             }
         }
         if ($existing && $existing->post_status === 'publish') {
