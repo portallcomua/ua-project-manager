@@ -1105,9 +1105,14 @@ JS;
         fetch(form.action, {method:'POST',body:data,credentials:'same-origin',redirect:'follow',headers:{'X-Requested-With':'XMLHttpRequest'}})
             .then(function(response){
                 if (isProject) {
-                    return response.json().then(function(payload){
+                    return response.text().then(function(raw){
+                        var payload = null;
+                        try { payload = JSON.parse(raw); } catch(parseError) {}
                         if (!response.ok || !payload || !payload.success) {
-                            var message = payload && payload.data && payload.data.message ? payload.data.message : 'Сервер не повернув підтвердження збереження проєкту.';
+                            var message = payload && payload.data && payload.data.message
+                                ? payload.data.message
+                                : (raw && raw.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 280))
+                                    || 'Сервер не підтвердив збереження. Оновіть форму та повторіть спробу.';
                             throw new Error(message + ' (HTTP ' + response.status + ')');
                         }
                         return payload;
@@ -1127,7 +1132,13 @@ JS;
                 var id = box.dataset.recordId || (isProject ? (data.get('project_id')||'0') : (data.get('id')||'0'));
                 box.querySelectorAll('.uapm-invalid').forEach(function(field){field.classList.remove('uapm-invalid');field.removeAttribute('aria-invalid');});
                 box.querySelectorAll('.uapm-field-invalid').forEach(function(field){field.classList.remove('uapm-field-invalid');});
-                addMessage(box, 'Зміни збережено. Форму залишено відкритою.', 'success');
+                var saveMessage = payload && payload.data && payload.data.message ? payload.data.message : 'Зміни збережено. Форму залишено відкритою.';
+                if (payload && payload.data && payload.data.warnings && payload.data.warnings.length) {
+                    saveMessage += ' Є попередження синхронізації: ' + payload.data.warnings.join(' | ');
+                    addMessage(box, saveMessage, 'error');
+                } else {
+                    addMessage(box, saveMessage + ' Форму залишено відкритою.', 'success');
+                }
                 if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти зміни'; }
                 if (sourceRow) {
                     sourceRow.setAttribute('data-uapm-saving', '1');
