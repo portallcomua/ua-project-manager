@@ -610,8 +610,8 @@ final class UAPM_REST_API {
             'author' => isset($project->author)
                 ? sanitize_text_field($project->author)
                 : '',
-            'website' => isset($project->website)
-                ? esc_url_raw($project->website)
+            'website' => isset($project->website_url)
+                ? esc_url_raw($project->website_url)
                 : '',
             'documentation_url' => isset($project->documentation_url)
                 ? esc_url_raw($project->documentation_url)
