@@ -1,5 +1,10 @@
 === UA Project Manager ===
 
+= 1.2.57 =
+* Add background AI GitHub analysis with stage-based progress, a live progress bar and a completion/error message directly below it.
+* Populate the generated Ukrainian/English product and mailing fields in the open project editor when analysis completes.
+* Keep inline project editors open after successful saves; refresh the project name in the list without replacing the editor row.
+
 = 1.2.56 =
 * Make project saves return immediately after database persistence; queue GitHub asset checks, product page generation, menus, banners and email templates in WP-Cron to avoid remote API timeouts blocking saves.
 * Display the queued synchronization status while keeping the editor open.
