@@ -1,3 +1,9 @@
+## 1.2.47
+- Synchronize project-generated mailing templates with the mailing campaign template library.
+- Sort mailing templates alphabetically and load the selected template details through AJAX.
+- Keep the template editor blank on first open and provide a clear action to create an independent custom template.
+- Preserve manually edited mailing templates when project data is synchronized.
+
 # UA Project Manager 1.2.29
 
 Єдиний WordPress-плагін для керування проєктами, платіжними послугами, пошуком сайтів, контактами, email-розсилками та рекламними розміщеннями.
