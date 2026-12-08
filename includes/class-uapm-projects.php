@@ -994,8 +994,10 @@ final class UAPM_Projects {
      * Handle project create/update form.
      */
     public static function handle_save_project() {
-        $is_ajax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
-            && strtolower(sanitize_text_field(wp_unslash($_SERVER['HTTP_X_REQUESTED_WITH']))) === 'xmlhttprequest';
+        $is_ajax = (function_exists('wp_doing_ajax') && wp_doing_ajax())
+            || (!empty($_POST['uapm_ajax']) && sanitize_text_field(wp_unslash($_POST['uapm_ajax'])) === '1')
+            || (!empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+                && strtolower(sanitize_text_field(wp_unslash($_SERVER['HTTP_X_REQUESTED_WITH']))) === 'xmlhttprequest');
 
         if (!self::can_manage()) {
             if ($is_ajax) wp_send_json_error(array('message' => __('Недостатньо прав для збереження проєкту.', 'ua-project-manager')), 403);
