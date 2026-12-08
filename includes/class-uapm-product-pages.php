@@ -331,12 +331,28 @@ final class UAPM_Product_Pages {
             }
         }
         if ($existing && $existing->post_status === 'publish') {
+            $stored_hash = (string) get_post_meta($page_id, '_uapm_generated_content_hash', true);
+            $current_hash = hash('sha256', (string) $existing->post_content);
+            $published_page_is_manual = ($stored_hash === '' || !hash_equals($stored_hash, $current_hash));
+            if (!$published_page_is_manual) {
+                $updated_page = wp_update_post(wp_slash(array(
+                    'ID' => $page_id,
+                    'post_title' => sanitize_text_field($project->name),
+                    'post_content' => $content,
+                    'post_excerpt' => sanitize_textarea_field($project->description),
+                )), true);
+                if (is_wp_error($updated_page) || !$updated_page) {
+                    return is_wp_error($updated_page) ? $updated_page : new WP_Error('uapm_product_page_update', 'Не вдалося оновити автоматично створену сторінку продукту.');
+                }
+                update_post_meta($page_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $page_id)));
+            }
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
             UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
             UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
             UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
+            UAPM_Projects::save_meta($project_id, 'product_page_generated_at', current_time('mysql'));
             if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
             return $page_id;
         }
@@ -374,7 +390,7 @@ final class UAPM_Product_Pages {
         UAPM_Projects::save_meta($project_id, 'product_page_id', absint($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
-        UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
+        UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
         UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
         UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
         UAPM_Projects::save_meta($project_id, 'product_page_generated_at', current_time('mysql'));
