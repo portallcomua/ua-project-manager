@@ -196,7 +196,7 @@ if (!class_exists('UAPM_Settings')) {
             return true;
         }
 
-        public static function mail_rate_limit_record() {
+        public static function mail_rate_limit_record($count = 1) {
             $settings = self::get_all();
             $usage = get_option('uapm_mail_rate_usage', array());
             if (!is_array($usage)) $usage = array();
@@ -205,8 +205,8 @@ if (!class_exists('UAPM_Settings')) {
             $hour_count = ($usage['hour_key'] ?? '') === $hour ? absint($usage['hour_count'] ?? 0) : 0;
             $day_count = ($usage['day_key'] ?? '') === $day ? absint($usage['day_count'] ?? 0) : 0;
             update_option('uapm_mail_rate_usage', array(
-                'hour_key' => $hour, 'hour_count' => $hour_count + 1,
-                'day_key' => $day, 'day_count' => $day_count + 1,
+                'hour_key' => $hour, 'hour_count' => $hour_count + max(1, absint($count)),
+                'day_key' => $day, 'day_count' => $day_count + max(1, absint($count)),
                 'last_sent' => time(),
             ), false);
         }
