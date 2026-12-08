@@ -14,6 +14,8 @@ final class UAPM_Project_Automation {
 
     public static function init() {
         add_action('admin_init', array(__CLASS__, 'maybe_migrate'), 30);
+        add_action('admin_init', array(__CLASS__, 'schedule_assets_migration'), 31);
+        add_action('uapm_process_project_assets_queue', array(__CLASS__, 'process_assets_migration'));
         add_action('uapm_project_created', array(__CLASS__, 'on_project_saved'), 30, 2);
         add_action('uapm_project_updated', array(__CLASS__, 'on_project_saved'), 30, 2);
     }
@@ -102,6 +104,52 @@ final class UAPM_Project_Automation {
             $guide = "Додайте сюди реальні скриншоти продукту у форматах PNG, JPG або WebP.\n\nUA Project Manager автоматично підтягує зображення з цієї папки на сторінку продукту та показує галерею з переглядом у великому розмірі. Не додавайте макети, які не відповідають реальному інтерфейсу продукту.\n";
             $payload = array('message' => 'Add product screenshots folder guide', 'content' => base64_encode($guide), 'branch' => $branch);
             wp_remote_request($base . $guide_path, array('method' => 'PUT', 'timeout' => 20, 'headers' => $headers, 'body' => wp_json_encode($payload)));
+        }
+    }
+
+    private static function github_write_token() {
+        $github = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        return !empty($github['token']) ? $github['token'] : ($settings['github_token'] ?? '');
+    }
+
+    /**
+     * Backfill repository assets for projects that existed before this feature.
+     * Runs one project per WP-Cron event to avoid long admin requests.
+     */
+    public static function schedule_assets_migration() {
+        if (!current_user_can('manage_options') || !class_exists('UAPM_Projects')) return;
+        if (get_option('uapm_project_assets_migration') === '1.0.0') return;
+        if (!self::github_write_token() || wp_next_scheduled('uapm_process_project_assets_queue')) return;
+        $ids = array();
+        $projects = UAPM_Projects::get_all(array('limit' => 500, 'orderby' => 'id', 'order' => 'ASC'));
+        foreach ((array) $projects as $project) {
+            if (!empty($project->github_repository) && ($project->status ?? '') !== 'archived') $ids[] = absint($project->id);
+        }
+        update_option('uapm_project_assets_migration_queue', $ids, false);
+        if ($ids) {
+            wp_schedule_single_event(time() + 5, 'uapm_process_project_assets_queue');
+        } else {
+            update_option('uapm_project_assets_migration', '1.0.0', false);
+        }
+    }
+
+    public static function process_assets_migration() {
+        if (!self::github_write_token()) return;
+        $queue = get_option('uapm_project_assets_migration_queue', array());
+        if (!is_array($queue) || !$queue) {
+            update_option('uapm_project_assets_migration', '1.0.0', false);
+            delete_option('uapm_project_assets_migration_queue');
+            return;
+        }
+        $project_id = absint(array_shift($queue));
+        if ($project_id) self::ensure_github_assets($project_id);
+        update_option('uapm_project_assets_migration_queue', $queue, false);
+        if ($queue) {
+            wp_schedule_single_event(time() + 10, 'uapm_process_project_assets_queue');
+        } else {
+            update_option('uapm_project_assets_migration', '1.0.0', false);
+            delete_option('uapm_project_assets_migration_queue');
         }
     }
 
