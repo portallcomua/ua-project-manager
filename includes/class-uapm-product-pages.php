@@ -170,23 +170,19 @@ final class UAPM_Product_Pages {
     }
 
     private static function project_logo_url($project) {
-        if (!empty($project->logo_url)) return esc_url_raw($project->logo_url);
-        if (!empty($project->id)) {
-            $saved = (string) UAPM_Projects::get_meta($project->id, 'product_page_logo_url', '');
-            if ($saved) return esc_url_raw($saved);
-        }
-        if (empty($project->github_repository)) return '';
+        $fallback = !empty($project->logo_url) ? esc_url_raw($project->logo_url) : '';
+        if (empty($project->github_repository)) return $fallback;
         $repository = self::repository($project->github_repository);
-        if (is_wp_error($repository)) return '';
+        if (is_wp_error($repository)) return $fallback;
         $branch = !empty($project->github_branch) ? sanitize_text_field($project->github_branch) : 'main';
         $cache_key = 'uapm_project_logo_' . md5(strtolower($repository . ':' . $branch));
         $cached = get_transient($cache_key);
-        if (is_string($cached)) return $cached;
+        if (is_string($cached) && $cached !== '') return $cached;
         $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
         $headers = array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Logo');
         if (!empty($settings['github_token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($settings['github_token']);
         $logo = '';
-        foreach (array('marketing-assets/icon.svg', 'marketing-assets/logo.svg', 'icon.png', 'logo.png', 'assets/icon.png') as $file) {
+        foreach (array('marketing-assets/icon.svg', 'marketing-assets/logo.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.png', 'marketing-assets/logo.webp', 'icon.png', 'logo.png', 'assets/icon.png') as $file) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file . '?ref=' . rawurlencode($branch);
             $response = wp_remote_get($url, array('timeout' => 12, 'redirection' => 1, 'headers' => $headers));
             if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
@@ -194,7 +190,7 @@ final class UAPM_Product_Pages {
             if (!empty($item['download_url'])) { $logo = esc_url_raw($item['download_url']); break; }
         }
         set_transient($cache_key, $logo, 30 * MINUTE_IN_SECONDS);
-        return $logo;
+        return $logo ?: $fallback;
     }
 
     private static function build_content($project, $repository, $release) {
