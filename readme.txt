@@ -1,6 +1,8 @@
 === UA Project Manager ===
 
-= 1.2.54 =
+= 1.2.55 =
+* Extend the throttled migration to regenerate every existing project product page, refresh download buttons and rebuild its Ukrainian/English mailing templates after GitHub assets are prepared.
+
 * Prevent optional GitHub/page/marketing sync failures from masking a successful project database save; return clear nonce and validation errors to the editor.
 * Refresh product page URL, logo preview and sync status without closing the project editor.
 * Add screenshot selection, GitHub upload and gallery preview to the project editor; fix authenticated screenshot fetching.
@@ -15,7 +17,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.54
+Stable tag: 1.2.55
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
