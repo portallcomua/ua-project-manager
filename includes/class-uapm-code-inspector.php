@@ -583,7 +583,7 @@ final class UAPM_Code_Inspector {
             wp_safe_redirect(add_query_arg(array('page' => 'uapm-code-inspector', 'bulk_error' => 'Немає проєктів із GitHub-репозиторіями.'), admin_url('admin.php')));
             exit;
         }
-        $state = array('status' => 'running', 'queue' => $ids, 'total' => count($ids), 'done' => 0, 'errors' => array(), 'started_at' => current_time('mysql'), 'finished_at' => '');
+        $state = array('status' => 'running', 'queue' => $ids, 'total' => count($ids), 'done' => 0, 'errors' => array(), 'results' => array(), 'started_at' => current_time('mysql'), 'finished_at' => '');
         update_option('uapm_ai_bulk_marketing_state', $state, false);
         wp_clear_scheduled_hook('uapm_generate_project_marketing_next');
         wp_schedule_single_event(time() + 3, 'uapm_generate_project_marketing_next');
@@ -603,9 +603,15 @@ final class UAPM_Code_Inspector {
         }
         $project_id = absint(array_shift($queue));
         $result = self::generate_project_marketing($project_id);
+        $project = UAPM_Projects::get($project_id);
         if (is_wp_error($result)) {
-            $project = UAPM_Projects::get($project_id);
             $state['errors'][] = array('project' => $project ? sanitize_text_field($project->name) : ('#' . $project_id), 'message' => sanitize_text_field($result->get_error_message()));
+        } else {
+            if (empty($state['results']) || !is_array($state['results'])) $state['results'] = array();
+            $state['results'][] = array(
+                'project' => $project ? sanitize_text_field($project->name) : ('#' . $project_id),
+                'files' => absint($result['files'] ?? 0),
+            );
         }
         $state['queue'] = $queue;
         $state['done'] = absint($state['done'] ?? 0) + 1;
@@ -738,6 +744,11 @@ final class UAPM_Code_Inspector {
             if (!empty($bulk_state['errors'])) {
                 echo '<details><summary>Помилки: ' . count($bulk_state['errors']) . '</summary><ul>';
                 foreach ($bulk_state['errors'] as $error) echo '<li>' . esc_html(($error['project'] ?? '') . ': ' . ($error['message'] ?? '')) . '</li>';
+                echo '</ul></details>';
+            }
+            if (!empty($bulk_state['results'])) {
+                echo '<details><summary>Успішно проаналізовано: ' . count($bulk_state['results']) . '</summary><ul>';
+                foreach ($bulk_state['results'] as $item) echo '<li>' . esc_html(($item['project'] ?? '') . ' — файлів: ' . absint($item['files'] ?? 0)) . '</li>';
                 echo '</ul></details>';
             }
         }
