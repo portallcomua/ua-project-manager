@@ -338,7 +338,13 @@ class UAPM_Mailings {
             if (class_exists('UAPM_Settings')) {
                 $limit = UAPM_Settings::mail_rate_limit_check();
                 if (is_wp_error($limit)) {
-                    $delay = $limit->get_error_code() === 'uapm_mail_day_limit' ? DAY_IN_SECONDS : HOUR_IN_SECONDS;
+                    $code = $limit->get_error_code();
+                    $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+                    $delay = $code === 'uapm_mail_day_limit'
+                        ? DAY_IN_SECONDS
+                        : ($code === 'uapm_mail_interval'
+                            ? max(10, absint($settings['mail_interval_seconds'] ?? 60))
+                            : HOUR_IN_SECONDS);
                     wp_schedule_single_event(time() + $delay, 'uapm_process_mailing_recipient', array($mailing_id));
                     return;
                 }
@@ -385,8 +391,11 @@ class UAPM_Mailings {
                 remove_action('wp_mail_failed', $mail_error_callback);
                 if ($ok) {
                     $sent++;
-                    if (class_exists('UAPM_Settings')) UAPM_Settings::mail_rate_limit_record();
-                    if (function_exists('UAPM\WebFinder\cmsf_rate_limit_record')) UAPM\WebFinder\cmsf_rate_limit_record(1);
+                    if (function_exists('UAPM\WebFinder\cmsf_rate_limit_record')) {
+                        UAPM\WebFinder\cmsf_rate_limit_record(1);
+                    } elseif (class_exists('UAPM_Settings')) {
+                        UAPM_Settings::mail_rate_limit_record();
+                    }
                 } else {
                     $failed++;
                 }
