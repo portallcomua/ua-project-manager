@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.51
+Stable tag: 1.2.52
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,19 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.52 =
+* Fix project form validation: mark all invalid fields, focus the first error and move to the next after correction.
+* Keep the inline project editor open after a successful save and show a success message.
+* Accept GitHub URLs or owner/repository input and normalize repository links.
+* Show the generated project-page URL separately from the optional main website/demo URL.
+* Generate project pages before mailing templates and promotion blocks so their links are included on first save.
+* Automatically create tracked FREE/PRO download buttons and embed them on project pages.
+* Create a branded SVG project icon in each linked GitHub repository when a write-enabled GitHub token is configured.
+* Create a screenshots folder guide in GitHub; real product screenshots remain sourced from the actual app interface.
+* Automatically create a default project promotion banner and show its preview in the project form.
+* Add permanent project deletion from the archive only, cleaning linked pages, menus, buttons and project-owned records while preserving payment/customer/license history.
+
 
 = 1.2.51 =
 * Add a visible one-click GitHub update check link directly to the UA Project Manager row on the WordPress Plugins page.
