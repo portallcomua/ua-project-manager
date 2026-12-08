@@ -63,7 +63,7 @@ if (!class_exists('UAPM_Settings')) {
 
             $settings = wp_parse_args($saved, self::defaults());
             // Migrate the previously shipped invalid default to a supported Responses API model.
-            if (empty($settings['openai_model']) || $settings['openai_model'] === 'gpt-6.2-astra') {
+            if (!in_array($settings['openai_model'], array('gpt-4o-mini', 'gpt-4o'), true)) {
                 $settings['openai_model'] = 'gpt-4o-mini';
             }
             return $settings;
