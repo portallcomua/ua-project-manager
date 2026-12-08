@@ -58,7 +58,7 @@
 /* шаблони */
 .cmsf-twocol { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
 .cmsf-tpl-list h3 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; color: #646970; }
-.cmsf-tpl-item { padding: 10px 12px; border: 1px solid #dcdcde; border-radius: 6px; margin-bottom: 6px; cursor: pointer; background: #fff; }
+.cmsf-tpl-item { display: block; width: 100%; padding: 10px 12px; border: 1px solid #dcdcde; border-radius: 6px; margin-bottom: 6px; cursor: pointer; background: #fff; text-align: left; font: inherit; color: inherit; }
 .cmsf-tpl-item.active { border-color: #2271b1; background: #f0f6fc; }
 .cmsf-preview { margin-top: 14px; padding: 12px; border: 1px dashed #c3c4c7; border-radius: 6px; background: #fafafa; }
 .cmsf-preview pre { white-space: pre-wrap; font-family: inherit; }
