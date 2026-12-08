@@ -122,3 +122,10 @@ https://github.com/portallcomua/ua-project-manager/releases/latest
 - прив’язка створеного email-шаблону до проєкту.
 
 Завдання, звіти, платежі, налаштування та інтеграції використовують відповідні наявні екрани менеджера. Окреме меню або сторінка PRO не створюються. Додаткові матеріали зберігаються окремо від основних записів проєктів, тому оновлення не перезаписує картки та платежі.
+
+
+## Latest update — 1.2.46
+
+- Automatically create or backfill Ukrainian and English project mailing templates for existing projects after update.
+- Preserve manually edited mailing template content.
+- Create a draft post in the «Проекти» category for each project and add it as a child item under an existing «Проекти» navigation item.
