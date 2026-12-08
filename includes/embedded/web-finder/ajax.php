@@ -439,6 +439,13 @@ cmsf_ajax('tpls', function () {
     wp_send_json_success(cmsf_templates_all());
 });
 
+cmsf_ajax('tpl_get', function () {
+    $id = (int) cmsf_post('id');
+    $template = cmsf_template_get($id);
+    if (!$template) wp_send_json_error('Шаблон не знайдено.');
+    wp_send_json_success($template);
+});
+
 cmsf_ajax('tpl_save', function () {
     $id = (int)cmsf_post('id');
     $new = cmsf_template_save($id, wp_unslash($_POST));
