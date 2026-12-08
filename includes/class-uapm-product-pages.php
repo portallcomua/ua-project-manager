@@ -236,6 +236,109 @@ final class UAPM_Product_Pages {
         return absint($saved_id);
     }
 
+    /**
+     * Read real product screenshots committed to the linked repository.
+     * Supported locations: marketing-assets/screenshots/ and screenshots/.
+     */
+    private static function repository_screenshots($project) {
+        if (empty($project->github_repository)) return array();
+        $repository = self::repository($project->github_repository);
+        if (is_wp_error($repository)) return array();
+        $branch = !empty($project->github_branch) ? sanitize_text_field($project->github_branch) : 'main';
+        $cache_key = 'uapm_project_shots_' . md5(strtolower($repository . ':' . $branch));
+        $cached = get_transient($cache_key);
+        if (is_array($cached)) return $cached;
+
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $headers = array(
+            'Accept' => 'application/vnd.github+json',
+            'User-Agent' => 'UA-Project-Manager-Screenshots',
+            'X-GitHub-Api-Version' => '2022-11-28',
+        );
+        if (!empty($settings['github_token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($settings['github_token']);
+
+        $images = array();
+        foreach (array('marketing-assets/screenshots', 'screenshots') as $directory) {
+            $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $directory . '?ref=' . rawurlencode($branch);
+            $response = wp_remote_get($url, array('timeout' => 15, 'redirection' => 2, 'headers' => $headers));
+            if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
+            $items = json_decode(wp_remote_retrieve_body($response), true);
+            if (!is_array($items)) continue;
+            foreach ($items as $item) {
+                if (($item['type'] ?? '') !== 'file' || empty($item['download_url']) || empty($item['name'])) continue;
+                $extension = strtolower(pathinfo($item['name'], PATHINFO_EXTENSION));
+                if (!in_array($extension, array('png', 'jpg', 'jpeg', 'webp', 'gif'), true)) continue;
+                $images[] = array(
+                    'name' => sanitize_text_field(pathinfo($item['name'], PATHINFO_FILENAME)),
+                    'url' => esc_url_raw($item['download_url']),
+                );
+            }
+            if ($images) break;
+        }
+        usort($images, static function ($a, $b) {
+            return strnatcasecmp($a['name'], $b['name']);
+        });
+        set_transient($cache_key, $images, 30 * MINUTE_IN_SECONDS);
+        return $images;
+    }
+
+    private static function render_screenshot_gallery($project) {
+        $images = self::repository_screenshots($project);
+        if (!$images) return '';
+        $id = function_exists('wp_unique_id') ? wp_unique_id('uapm-gallery-') : 'uapm-gallery-' . absint($project->id);
+        ob_start();
+        ?>
+        <section class="uapm-screenshot-gallery" id="<?php echo esc_attr($id); ?>" aria-label="<?php echo esc_attr(self::label('Скріншоти продукту', 'Product screenshots')); ?>">
+            <h2><?php echo esc_html(self::label('Скріншоти', 'Screenshots')); ?></h2>
+            <div class="uapm-gallery-grid">
+                <?php foreach ($images as $index => $image): ?>
+                    <button type="button" class="uapm-gallery-thumb" data-index="<?php echo (int) $index; ?>" aria-label="<?php echo esc_attr(self::label('Відкрити скріншот', 'Open screenshot') . ': ' . $image['name']); ?>">
+                        <img src="<?php echo esc_url($image['url']); ?>" alt="<?php echo esc_attr($image['name']); ?>" loading="lazy">
+                    </button>
+                <?php endforeach; ?>
+            </div>
+            <div class="uapm-gallery-lightbox" hidden role="dialog" aria-modal="true" aria-label="<?php echo esc_attr(self::label('Перегляд скріншотів', 'Screenshot viewer')); ?>">
+                <button type="button" class="uapm-gallery-close" aria-label="<?php echo esc_attr(self::label('Закрити', 'Close')); ?>">&times;</button>
+                <button type="button" class="uapm-gallery-prev" aria-label="<?php echo esc_attr(self::label('Попереднє фото', 'Previous image')); ?>">&#10094;</button>
+                <img class="uapm-gallery-full" src="" alt="">
+                <button type="button" class="uapm-gallery-next" aria-label="<?php echo esc_attr(self::label('Наступне фото', 'Next image')); ?>">&#10095;</button>
+                <div class="uapm-gallery-count"></div>
+            </div>
+        </section>
+        <style>
+        #<?php echo esc_attr($id); ?>{clear:both;margin:36px 0 12px}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-thumb{display:block;padding:0;border:1px solid #ddd;border-radius:12px;overflow:hidden;background:#f5f5f5;cursor:zoom-in;aspect-ratio:16/10}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .2s}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-thumb:hover img{transform:scale(1.04)}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-lightbox{position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:56px 64px}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-lightbox[hidden]{display:none}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-full{max-width:calc(100vw - 150px);max-height:calc(100vh - 120px);width:auto;height:auto;object-fit:contain;border-radius:8px;box-shadow:0 10px 50px rgba(0,0,0,.45)}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-close,#<?php echo esc_attr($id); ?> .uapm-gallery-prev,#<?php echo esc_attr($id); ?> .uapm-gallery-next{position:absolute;border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:50%;width:44px;height:44px;font-size:28px;cursor:pointer}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-close{top:18px;right:20px;font-size:32px}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-prev{left:16px}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-next{right:16px}
+        #<?php echo esc_attr($id); ?> .uapm-gallery-count{position:absolute;bottom:18px;left:0;right:0;text-align:center;color:#fff;font:14px Arial,sans-serif}
+        @media(max-width:600px){#<?php echo esc_attr($id); ?> .uapm-gallery-lightbox{padding:48px 12px}#<?php echo esc_attr($id); ?> .uapm-gallery-full{max-width:calc(100vw - 76px);max-height:calc(100vh - 110px)}#<?php echo esc_attr($id); ?> .uapm-gallery-prev{left:4px}#<?php echo esc_attr($id); ?> .uapm-gallery-next{right:4px}}
+        </style>
+        <script>
+        (function(){var root=document.getElementById(<?php echo wp_json_encode($id); ?>);if(!root||root.dataset.ready)return;root.dataset.ready='1';
+        var thumbs=Array.prototype.slice.call(root.querySelectorAll('.uapm-gallery-thumb')),box=root.querySelector('.uapm-gallery-lightbox'),full=root.querySelector('.uapm-gallery-full'),count=root.querySelector('.uapm-gallery-count'),index=0;
+        function show(n){index=(n+thumbs.length)%thumbs.length;var im=thumbs[index].querySelector('img');full.src=im.src;full.alt=im.alt;count.textContent=(index+1)+' / '+thumbs.length;}
+        function open(n){show(n);box.hidden=false;document.body.style.overflow='hidden';root.querySelector('.uapm-gallery-close').focus();}
+        function close(){box.hidden=true;document.body.style.overflow='';thumbs[index].focus();}
+        thumbs.forEach(function(b){b.addEventListener('click',function(){open(Number(b.dataset.index)||0);});});
+        root.querySelector('.uapm-gallery-close').addEventListener('click',close);
+        root.querySelector('.uapm-gallery-prev').addEventListener('click',function(){show(index-1);});
+        root.querySelector('.uapm-gallery-next').addEventListener('click',function(){show(index+1);});
+        box.addEventListener('click',function(e){if(e.target===box)close();});
+        document.addEventListener('keydown',function(e){if(box.hidden)return;if(e.key==='Escape')close();if(e.key==='ArrowLeft')show(index-1);if(e.key==='ArrowRight')show(index+1);});
+        })();
+        </script>
+        <?php
+        return ob_get_clean();
+    }
+
     public static function render_description_shortcode($atts) {
         $atts = shortcode_atts(array('id' => 0), $atts, 'uapm_project_description');
         $project_id = absint($atts['id']);
@@ -248,6 +351,7 @@ final class UAPM_Product_Pages {
         if ($custom_layout) {
             ob_start();
             echo '<article class="uapm-product-description" style="max-width:100%;line-height:1.65">' . do_shortcode(wp_kses_post($description)) . '</article>';
+            echo self::render_screenshot_gallery($project);
             return ob_get_clean();
         }
         $benefits = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
@@ -296,6 +400,7 @@ final class UAPM_Product_Pages {
             echo '</div>';
         }
         echo '</article>';
+        echo self::render_screenshot_gallery($project);
         return ob_get_clean();
     }
 
