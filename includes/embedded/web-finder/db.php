@@ -367,6 +367,9 @@ function cmsf_sync_project_templates() {
             if ($id) {
                 $map[$key] = $id;
                 $snapshots[$key] = $hash;
+                if (substr((string) $key, -3) === '_uk' && class_exists('\\UAPM_Projects')) {
+                    \\UAPM_Projects::save_meta($project_id, 'email_template_id', absint($id));
+                }
             }
             continue;
         }
@@ -378,6 +381,9 @@ function cmsf_sync_project_templates() {
                 cmsf_template_save($id, array('name'=>$name, 'topic'=>'Проєкти', 'subject'=>$subject, 'body'=>$body, 'is_html'=>1));
             }
             $snapshots[$key] = $hash;
+        }
+        if ($id && substr((string) $key, -3) === '_uk' && class_exists('\\UAPM_Projects')) {
+            \\UAPM_Projects::save_meta($project_id, 'email_template_id', absint($id));
         }
     }
     update_option('cmsf_project_template_map', $map, false);
