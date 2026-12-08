@@ -242,8 +242,8 @@ final class UAPM_Product_Pages {
             '{{RELEASES_URL}}' => esc_url($release_url),
             '{{PRICE}}' => esc_html($price),
             '{{PRICE_LINE}}' => $price ? '<p><strong>' . esc_html(self::label('Ціна:', 'Price:')) . '</strong> ' . esc_html($price) . '</p>' : '',
-            '{{FREE_DOWNLOAD_BUTTON}}' => $free_url ? '<p><a href="' . esc_url($free_url) . '">' . esc_html(self::label('Завантажити Free', 'Download Free')) . '</a></p>' : '',
-            '{{PRO_DOWNLOAD_BUTTON}}' => $pro_url ? '<p><a href="' . esc_url($pro_url) . '">' . esc_html(self::label('Завантажити PRO', 'Download PRO')) . '</a></p>' : '',
+            '{{FREE_DOWNLOAD_BUTTON}}' => $free_url ? '<p><a class="button uapm-download-free" href="' . esc_url($free_url) . '">' . esc_html(self::label('Скачати FREE', 'Download FREE')) . '</a></p>' : '',
+            '{{PRO_DOWNLOAD_BUTTON}}' => $pro_url ? '<p><a class="button uapm-download-pro" href="' . esc_url($pro_url) . '">' . esc_html(self::label('Скачати PRO', 'Download PRO')) . '</a></p>' : '',
             '{{BUY_BUTTON}}' => $buy_button,
             '{{WPORG_BUTTON}}' => $wporg_button,
         );
@@ -498,8 +498,8 @@ final class UAPM_Product_Pages {
         if ($buy) echo '<div class="uapm-product-buy">' . $buy . '</div>';
         if ($free_url || $pro_url) {
             echo '<p>';
-            if ($free_url) echo '<a href="' . esc_url($free_url) . '">' . esc_html(self::label('Завантажити Free', 'Download Free')) . '</a>';
-            if ($pro_url) echo ($free_url ? ' · ' : '') . '<a href="' . esc_url($pro_url) . '">' . esc_html(self::label('Завантажити PRO', 'Download PRO')) . '</a>';
+            if ($free_url) echo '<a class="button uapm-download-free" href="' . esc_url($free_url) . '">' . esc_html(self::label('Скачати FREE', 'Download FREE')) . '</a>';
+            if ($pro_url) echo ($free_url ? ' ' : '') . '<a class="button uapm-download-pro" href="' . esc_url($pro_url) . '">' . esc_html(self::label('Скачати PRO', 'Download PRO')) . '</a>';
             echo '</p>';
         }
         echo '<p><strong>' . esc_html(self::label('Версія:', 'Version:')) . '</strong> ' . esc_html($project->version) . '</p>';
@@ -688,7 +688,7 @@ final class UAPM_Product_Pages {
             echo ' · <a href="' . esc_url($edit_url) . '">' . esc_html(self::label('Редагувати чернетку', 'Edit draft')) . '</a>';
             echo ' · <a href="' . esc_url($page_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Переглянути', 'Preview')) . '</a></p>';
             if ($free_download) echo '<p><a href="' . esc_url($free_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Постійне посилання Free ZIP', 'Permanent Free ZIP link')) . '</a>';
-            if ($pro_download) echo ' · <a href="' . esc_url($pro_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Постійне посилання PRO ZIP', 'Permanent PRO ZIP link')) . '</a>';
+            if ($pro_download) echo ' <a class="button" href="' . esc_url($pro_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Скачати PRO', 'Download PRO')) . '</a>';
             if ($free_download || $pro_download) echo '</p>';
         } else {
             echo '<p><span class="uapm-status uapm-status-pending">' . esc_html(self::label('Ще не створено', 'Not created yet')) . '</span></p>';
