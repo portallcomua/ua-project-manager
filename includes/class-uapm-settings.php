@@ -18,6 +18,7 @@ if (!class_exists('UAPM_Settings')) {
         public static function init() {
             add_action('admin_init', array(__CLASS__, 'register_settings'));
             add_action('admin_post_uapm_test_openai_key', array(__CLASS__, 'test_openai_key'));
+            add_action('admin_post_uapm_test_mailing_email', array(__CLASS__, 'test_mailing_email'));
         }
 
         public static function defaults() {
@@ -29,6 +30,12 @@ if (!class_exists('UAPM_Settings')) {
                 'public_contact_email' => get_option('admin_email'),
                 'public_contact_phone' => '',
                 'public_contact_url' => 'https://uaserver.pp.ua/',
+                'mail_from_email' => 'support@uaserver.pp.ua',
+                'mail_from_name' => 'UAServer',
+                'mail_reply_to' => 'support@uaserver.pp.ua',
+                'mail_interval_seconds' => 60,
+                'mail_hourly_limit' => 30,
+                'mail_daily_limit' => 200,
                 'openai_api_key' => '',
                 'openai_model' => 'gpt-6.2-astra',
                 'github_username' => '',
@@ -104,6 +111,14 @@ if (!class_exists('UAPM_Settings')) {
             $output['public_contact_email'] = isset($input['public_contact_email']) ? sanitize_email($input['public_contact_email']) : $defaults['public_contact_email'];
             $output['public_contact_phone'] = isset($input['public_contact_phone']) ? sanitize_text_field($input['public_contact_phone']) : '';
             $output['public_contact_url'] = isset($input['public_contact_url']) ? esc_url_raw($input['public_contact_url']) : $defaults['public_contact_url'];
+            $output['mail_from_email'] = isset($input['mail_from_email']) ? sanitize_email($input['mail_from_email']) : $defaults['mail_from_email'];
+            if (!is_email($output['mail_from_email'])) $output['mail_from_email'] = $defaults['mail_from_email'];
+            $output['mail_from_name'] = isset($input['mail_from_name']) ? sanitize_text_field($input['mail_from_name']) : $defaults['mail_from_name'];
+            $output['mail_reply_to'] = isset($input['mail_reply_to']) ? sanitize_email($input['mail_reply_to']) : $output['mail_from_email'];
+            if (!is_email($output['mail_reply_to'])) $output['mail_reply_to'] = $output['mail_from_email'];
+            $output['mail_interval_seconds'] = min(3600, max(10, absint($input['mail_interval_seconds'] ?? $defaults['mail_interval_seconds'])));
+            $output['mail_hourly_limit'] = min(500, max(1, absint($input['mail_hourly_limit'] ?? $defaults['mail_hourly_limit'])));
+            $output['mail_daily_limit'] = min(5000, max(1, absint($input['mail_daily_limit'] ?? $defaults['mail_daily_limit'])));
             $saved_settings = get_option(self::OPTION_NAME, array());
             $output['openai_api_key'] = !empty($input['openai_api_key']) ? sanitize_text_field($input['openai_api_key']) : (isset($saved_settings['openai_api_key']) ? $saved_settings['openai_api_key'] : '');
             $output['openai_model'] = isset($input['openai_model']) ? sanitize_text_field($input['openai_model']) : $defaults['openai_model'];
@@ -158,6 +173,57 @@ if (!class_exists('UAPM_Settings')) {
             return $output;
         }
 
+
+        public static function mail_headers($is_html = true) {
+            $settings = self::get_all();
+            $from = sanitize_email($settings['mail_from_email'] ?? 'support@uaserver.pp.ua');
+            if (!is_email($from)) $from = 'support@uaserver.pp.ua';
+            $name = trim(str_replace(array('<', '>', "\r", "\n"), '', (string) ($settings['mail_from_name'] ?? 'UAServer')));
+            if ($name === '') $name = get_bloginfo('name') ?: 'UAServer';
+            $reply = sanitize_email($settings['mail_reply_to'] ?? $from);
+            if (!is_email($reply)) $reply = $from;
+            return array(
+                'Content-Type: ' . ($is_html ? 'text/html' : 'text/plain') . '; charset=UTF-8',
+                'From: ' . $name . ' <' . $from . '>',
+                'Reply-To: ' . $reply,
+            );
+        }
+
+        public static function test_mailing_email() {
+            if (!current_user_can('uapm_manage_settings') && !current_user_can('manage_options')) {
+                wp_die('Недостатньо прав.');
+            }
+            check_admin_referer('uapm_test_mailing_email');
+            $settings = self::get_all();
+            $to = sanitize_email($settings['admin_email'] ?? get_option('admin_email'));
+            $from = sanitize_email($settings['mail_from_email'] ?? '');
+            $status = 'error';
+            $message = '';
+            if (!is_email($to)) {
+                $message = 'Не задана коректна адреса адміністратора для отримання тестового листа.';
+            } elseif (!is_email($from)) {
+                $message = 'Вкажіть коректну доменну адресу відправника.';
+            } else {
+                $GLOBALS['uapm_test_mail_error'] = '';
+                $callback = function ($error) {
+                    if (is_wp_error($error)) $GLOBALS['uapm_test_mail_error'] = $error->get_error_message();
+                };
+                add_action('wp_mail_failed', $callback);
+                $subject = 'Тест поштової розсилки — ' . (get_bloginfo('name') ?: 'UAServer');
+                $body = '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#222"><h2>Тест поштової розсилки</h2><p>Цей лист перевіряє відправлення з UA Project Manager.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border:1px solid #ddd">Відправник</td><td style="padding:8px;border:1px solid #ddd">' . esc_html($settings['mail_from_name']) . ' &lt;' . esc_html($from) . '&gt;</td></tr><tr><td style="padding:8px;border:1px solid #ddd">Reply-To</td><td style="padding:8px;border:1px solid #ddd">' . esc_html($settings['mail_reply_to']) . '</td></tr><tr><td style="padding:8px;border:1px solid #ddd">Час</td><td style="padding:8px;border:1px solid #ddd">' . esc_html(current_time('mysql')) . '</td></tr></table><p>Якщо цей лист надійшов і відображається коректно, базова відправка wp_mail працює. Перевірте також папку «Спам».</p></div>';
+                $sent = wp_mail($to, $subject, $body, self::mail_headers(true));
+                remove_action('wp_mail_failed', $callback);
+                if ($sent) {
+                    $status = 'ok';
+                    $message = 'Тестовий лист передано поштовому серверу на ' . $to . '. Перевірте Вхідні та Спам.';
+                } else {
+                    $message = !empty($GLOBALS['uapm_test_mail_error']) ? $GLOBALS['uapm_test_mail_error'] : 'wp_mail повернув false. На хостингу не налаштовано або недоступний поштовий транспорт.';
+                }
+            }
+            set_transient('uapm_test_mailing_email_' . get_current_user_id(), array('status' => $status, 'message' => $message, 'tested_at' => current_time('mysql')), 120);
+            wp_safe_redirect(add_query_arg(array('page' => 'uapm-settings', 'mail_test' => 1), admin_url('admin.php')) . '#uapm-mail-settings');
+            exit;
+        }
 
         public static function test_openai_key() {
             if (!current_user_can('uapm_manage_settings')) {
@@ -317,6 +383,26 @@ if (!class_exists('UAPM_Settings')) {
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Публічний email</div><div class="uapm-settings-field"><input type="email" name="<?php echo esc_attr(self::OPTION_NAME); ?>[public_contact_email]" value="<?php echo esc_attr($settings['public_contact_email']); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Телефон</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[public_contact_phone]" value="<?php echo esc_attr($settings['public_contact_phone']); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Сайт контактів</div><div class="uapm-settings-field"><input type="url" name="<?php echo esc_attr(self::OPTION_NAME); ?>[public_contact_url]" value="<?php echo esc_attr($settings['public_contact_url']); ?>"></div></div>
+                    </div>
+
+                    <div class="uapm-settings-section" id="uapm-mail-settings">
+                        <h2>Поштова розсилка</h2>
+                        <p class="description">Єдина адреса використовується всіма розсилками та шаблонами UA Project Manager і Web Finder. Для фактичної доставки хостинг має дозволяти відправлення пошти.</p>
+                        <?php
+                        $mail_test_result = !empty($_GET['mail_test']) ? get_transient('uapm_test_mailing_email_' . get_current_user_id()) : false;
+                        if (!empty($_GET['mail_test'])) delete_transient('uapm_test_mailing_email_' . get_current_user_id());
+                        ?>
+                        <?php if (is_array($mail_test_result) && !empty($mail_test_result['message'])): ?>
+                            <div class="notice inline <?php echo $mail_test_result['status'] === 'ok' ? 'notice-success' : 'notice-error'; ?>"><p><strong><?php echo $mail_test_result['status'] === 'ok' ? '✓ Тест виконано' : '✕ Помилка тесту'; ?></strong> — <?php echo esc_html($mail_test_result['message']); ?></p></div>
+                        <?php endif; ?>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Email відправника</div><div class="uapm-settings-field"><input type="email" required name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_from_email]" value="<?php echo esc_attr($settings['mail_from_email']); ?>"><p class="description">Наприклад support@uaserver.pp.ua</p></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Ім'я відправника</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_from_name]" value="<?php echo esc_attr($settings['mail_from_name']); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Reply-To</div><div class="uapm-settings-field"><input type="email" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_reply_to]" value="<?php echo esc_attr($settings['mail_reply_to']); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Інтервал між листами (сек.)</div><div class="uapm-settings-field"><input type="number" min="10" max="3600" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_interval_seconds]" value="<?php echo esc_attr($settings['mail_interval_seconds']); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Ліміт на годину</div><div class="uapm-settings-field"><input type="number" min="1" max="500" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_hourly_limit]" value="<?php echo esc_attr($settings['mail_hourly_limit']); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Ліміт на добу</div><div class="uapm-settings-field"><input type="number" min="1" max="5000" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_daily_limit]" value="<?php echo esc_attr($settings['mail_daily_limit']); ?>"></div></div>
+                        <?php wp_nonce_field('uapm_test_mailing_email'); ?>
+                        <p><button type="submit" class="button button-secondary" name="action" value="uapm_test_mailing_email" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post">Надіслати тестовий лист</button> <span class="description">Лист надсилається на Email адміністратора з тестовим HTML-шаблоном.</span></p>
                     </div>
 
                     <div class="uapm-settings-section" id="uapm-openai-api-settings">
