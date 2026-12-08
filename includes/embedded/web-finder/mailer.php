@@ -140,6 +140,7 @@ function cmsf_rate_limit_record($count = 1) {
 
 function cmsf_rate_limit_reset() {
     delete_option('cmsf_mail_rate_usage');
+    delete_option('uapm_mail_rate_usage');
 }
 
 function cmsf_send_site($site_id, $template_id) {
