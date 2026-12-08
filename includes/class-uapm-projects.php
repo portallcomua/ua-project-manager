@@ -1061,50 +1061,18 @@ final class UAPM_Projects {
                 self::save_meta($saved_project_id, 'product_page_slug', sanitize_title($data['product_page_slug']));
             }
 
-            // The database save is authoritative. Ancillary GitHub, page and
-            // marketing integrations must never turn a successful project save
-            // into a misleading form error.
-            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'prepare_project_assets'))) {
-                try {
-                    UAPM_Project_Automation::prepare_project_assets($saved_project_id);
-                } catch (Throwable $error) {
-                    $sync_warnings[] = 'GitHub/логотип: ' . $error->getMessage();
-                    self::save_meta($saved_project_id, 'project_automation_status', $error->getMessage());
-                }
-            }
-            if (class_exists('UAPM_Product_Pages')) {
-                try {
-                    $page_result = UAPM_Product_Pages::generate($saved_project_id);
-                    if (is_wp_error($page_result)) {
-                        self::save_meta($saved_project_id, 'product_page_generation_status', $page_result->get_error_message());
-                        $sync_warnings[] = 'Сторінка продукту: ' . $page_result->get_error_message();
-                    } else {
-                        self::save_meta($saved_project_id, 'product_page_generation_status', 'Сторінку продукту синхронізовано.');
-                    }
-                } catch (Throwable $error) {
-                    self::save_meta($saved_project_id, 'product_page_generation_status', $error->getMessage());
-                    $sync_warnings[] = 'Сторінка продукту: ' . $error->getMessage();
-                }
-            }
+            // Keep the save request short and reliable. GitHub API calls,
+            // page generation, logos, menus and templates run in a background task.
             if (class_exists('UAPM_Advertising')) {
                 try {
                     UAPM_Advertising::save_project_extras($saved_project_id, $data);
                 } catch (Throwable $error) {
-                    $sync_warnings[] = 'Рекламні блоки: ' . $error->getMessage();
+                    $sync_warnings[] = 'Рекламні налаштування: ' . $error->getMessage();
                 }
             }
-            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'on_project_saved'))) {
-                try {
-                    UAPM_Project_Automation::on_project_saved($saved_project_id, $data, true);
-                } catch (Throwable $error) {
-                    $sync_warnings[] = 'Шаблони/запис проєкту: ' . $error->getMessage();
-                }
-            } elseif (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
-                try {
-                    UAPM_Email_Templates::save_project_template($saved_project_id);
-                } catch (Throwable $error) {
-                    $sync_warnings[] = 'Шаблони листів: ' . $error->getMessage();
-                }
+            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'schedule_project_sync'))) {
+                UAPM_Project_Automation::schedule_project_sync($saved_project_id, $data);
+                self::save_meta($saved_project_id, 'project_sync_status', 'Синхронізацію GitHub, сторінки, меню та шаблонів поставлено в чергу.');
             }
             if ($sync_warnings) self::save_meta($saved_project_id, 'project_sync_warnings', implode("\n", $sync_warnings));
         }
@@ -1117,7 +1085,7 @@ final class UAPM_Projects {
         if ($is_ajax) {
             $project_after_save = self::get($saved_project_id);
             wp_send_json_success(array(
-                'message' => __('Проєкт збережено.', 'ua-project-manager'),
+                'message' => __('Проєкт збережено. Автоматичну синхронізацію поставлено в чергу.', 'ua-project-manager'),
                 'project_id' => $saved_project_id,
                 'product_page_url' => (string) self::get_meta($saved_project_id, 'product_page_url', ''),
                 'logo_url' => $project_after_save ? (string) $project_after_save->logo_url : '',
