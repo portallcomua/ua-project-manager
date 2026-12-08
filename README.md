@@ -1,3 +1,8 @@
+## 1.2.57
+- Keep the inline project editor open after saving; refresh the list label without replacing the editor.
+- Run GitHub AI marketing analysis in a background job with stage progress and a completion/error message.
+- Update generated UA/EN copy fields in the editor when analysis completes.
+
 ## 1.2.47
 - Synchronize project-generated mailing templates with the mailing campaign template library.
 - Sort mailing templates alphabetically and load the selected template details through AJAX.
