@@ -320,7 +320,18 @@ final class UAPM_Product_Pages {
             'post_content' => $content,
             'post_excerpt' => sanitize_textarea_field($project->description),
         );
-        if ($page_id) {
+        $preserve_manual_page = false;
+        if ($existing && $existing->post_status !== 'publish' && trim((string) $existing->post_content) !== '') {
+            $stored_hash = (string) get_post_meta($existing->ID, '_uapm_generated_content_hash', true);
+            $current_hash = hash('sha256', (string) $existing->post_content);
+            if ($stored_hash === '' || !hash_equals($stored_hash, $current_hash)) {
+                $preserve_manual_page = true;
+            }
+        }
+        if ($preserve_manual_page) {
+            // A human-edited draft is never replaced by regenerated markup.
+            $saved_id = $page_id;
+        } elseif ($page_id) {
             $post_data['ID'] = $page_id;
             $saved_id = wp_update_post($post_data, true);
         } else {
@@ -331,6 +342,7 @@ final class UAPM_Product_Pages {
         }
         update_post_meta($saved_id, '_uapm_project_id', absint($project_id));
         update_post_meta($saved_id, '_uapm_generated_by', 'ua-project-manager');
+        if (!$preserve_manual_page) update_post_meta($saved_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $saved_id)));
         UAPM_Projects::save_meta($project_id, 'product_page_id', absint($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
