@@ -339,7 +339,6 @@
         var form = uploadButton.closest('form');
         if (!form || uploadButton.disabled) return;
         var data = new FormData(form);
-        if (isProject) data.append('uapm_ajax', '1');
         data.set('action', 'uapm_upload_project_screenshots');
         uploadButton.disabled = true;
         var oldText = uploadButton.textContent;
@@ -409,6 +408,7 @@
         var button = form.querySelector('[type="submit"]');
         if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
         var data = new FormData(form);
+        if (isProject) data.append('uapm_ajax', '1');
         var requestUrl = isProject
             ? (window.uapmAdminConfig && window.uapmAdminConfig.ajaxUrl ? window.uapmAdminConfig.ajaxUrl : (window.ajaxurl || ''))
             : form.action;
