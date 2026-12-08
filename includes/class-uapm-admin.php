@@ -1177,12 +1177,12 @@ JS;
                 var url = new URL(response.url || form.action, window.location.href);
                 var message = url.searchParams.get('uapm_message');
                 if (!response.ok || url.searchParams.get('uapm_notice') === 'error') {
-                    throw new Error(message ? decodeURIComponent(message) : 'Не вдалося завантажити скриншоти в GitHub.');
+                    throw new Error(message || 'Не вдалося завантажити скриншоти в GitHub.');
                 }
                 if (url.searchParams.get('uapm_notice') !== 'success') {
                     throw new Error('Сервер не підтвердив завантаження скриншотів.');
                 }
-                addMessage(form.closest('.uapm-inline-editor') || form.closest('.uapm-form'), message ? decodeURIComponent(message) : 'Скриншоти завантажено в GitHub.', 'success');
+                addMessage(form.closest('.uapm-inline-editor') || form.closest('.uapm-form'), message || 'Скриншоти завантажено в GitHub.', 'success');
             })
             .catch(function(error){
                 addMessage(form.closest('.uapm-inline-editor') || form.closest('.uapm-form'), error.message, 'error');
@@ -1575,6 +1575,9 @@ JS;
     }
 
     private static function email_template_options() {
+        if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
+            \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+        }
         global $wpdb;
         $out = array();
         $cmsf_tpl = $wpdb->prefix . 'cmsf_templates';
@@ -1653,7 +1656,7 @@ JS;
         echo '<label for="uapm-custom-project-type">' . esc_html(self::t('Вкажіть свій тип проєкту', 'Specify custom project type')) . ' <span class="uapm-required-mark" aria-hidden="true">*</span></label>';
         echo '<input type="text" id="uapm-custom-project-type" name="project[custom_project_type]" value="' . esc_attr($custom_type ? ucwords(str_replace(array('-', '_'), ' ', $stored_type)) : '') . '" placeholder="Chrome Extension, Node.js" ' . ($custom_type ? 'required aria-required="true"' : '') . '>';
         echo '</div>';
-        echo '<script>document.addEventListener("DOMContentLoaded",function(){var s=document.getElementById("uapm-project-type"),w=document.getElementById("uapm-custom-type-wrap");if(s&&w){s.addEventListener("change",function(){w.style.display=s.value==="custom"?"block":"none";});}});</script>';
+        echo '<script>(function(){function init(){var s=document.getElementById("uapm-project-type"),w=document.getElementById("uapm-custom-type-wrap");if(s&&w&&!s.dataset.uapmBound){s.dataset.uapmBound="1";s.addEventListener("change",function(){w.style.display=s.value==="custom"?"block":"none";});}}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",init);}else{init();}})();</script>';
 
         echo '<div class="uapm-field">';
         echo '<label for="uapm-project-status">' . esc_html(self::t('Статус', 'Status')) . '</label>';
