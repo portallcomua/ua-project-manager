@@ -167,7 +167,7 @@ final class UAPM_Product_Pages {
             $free = $free ?: self::first_release_asset_url($repository, $assets, array('apk'), array('free', 'universal'));
             $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('apk', 'aab'), array('pro', 'premium'), true);
         } elseif ($type === 'windows') {
-            $free = $free ?: self::first_release_asset_url($repository, $assets, array('exe', 'msi', 'zip'), array('setup', 'installer', 'free'));
+            $free = $free ?: self::first_release_asset_url($repository, $assets, array('exe', 'msi', 'zip'), array('portable', 'free', 'setup', 'installer'));
             $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('exe', 'msi', 'zip'), array('pro', 'premium'), true);
         } elseif ($type === 'web') {
             $free = $free ?: self::first_release_asset_url($repository, $assets, array('zip', 'tar', 'gz'), array('web', 'pwa', 'release'));
