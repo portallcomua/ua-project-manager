@@ -1,3 +1,7 @@
+## 1.2.61
+- Fix project form endpoint by passing the canonical WordPress admin-ajax.php URL directly to the admin script.
+- Prevent project saves from silently falling back to admin-post.php when the AJAX endpoint is unavailable.
+
 ## 1.2.60
 - Route project editor AJAX saves through WordPress admin-ajax.php while retaining admin-post.php as the non-JavaScript fallback.
 - Disable automatic creation of repository logos and screenshot-folder guide files; only discover existing logos.
