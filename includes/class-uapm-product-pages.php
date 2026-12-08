@@ -196,7 +196,7 @@ final class UAPM_Product_Pages {
         return $logo ?: $fallback;
     }
 
-    private static function build_content($project, $repository, $release) {
+    private static function build_content($project, $repository, $release, $tracked_button_ids = array()) {
         $repo_parts = explode('/', $repository);
         $repo_slug = sanitize_title(end($repo_parts));
         list($free_url, $pro_url) = self::project_download_urls($project, $repository, $repo_slug, $release['assets'] ?? array());
@@ -247,16 +247,23 @@ final class UAPM_Product_Pages {
             '{{WPORG_BUTTON}}' => $wporg_button,
         );
         $template = str_replace(array_keys($replacements), array_values($replacements), $template);
-        if (strpos($template, 'uapm-download-free') === false) {
-            $free_button_url = $free_url ?: $release_url;
-            $free_button_label = $free_url
-                ? self::label('Завантажити FREE', 'Download FREE')
-                : self::label('Усі завантаження та версії', 'All downloads and releases');
-            $template .= '<p class="uapm-download-actions"><a class="button uapm-download-free" href="' . esc_url($free_button_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html($free_button_label) . '</a></p>';
+        if ($tracked_button_ids) {
+            foreach ($tracked_button_ids as $button_id) {
+                $template .= "\n[ua_click_counter id=\"" . absint($button_id) . "\"]";
+            }
+        } else {
+            if (strpos($template, 'uapm-download-free') === false) {
+                $free_button_url = $free_url ?: $release_url;
+                $free_button_label = $free_url
+                    ? self::label('Завантажити FREE', 'Download FREE')
+                    : self::label('Усі завантаження та версії', 'All downloads and releases');
+                $template .= '<p class="uapm-download-actions"><a class="button uapm-download-free" href="' . esc_url($free_button_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html($free_button_label) . '</a></p>';
+            }
+            if (strpos($template, 'uapm-download-pro') === false && $pro_url) {
+                $template .= '<p class="uapm-download-actions"><a class="button uapm-download-pro" href="' . esc_url($pro_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Завантажити PRO', 'Download PRO')) . '</a></p>';
+            }
         }
-        if (strpos($template, 'uapm-download-pro') === false && $pro_url) {
-            $template .= '<p class="uapm-download-actions"><a class="button uapm-download-pro" href="' . esc_url($pro_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Завантажити PRO', 'Download PRO')) . '</a></p>';
-        } elseif (strpos($template, '[upb_pay') === false && $buy_button !== '') {
+        if (strpos($template, '[upb_pay') === false && $buy_button !== '' && !$pro_url) {
             $template .= '<p class="uapm-buy-actions">' . $buy_button . '</p>';
         }
         if (strpos($template, '[uapm_project_description') === false && strpos($template, '[uapm_project_screenshots') === false) {
@@ -278,7 +285,17 @@ final class UAPM_Product_Pages {
         $repo_parts = explode('/', $repository);
         $repo_slug = sanitize_title(end($repo_parts));
         list($free_download, $pro_download) = self::project_download_urls($project, $repository, $repo_slug, $release['assets'] ?? array());
-        $content = self::build_content($project, $repository, $release);
+        $release_download_url = !empty($release['release_url']) ? $release['release_url'] : 'https://github.com/' . $repository . '/releases';
+        $tracked_button_ids = array();
+        if (class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
+            $tracked_button_ids = \\UAPM\\ClickCounter\\UACC_Embedded::sync_project_download_buttons(
+                $project_id,
+                $project->name,
+                $free_download ?: $release_download_url,
+                $pro_download
+            );
+        }
+        $content = self::build_content($project, $repository, $release, $tracked_button_ids);
         $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
         $existing = $page_id ? get_post($page_id) : null;
         if (!$existing) {
@@ -319,7 +336,7 @@ final class UAPM_Product_Pages {
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
             UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
             UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
-            UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
+            UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
             UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
             if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
             return $page_id;
