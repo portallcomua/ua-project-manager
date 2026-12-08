@@ -1,4 +1,5 @@
 ## 1.2.60
+- Route project editor AJAX saves through WordPress admin-ajax.php while retaining admin-post.php as the non-JavaScript fallback.
 - Disable automatic creation of repository logos and screenshot-folder guide files; only discover existing logos.
 - Keep project screenshot uploads manual.
 
@@ -136,7 +137,7 @@ https://github.com/portallcomua/ua-project-manager/releases/latest
 
 - формування опису продукту, тексту для сайта, Facebook та email;
 - збереження й редагування матеріалів у картці проєкту;
-- створення логотипа та комплекту рекламних макетів;
+- використання вручну підготовленого логотипа та реальних скриншотів інтерфейсу (автоматичне створення графіки вимкнено);
 - підготовка SEO-метаданих і чернетки WordPress;
 - прив’язка створеного email-шаблону до проєкту.
 
