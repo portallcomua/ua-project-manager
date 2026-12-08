@@ -101,6 +101,31 @@ class UAPM_Email_Templates {
             $saved = array();
         }
 
+        // Migrate legacy project_{slug} templates to the stable project-ID key.
+        $migrated = false;
+        if (class_exists('UAPM_Projects')) {
+            foreach ($saved as $key => $template) {
+                if (!preg_match('/^project_([a-z0-9_-]+)$/i', (string) $key, $match) || ctype_digit($match[1]) || !is_array($template)) {
+                    continue;
+                }
+                $project = UAPM_Projects::get_by_slug(sanitize_title($match[1]));
+                if (!$project) continue;
+                $new_key = 'project_' . absint($project->id) . '_uk';
+                if (!isset($saved[$new_key])) {
+                    $saved[$new_key] = array(
+                        'name' => sanitize_text_field($project->name . ' — розсилка українською'),
+                        'subject' => sanitize_text_field($template['subject'] ?? $project->name),
+                        'body' => wp_kses_post($template['body'] ?? ''),
+                    );
+                }
+                unset($saved[$key]);
+                $migrated = true;
+            }
+        }
+        if ($migrated) {
+            update_option(self::OPTION_KEY, $saved, false);
+        }
+
         return wp_parse_args($saved, self::defaults());
     }
 
