@@ -1,3 +1,7 @@
+## 1.2.60
+- Disable automatic creation of repository logos and screenshot-folder guide files; only discover existing logos.
+- Keep project screenshot uploads manual.
+
 ## 1.2.59
 - Submit project editor AJAX saves through WordPress admin-ajax.php while retaining admin-post.php as the non-JavaScript fallback.
 - Register a dedicated authenticated wp_ajax handler for project saves.
