@@ -61,6 +61,7 @@ function cmsf_mail_headers($is_html) {
     $headers[] = 'From: ' . $from_name . ' <' . $from . '>';
     $headers[] = 'Reply-To: ' . $reply_to;
     return $headers;
+}
 
 /**
  * Додає стандартний підпис із налаштувань до тіла листа.
