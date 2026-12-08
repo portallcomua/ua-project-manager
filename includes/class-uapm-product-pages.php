@@ -638,13 +638,19 @@ final class UAPM_Product_Pages {
     }
 
     public static function process_missing_pages_migration() {
-        $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
         $queue = get_option('uapm_product_pages_migration_queue', null);
         if (!is_array($queue)) {
             $queue = array();
-            foreach ((array) $projects as $project) {
-                if (!empty($project->github_repository) && empty(UAPM_Projects::get_meta($project->id, 'product_page_id', 0)) && ($project->status ?? 'active') !== 'archived') {
-                    $queue[] = absint($project->id);
+            if (class_exists('UAPM_Projects')) {
+                $total_projects = UAPM_Projects::count();
+                for ($offset = 0; $offset < $total_projects; $offset += 200) {
+                    $projects = UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset, 'orderby' => 'name', 'order' => 'ASC'));
+                    if (!$projects) break;
+                    foreach ($projects as $project) {
+                        if (!empty($project->github_repository) && empty(UAPM_Projects::get_meta($project->id, 'product_page_id', 0)) && ($project->status ?? 'active') !== 'archived') {
+                            $queue[] = absint($project->id);
+                        }
+                    }
                 }
             }
             update_option('uapm_product_pages_migration_queue', $queue, false);
