@@ -1159,6 +1159,7 @@ JS;
                     var statusLines = [];
                     if (payload.data.github_asset_sync_status) statusLines.push('GitHub: ' + payload.data.github_asset_sync_status);
                     if (payload.data.product_page_generation_status) statusLines.push('Сторінка: ' + payload.data.product_page_generation_status);
+                    if (payload.data.project_sync_status) statusLines.push('Автоматизація: ' + payload.data.project_sync_status);
                     if (statusLines.length) {
                         var statusBox = box.querySelector('.uapm-project-sync-status');
                         if (!statusBox) {
