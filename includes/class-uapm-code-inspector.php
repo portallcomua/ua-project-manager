@@ -598,6 +598,7 @@ final class UAPM_Code_Inspector {
         $result = self::generate_project_marketing($project_id, $job_id, $user_id);
         if (is_wp_error($result)) {
             self::update_ai_job_state($user_id, $job_id, array('status' => 'failed', 'progress' => 100, 'error' => $result->get_error_message(), 'message' => 'Аналіз не завершено: ' . $result->get_error_message()));
+            delete_option($lock_key);
             return;
         }
         self::update_ai_job_state($user_id, $job_id, array('status' => 'completed', 'progress' => 100, 'files' => absint($result['files'] ?? 0), 'model' => sanitize_text_field($result['model'] ?? ''), 'message' => 'Готово. Проаналізовано ' . absint($result['files'] ?? 0) . ' файлів GitHub. Опис, переваги PRO та рекламні матеріали збережено.'));
