@@ -574,10 +574,18 @@ final class UAPM_Code_Inspector {
     public static function handle_generate_all_project_marketing() {
         if (!self::can_inspect()) wp_die('Недостатньо прав для AI-аналізу проєктів.');
         check_admin_referer('uapm_generate_all_project_marketing');
-        $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
+        $projects = array();
+        if (class_exists('UAPM_Projects')) {
+            $total_projects = UAPM_Projects::count();
+            for ($offset = 0; $offset < $total_projects; $offset += 200) {
+                $batch = UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset, 'orderby' => 'name', 'order' => 'ASC'));
+                if (!$batch) break;
+                $projects = array_merge($projects, $batch);
+            }
+        }
         $ids = array();
         foreach ((array) $projects as $project) {
-            if (!empty($project->github_repository)) $ids[] = absint($project->id);
+            if (!empty($project->github_repository) && ($project->status ?? 'active') !== 'archived') $ids[] = absint($project->id);
         }
         if (!$ids) {
             wp_safe_redirect(add_query_arg(array('page' => 'uapm-code-inspector', 'bulk_error' => 'Немає проєктів із GitHub-репозиторіями.'), admin_url('admin.php')));
