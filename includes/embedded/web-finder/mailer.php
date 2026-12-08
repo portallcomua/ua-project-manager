@@ -96,14 +96,16 @@ function cmsf_rate_limit_stats() {
     $s = cmsf_settings();
     $hour_key = wp_date('Y-m-d-H');
     $day_key = wp_date('Y-m-d');
-    $usage = get_option('cmsf_mail_rate_usage', []);
+    $usage = class_exists('UAPM_Settings')
+        ? get_option('uapm_mail_rate_usage', [])
+        : get_option('cmsf_mail_rate_usage', []);
     if (!is_array($usage)) $usage = [];
     $hour_count = ($usage['hour_key'] ?? '') === $hour_key ? (int)($usage['hour_count'] ?? 0) : 0;
     $day_count = ($usage['day_key'] ?? '') === $day_key ? (int)($usage['day_count'] ?? 0) : 0;
     return [
         'hour_key' => $hour_key,
         'hour_count' => $hour_count,
-        'hour_limit' => max(0, (int)($s['hourly_email_limit'] ?? 50)),
+        'hour_limit' => max(0, (int)($s['hourly_email_limit'] ?? 30)),
         'day_key' => $day_key,
         'day_count' => $day_count,
         'day_limit' => max(0, (int)($s['daily_email_limit'] ?? 200)),
