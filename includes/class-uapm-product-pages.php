@@ -285,6 +285,15 @@ final class UAPM_Product_Pages {
         if (!$existing) {
             $alias = sanitize_title(UAPM_Projects::get_meta($project_id, 'product_page_slug', $project->slug));
             $alias_page = $alias ? get_page_by_path($alias, OBJECT, 'page') : null;
+            if (!$alias_page && $alias) {
+                $matches = get_posts(array(
+                    'post_type' => 'page',
+                    'post_status' => array('draft', 'pending', 'private', 'publish'),
+                    'name' => $alias,
+                    'numberposts' => 1,
+                ));
+                $alias_page = $matches ? $matches[0] : null;
+            }
             if ($alias_page) {
                 $owner_project = absint(get_post_meta($alias_page->ID, '_uapm_project_id', true));
                 if (!$owner_project || $owner_project === absint($project_id)) {
