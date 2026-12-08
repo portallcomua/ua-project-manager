@@ -423,7 +423,10 @@ final class UAPM_Code_Inspector {
             return new WP_Error('uapm_ai_repository', 'Укажіть коректний GitHub-репозиторій у проєкті.');
         }
         $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
-        $token = !empty($settings['github_token']) ? trim((string) $settings['github_token']) : '';
+        $github_settings = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $token = !empty($github_settings['token'])
+            ? trim((string) $github_settings['token'])
+            : (!empty($settings['github_token']) ? trim((string) $settings['github_token']) : '');
         $branch = !empty($project->github_branch) ? sanitize_text_field($project->github_branch) : 'main';
 
         // Resolve the branch/ref to a commit tree SHA. Git Trees expects a tree SHA,
