@@ -13,6 +13,7 @@ final class UAPM_Project_Automation {
     const CATEGORY_NAME = 'Проекти';
 
     public static function init() {
+        add_action('transition_post_status', array(__CLASS__, 'handle_product_page_status_change'), 20, 3);
         add_action('admin_init', array(__CLASS__, 'maybe_migrate'), 30);
         add_action('admin_init', array(__CLASS__, 'schedule_assets_migration'), 31);
         add_action('uapm_process_project_assets_queue', array(__CLASS__, 'process_assets_migration'));
@@ -352,9 +353,9 @@ final class UAPM_Project_Automation {
         if (!$post_id || !function_exists('wp_get_nav_menus') || !function_exists('wp_update_nav_menu_item')) return;
         $project_id = absint($project->id);
         $product_page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
-        if (!$product_page_id || get_post_type($product_page_id) !== 'page') {
-            // Never add a public menu item that points to an unpublished marketing draft.
-            self::remove_project_draft_menu_links($project_id, $post_id);
+        if (!$product_page_id || get_post_type($product_page_id) !== 'page' || get_post_status($product_page_id) !== 'publish') {
+            // Only published product pages may appear in public navigation.
+            self::remove_project_menu_links($product_page_id, $post_id);
             return;
         }
         $menus = wp_get_nav_menus();
@@ -391,14 +392,25 @@ final class UAPM_Project_Automation {
         }
     }
 
-    private static function remove_project_draft_menu_links($project_id, $post_id) {
-        if (!$post_id || !function_exists('wp_get_nav_menus')) return;
+    private static function remove_project_menu_links($product_page_id, $post_id = 0) {
+        if (!function_exists('wp_get_nav_menus')) return;
         foreach ((array) wp_get_nav_menus() as $menu) {
             $items = wp_get_nav_menu_items($menu->term_id);
             foreach ((array) $items as $item) {
-                if ($item->type === 'post_type' && $item->object === 'post' && (int) $item->object_id === (int) $post_id) {
-                    wp_delete_post((int) $item->ID, true);
-                }
+                $is_product_link = $product_page_id && $item->type === 'post_type' && $item->object === 'page' && (int) $item->object_id === (int) $product_page_id;
+                $is_legacy_draft_link = $post_id && $item->type === 'post_type' && $item->object === 'post' && (int) $item->object_id === (int) $post_id;
+                if ($is_product_link || $is_legacy_draft_link) wp_delete_post((int) $item->ID, true);
             }
         }
+    }
+
+    public static function handle_product_page_status_change($new_status, $old_status, $post) {
+        if (!$post || $post->post_type !== 'page') return;
+        $project_id = absint(get_post_meta($post->ID, '_uapm_project_id', true));
+        if (!$project_id) return;
+        if ($new_status !== 'publish') {
+            self::remove_project_menu_links((int) $post->ID);
+            return;
+        }
+        self::sync_project_menu($project_id);
     }}
