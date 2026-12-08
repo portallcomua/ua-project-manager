@@ -227,6 +227,8 @@ final class UAPM_Product_Pages {
             $buy_button = '';
         }
         $template = self::fetch_template($repository, $project->github_branch ?? 'main', $project->project_type ?? 'wordpress');
+        $logo_url = self::project_logo_url($project);
+        $has_logo_placeholder = (strpos($template, '{{LOGO_URL}}') !== false || strpos($template, 'uapm-project-logo') !== false);
         $saved_description = (string) UAPM_Projects::get_meta($project->id, 'product_description', '');
         if (trim($saved_description) !== '') {
             $template = '[uapm_project_description id="' . absint($project->id) . '"]';
@@ -237,7 +239,7 @@ final class UAPM_Product_Pages {
         }
         $wporg_button = $wporg_url ? '<p><a href="' . esc_url($wporg_url) . '">Переглянути у WordPress.org</a></p>' : '';
         $replacements = array(
-            '{{LOGO_URL}}' => esc_url(self::project_logo_url($project)),
+            '{{LOGO_URL}}' => esc_url($logo_url),
             '{{SCREENSHOT_GALLERY}}' => '[uapm_project_screenshots id="' . absint($project->id) . '"]',
             '{{PLUGIN_NAME}}' => esc_html($project->name),
             '{{DESCRIPTION}}' => esc_html((string) $project->description),
@@ -254,6 +256,10 @@ final class UAPM_Product_Pages {
             '{{WPORG_BUTTON}}' => $wporg_button,
         );
         $template = str_replace(array_keys($replacements), array_values($replacements), $template);
+        if (!$has_logo_placeholder && $logo_url) {
+            $logo_markup = '<p class="uapm-project-logo-wrap"><img class="uapm-project-logo" src="' . esc_url($logo_url) . '" alt="' . esc_attr($project->name) . '" style="max-width:180px;max-height:120px;width:auto;height:auto;object-fit:contain"></p>';
+            $template = $logo_markup . "\n" . $template;
+        }
         if ($tracked_button_ids) {
             $tracked_ids = implode(',', array_map('absint', $tracked_button_ids));
             $tracked_shortcode = '[ua_click_counter id="' . esc_attr($tracked_ids) . '"]';
@@ -277,7 +283,7 @@ final class UAPM_Product_Pages {
         if (strpos($template, '[upb_pay') === false && $buy_button !== '' && !$pro_url) {
             $template .= '<p class="uapm-buy-actions">' . $buy_button . '</p>';
         }
-        if (strpos($template, '[uapm_project_description') === false && strpos($template, '[uapm_project_screenshots') === false) {
+        if (strpos($template, '[uapm_project_screenshots') === false) {
             $template .= "\n[uapm_project_screenshots id=\"" . absint($project->id) . "\"]";
         }
         return wp_kses_post($template);
