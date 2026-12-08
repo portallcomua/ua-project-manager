@@ -1074,6 +1074,15 @@ final class UAPM_Projects {
                 self::save_meta($saved_project_id, 'product_page_slug', sanitize_title($data['product_page_slug']));
             }
 
+            // Generate project-owned UA/EN templates immediately after the local save.
+            // Remote GitHub/page work remains queued, but email templates need no network.
+            if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
+                UAPM_Email_Templates::save_project_template($saved_project_id);
+            }
+            if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
+                \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+            }
+
             // Keep the save request short and reliable. GitHub API calls,
             // page generation, logos, menus and templates run in a background task.
             if (class_exists('UAPM_Advertising')) {
