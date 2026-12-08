@@ -184,6 +184,74 @@ class UACC_Embedded {
         return $out;
     }
 
+    /**
+     * Keep one automatically managed FREE and (when available) PRO download
+     * button per project. Existing manually created buttons are left intact.
+     */
+    public static function sync_project_download_buttons($project_id, $project_name, $free_url, $pro_url = '') {
+        $project_id = absint($project_id);
+        if (!$project_id) return array();
+        $targets = array(
+            'free' => array('url' => esc_url_raw($free_url), 'title' => sanitize_text_field($project_name . ' — FREE'), 'text' => 'Завантажити FREE', 'bg' => '#1769aa'),
+            'pro' => array('url' => esc_url_raw($pro_url), 'title' => sanitize_text_field($project_name . ' — PRO'), 'text' => 'Завантажити PRO', 'bg' => '#198754'),
+        );
+        $existing = self::get_project_buttons($project_id);
+        $ids = array();
+        foreach ($targets as $role => $target) {
+            if (!$target['url']) continue;
+            $button_id = 0;
+            foreach ($existing as $button) {
+                if (($button['url'] ?? '') === $target['url']) {
+                    $button_id = absint($button['id']);
+                    break;
+                }
+            }
+            if (!$button_id) {
+                $managed = get_posts(array(
+                    'post_type' => self::CPT,
+                    'post_status' => 'publish',
+                    'numberposts' => 1,
+                    'fields' => 'ids',
+                    'meta_query' => array(
+                        array('key' => '_uacc_project_id', 'value' => $project_id),
+                        array('key' => '_uacc_project_role', 'value' => $role),
+                        array('key' => '_uacc_auto_managed', 'value' => '1'),
+                    ),
+                ));
+                $button_id = !empty($managed) ? absint($managed[0]) : 0;
+            }
+            if ($button_id) {
+                $post = get_post($button_id);
+                if ($post && get_post_meta($button_id, '_uacc_auto_managed', true)) {
+                    wp_update_post(array('ID' => $button_id, 'post_title' => $target['title']));
+                    update_post_meta($button_id, '_uacc_text', $target['text']);
+                    update_post_meta($button_id, '_uacc_url', $target['url']);
+                    update_post_meta($button_id, '_uacc_bg', $target['bg']);
+                }
+            } else {
+                $button_id = wp_insert_post(array(
+                    'post_title' => $target['title'],
+                    'post_type' => self::CPT,
+                    'post_status' => 'publish',
+                ), true);
+                if (is_wp_error($button_id) || !$button_id) continue;
+                update_post_meta($button_id, '_uacc_project_id', $project_id);
+                update_post_meta($button_id, '_uacc_text', $target['text']);
+                update_post_meta($button_id, '_uacc_url', $target['url']);
+                update_post_meta($button_id, '_uacc_bg', $target['bg']);
+                update_post_meta($button_id, '_uacc_fg', '#ffffff');
+                update_post_meta($button_id, '_uacc_project_role', $role);
+                update_post_meta($button_id, '_uacc_auto_managed', 1);
+            }
+            if ($button_id) {
+                update_post_meta($button_id, '_uacc_project_id', $project_id);
+                update_post_meta($button_id, '_uacc_project_role', $role);
+                $ids[] = $button_id;
+            }
+        }
+        return array_values(array_unique(array_map('absint', $ids)));
+    }
+
     public static function project_summary_counts($project_id) {
         $buttons = self::get_project_buttons($project_id);
         $clicks = 0;
