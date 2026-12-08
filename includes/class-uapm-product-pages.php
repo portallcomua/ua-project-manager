@@ -247,6 +247,18 @@ final class UAPM_Product_Pages {
             '{{WPORG_BUTTON}}' => $wporg_button,
         );
         $template = str_replace(array_keys($replacements), array_values($replacements), $template);
+        if (strpos($template, 'uapm-download-free') === false) {
+            $free_button_url = $free_url ?: $release_url;
+            $free_button_label = $free_url
+                ? self::label('Завантажити FREE', 'Download FREE')
+                : self::label('Усі завантаження та версії', 'All downloads and releases');
+            $template .= '<p class="uapm-download-actions"><a class="button uapm-download-free" href="' . esc_url($free_button_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html($free_button_label) . '</a></p>';
+        }
+        if (strpos($template, 'uapm-download-pro') === false && $pro_url) {
+            $template .= '<p class="uapm-download-actions"><a class="button uapm-download-pro" href="' . esc_url($pro_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Завантажити PRO', 'Download PRO')) . '</a></p>';
+        } elseif (strpos($template, '[upb_pay') === false && $buy_button !== '') {
+            $template .= '<p class="uapm-buy-actions">' . $buy_button . '</p>';
+        }
         if (strpos($template, '[uapm_project_description') === false && strpos($template, '[uapm_project_screenshots') === false) {
             $template .= "\n[uapm_project_screenshots id=\"" . absint($project->id) . "\"]";
         }
@@ -256,7 +268,7 @@ final class UAPM_Product_Pages {
     public static function generate($project_id) {
         $project = UAPM_Projects::get($project_id);
         if (!$project || empty($project->github_repository)) {
-            return new WP_Error('uapm_product_project', 'Для автоматичної сторінки потрібен WordPress-проєкт із посиланням на GitHub.');
+            return new WP_Error('uapm_product_project', 'Для автоматичної сторінки потрібне коректне посилання на GitHub-репозиторій проєкту.');
         }
         $repository = self::repository($project->github_repository);
         if (is_wp_error($repository)) {
@@ -698,10 +710,14 @@ final class UAPM_Product_Pages {
         $free_download = UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         $pro_download = UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
         $screenshot_count = count(self::repository_screenshots($project));
+        $logo_url = self::project_logo_url($project);
+        $asset_status = (string) UAPM_Projects::get_meta($project_id, 'github_asset_sync_status', '');
         echo '<div class="uapm-form" style="margin-top:16px">';
         echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
+        if ($logo_url) echo '<p><img src="' . esc_url($logo_url) . '" alt="' . esc_attr($project->name) . '" style="width:96px;height:96px;object-fit:contain;border:1px solid #dcdcde;border-radius:12px;padding:6px;background:#fff"> <a href="' . esc_url($logo_url) . '" target="_blank" rel="noopener noreferrer">Логотип у GitHub</a></p>';
+        if ($asset_status) echo '<p class="description">' . esc_html($asset_status) . '</p>';
         echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки продукту з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
-        echo '<p>' . esc_html(self::label('Скріншотів у GitHub: ', 'GitHub screenshots: ')) . absint($screenshot_count) . ($screenshot_count ? '' : ' · ' . esc_html(self::label('Додайте PNG/JPG/WebP у marketing-assets/screenshots/', 'Add PNG/JPG/WebP files to marketing-assets/screenshots/'))) . '</p>';
+        echo '<p>' . esc_html(self::label('Скріншотів у GitHub: ', 'GitHub screenshots: ')) . absint($screenshot_count) . ($screenshot_count ? '' : ' · ' . esc_html(self::label('У репозиторії створено папку-інструкцію. Додайте реальні PNG/JPG/WebP скриншоти інтерфейсу до цієї папки.', 'A folder guide is created in the repository. Add real PNG/JPG/WebP interface screenshots there.'))) . '</p>';
         if ($page_id && $page_url) {
             echo '<p><strong>' . esc_html(self::label('Сторінку створено', 'Page created')) . '</strong>';
             if ($version) echo ' · ' . esc_html($version);
