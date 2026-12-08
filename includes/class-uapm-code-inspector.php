@@ -18,6 +18,8 @@ final class UAPM_Code_Inspector {
     public static function init() {
         add_action('admin_post_uapm_inspect_project', array(__CLASS__, 'handle_inspection'));
         add_action('admin_post_uapm_generate_project_marketing', array(__CLASS__, 'handle_generate_project_marketing'));
+        add_action('admin_post_uapm_generate_all_project_marketing', array(__CLASS__, 'handle_generate_all_project_marketing'));
+        add_action('uapm_generate_project_marketing_next', array(__CLASS__, 'process_bulk_marketing_queue'));
     }
 
     private static function can_inspect() {
@@ -460,13 +462,12 @@ final class UAPM_Code_Inspector {
             if (preg_match('~(^|/)(vendor|node_modules|\.git|dist|build|tests?)/~i', $path)) continue;
             if (preg_match('~(^|/)(\.env[^/]*|secrets?[^/]*|credentials?[^/]*|.*\.(pem|key))$~i', $path)) continue;
             $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-            if (!in_array($ext, array('php', 'js', 'css', 'md', 'txt'), true)) continue;
+            if (!in_array($ext, array('php', 'js', 'css', 'md', 'txt', 'html', 'htm', 'xml', 'json', 'yml', 'yaml', 'ts', 'tsx', 'jsx', 'vue', 'svelte', 'kt', 'kts', 'java', 'gradle', 'properties', 'cs', 'xaml', 'csproj', 'sln', 'ahk', 'py', 'go', 'rs', 'rb', 'sh', 'ps1'), true)) continue;
             $priority = 50;
-            if (preg_match('~^[^/]+\.php$~i', $path)) $priority = 0;
-            elseif (preg_match('~^(readme|changelog)\.(md|txt)$~i', $path)) $priority = 1;
-            elseif (strpos($path, 'includes/') === 0) $priority = 2;
-            elseif (strpos($path, 'src/') === 0) $priority = 3;
-            elseif (strpos($path, 'templates/') === 0) $priority = 4;
+            if (preg_match('~^(readme|changelog|package|composer|manifest|build|settings|app)\.(md|txt|json|xml|gradle|kts|properties)$~i', basename($path)) || preg_match('~^[^/]+\.(php|js|ts|tsx|jsx|kt|kts|java|cs|ahk|py|html)$~i', $path)) $priority = 0;
+            elseif (preg_match('~(^|/)(includes|src|app|lib|core|assets)/~i', $path)) $priority = 2;
+            elseif (preg_match('~(^|/)(templates|views|components|screens)/~i', $path)) $priority = 3;
+            elseif (preg_match('~(^|/)(android|windows|web|desktop)/~i', $path)) $priority = 4;
             $candidates[] = array('path' => $path, 'priority' => $priority, 'size' => (int) ($node['size'] ?? 0));
         }
         usort($candidates, function($a, $b) { return $a['priority'] === $b['priority'] ? strcmp($a['path'], $b['path']) : $a['priority'] - $b['priority']; });
@@ -503,7 +504,7 @@ final class UAPM_Code_Inspector {
         if ($api_key === '') return new WP_Error('uapm_ai_key', 'Спочатку додайте OpenAI API key у UA Project Manager → Налаштування.');
         $snapshot = self::github_source_snapshot($project);
         if (is_wp_error($snapshot)) return $snapshot;
-        $prompt = "Проаналізуй вихідний код WordPress-проєкту нижче. Створи український опис для сторінки продукту та повноцінні рекламні матеріали ДВОМА мовами: українською й англійською. Сторінка сайту залишається українською. Не вигадуй функцій, інтеграцій, гарантій або PRO-можливостей, яких не підтверджує код. Якщо розділення Free/PRO неочевидне, прямо познач це, не домислюй. Рекламні тексти мають бути професійними, без емодзі, зрозумілими власнику WordPress-сайту. promo_title — точна назва проєкту, тире та коротка суть; promo_short — короткий український опис сторінки; product_description — структурований HTML-фрагмент українською; pro_benefits — підтверджені кодом переваги PRO; mailing_subject — тема українського листа; mailing_text — готовий український рекламний текст; promo_title_en — англійська назва й коротка суть; mailing_subject_en — тема англійського листа; mailing_text_en — повний англійський рекламний текст; pro_benefits_en — масив переваг PRO англійською. Обидва листи мають пояснювати призначення плагіна, описувати переваги PRO та містити заклики перейти на сторінку продукту й завантажити PRO. Поверни лише JSON з полями: promo_title, promo_short, product_description, pro_benefits, mailing_subject, mailing_text, promo_title_en, mailing_subject_en, mailing_text_en, pro_benefits_en. Назва проєкту: " . $project->name . ". Поточний опис: " . $project->description . ". Репозиторій: " . $snapshot['repository'] . " branch " . $snapshot['branch'] . ". Проаналізовано файлів: " . $snapshot['files'] . ". Джерельний код:\\n" . $snapshot['source'];
+        $prompt = "Проаналізуй вихідний код програмного продукту нижче. Визнач його реальну платформу (WordPress, Android, Windows, Web/PWA або інша) за файлами репозиторію. Створи український опис для сторінки продукту та повноцінні рекламні матеріали ДВОМА мовами: українською й англійською. Сторінка сайту залишається українською. Не вигадуй функцій, інтеграцій, гарантій або PRO-можливостей, яких не підтверджує код. Якщо розділення Free/PRO неочевидне, прямо познач це, не домислюй. Рекламні тексти мають бути професійними, без емодзі, зрозумілими власнику WordPress-сайту. promo_title — точна назва проєкту, тире та коротка суть; promo_short — короткий український опис сторінки; product_description — структурований HTML-фрагмент українською; pro_benefits — підтверджені кодом переваги PRO; mailing_subject — тема українського листа; mailing_text — готовий український рекламний текст; promo_title_en — англійська назва й коротка суть; mailing_subject_en — тема англійського листа; mailing_text_en — повний англійський рекламний текст; pro_benefits_en — масив переваг PRO англійською. Обидва листи мають пояснювати призначення плагіна, описувати переваги PRO та містити заклики перейти на сторінку продукту й завантажити PRO. Поверни лише JSON з полями: promo_title, promo_short, product_description, pro_benefits, mailing_subject, mailing_text, promo_title_en, mailing_subject_en, mailing_text_en, pro_benefits_en. Назва проєкту: " . $project->name . ". Тип проєкту: " . sanitize_text_field($project->project_type ?? "other") . ". Поточний опис: " . $project->description . ". Репозиторій: " . $snapshot['repository'] . " branch " . $snapshot['branch'] . ". Проаналізовано файлів: " . $snapshot['files'] . ". Джерельний код:\\n" . $snapshot['source'];
         $model = !empty($settings['openai_model']) ? sanitize_text_field($settings['openai_model']) : 'gpt-6.2-astra';
         $response = wp_remote_post('https://api.openai.com/v1/responses', array(
             'timeout' => 90,
@@ -530,7 +531,37 @@ final class UAPM_Code_Inspector {
         if (!is_array($data) || empty($data['product_description']) || empty($data['promo_short'])) {
             return new WP_Error('uapm_ai_format', 'AI повернув неповний результат. Повторіть аналіз або перевірте модель.');
         }
-        UAPM_Projects::save_meta($project_id, 'promo_title', sanitize_text_field($data['promo_title'] ?? $project->name));
+    /**
+     * Preserve manual edits: replace a field only while it is empty or still
+     * matches the last value generated by AI for that field.
+     */
+    private static function save_ai_field($project_id, $key, $value, $type = 'text') {
+        if ($type === 'html') $value = wp_kses_post($value);
+        elseif ($type === 'textarea') $value = sanitize_textarea_field($value);
+        elseif ($type === 'list') $value = implode("\\n", array_filter(array_map('sanitize_text_field', (array) $value)));
+        else $value = sanitize_text_field($value);
+
+        $current = (string) UAPM_Projects::get_meta($project_id, $key, '');
+        $snapshot_key = 'ai_snapshot_' . $key;
+        $previous_generated = (string) UAPM_Projects::get_meta($project_id, $snapshot_key, '');
+        if ($current !== '' && ($previous_generated === '' || $current !== $previous_generated)) {
+            return false;
+        }
+        UAPM_Projects::save_meta($project_id, $key, $value);
+        UAPM_Projects::save_meta($project_id, $snapshot_key, $value);
+        return true;
+    }
+
+        self::save_ai_field($project_id, 'promo_title', $data['promo_title'] ?? $project->name);
+        self::save_ai_field($project_id, 'promo_short', $data['promo_short'], 'textarea');
+        self::save_ai_field($project_id, 'product_description', $data['product_description'], 'html');
+        self::save_ai_field($project_id, 'pro_benefits', (array) ($data['pro_benefits'] ?? array()), 'list');
+        self::save_ai_field($project_id, 'mailing_subject', $data['mailing_subject'] ?? $data['promo_title'] ?? $project->name);
+        self::save_ai_field($project_id, 'mailing_text', $data['mailing_text'] ?? $data['promo_short'], 'textarea');
+        self::save_ai_field($project_id, 'promo_title_en', $data['promo_title_en'] ?? $project->name . ' — product');
+        self::save_ai_field($project_id, 'mailing_subject_en', $data['mailing_subject_en'] ?? $data['promo_title_en'] ?? $project->name);
+        self::save_ai_field($project_id, 'mailing_text_en', $data['mailing_text_en'] ?? 'Discover this product and its PRO features.', 'textarea');
+        self::save_ai_field($project_id, 'pro_benefits_en', (array) ($data['pro_benefits_en'] ?? array()), 'list');
         UAPM_Projects::save_meta($project_id, 'promo_short', sanitize_textarea_field($data['promo_short']));
         UAPM_Projects::save_meta($project_id, 'product_description', wp_kses_post($data['product_description']));
         $benefits = array_filter(array_map('sanitize_text_field', (array) ($data['pro_benefits'] ?? array())));
@@ -549,6 +580,52 @@ final class UAPM_Code_Inspector {
         }
         if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
         return array('project_id' => $project_id, 'files' => $snapshot['files'], 'model' => $model);
+    }
+
+    public static function handle_generate_all_project_marketing() {
+        if (!self::can_inspect()) wp_die('Недостатньо прав для AI-аналізу проєктів.');
+        check_admin_referer('uapm_generate_all_project_marketing');
+        $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
+        $ids = array();
+        foreach ((array) $projects as $project) {
+            if (!empty($project->github_repository)) $ids[] = absint($project->id);
+        }
+        if (!$ids) {
+            wp_safe_redirect(add_query_arg(array('page' => 'uapm-code-inspector', 'bulk_error' => 'Немає проєктів із GitHub-репозиторіями.'), admin_url('admin.php')));
+            exit;
+        }
+        $state = array('status' => 'running', 'queue' => $ids, 'total' => count($ids), 'done' => 0, 'errors' => array(), 'started_at' => current_time('mysql'), 'finished_at' => '');
+        update_option('uapm_ai_bulk_marketing_state', $state, false);
+        wp_clear_scheduled_hook('uapm_generate_project_marketing_next');
+        wp_schedule_single_event(time() + 3, 'uapm_generate_project_marketing_next');
+        wp_safe_redirect(add_query_arg(array('page' => 'uapm-code-inspector', 'bulk_started' => 1), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function process_bulk_marketing_queue() {
+        $state = get_option('uapm_ai_bulk_marketing_state', array());
+        if (!is_array($state) || ($state['status'] ?? '') !== 'running') return;
+        $queue = isset($state['queue']) && is_array($state['queue']) ? array_values($state['queue']) : array();
+        if (!$queue) {
+            $state['status'] = 'completed';
+            $state['finished_at'] = current_time('mysql');
+            update_option('uapm_ai_bulk_marketing_state', $state, false);
+            return;
+        }
+        $project_id = absint(array_shift($queue));
+        $result = self::generate_project_marketing($project_id);
+        if (is_wp_error($result)) {
+            $project = UAPM_Projects::get($project_id);
+            $state['errors'][] = array('project' => $project ? sanitize_text_field($project->name) : ('#' . $project_id), 'message' => sanitize_text_field($result->get_error_message()));
+        }
+        $state['queue'] = $queue;
+        $state['done'] = absint($state['done'] ?? 0) + 1;
+        if (!$queue) {
+            $state['status'] = 'completed';
+            $state['finished_at'] = current_time('mysql');
+        }
+        update_option('uapm_ai_bulk_marketing_state', $state, false);
+        if ($queue) wp_schedule_single_event(time() + 15, 'uapm_generate_project_marketing_next');
     }
 
     public static function handle_generate_project_marketing() {
@@ -660,6 +737,25 @@ final class UAPM_Code_Inspector {
 
         submit_button('Перевірити файли', 'primary', 'submit', false);
 
+        echo '</form>';
+
+        $bulk_state = get_option('uapm_ai_bulk_marketing_state', array());
+        echo '<hr><h2>Масовий AI-аналіз GitHub</h2>';
+        echo '<p>Послідовно аналізує всі проєкти з указаними GitHub-репозиторіями. Ручні зміни описів і рекламних текстів зберігаються.</p>';
+        if (!empty($_GET['bulk_started'])) echo '<div class="notice notice-success"><p>Масовий аналіз поставлено в чергу.</p></div>';
+        if (!empty($_GET['bulk_error'])) echo '<div class="notice notice-error"><p>' . esc_html(sanitize_text_field(wp_unslash($_GET['bulk_error']))) . '</p></div>';
+        if (is_array($bulk_state) && !empty($bulk_state['status'])) {
+            echo '<p><strong>Стан:</strong> ' . esc_html($bulk_state['status']) . ' · ' . absint($bulk_state['done'] ?? 0) . ' / ' . absint($bulk_state['total'] ?? 0) . '</p>';
+            if (!empty($bulk_state['errors'])) {
+                echo '<details><summary>Помилки: ' . count($bulk_state['errors']) . '</summary><ul>';
+                foreach ($bulk_state['errors'] as $error) echo '<li>' . esc_html(($error['project'] ?? '') . ': ' . ($error['message'] ?? '')) . '</li>';
+                echo '</ul></details>';
+            }
+        }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="uapm_generate_all_project_marketing">';
+        wp_nonce_field('uapm_generate_all_project_marketing');
+        submit_button('Проаналізувати всі проєкти GitHub', 'secondary', 'submit', false);
         echo '</form>';
 
         self::render_last_result();
