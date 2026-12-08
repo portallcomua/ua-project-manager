@@ -1,5 +1,15 @@
 === UA Project Manager ===
 
+=== UA Project Manager ===
+
+= 1.2.58 =
+* Fix project saving: preserve project_key on ordinary edits, make GitHub optional, save Ukrainian and English marketing fields, and close the inline editor after successful save.
+* Repair inline project editor scripts, TinyMCE description modal, shortcode copy/drag-and-drop, and separate screenshot upload from the main save action.
+* Use GPT-4o mini by default with a supported model selector; allow AI analysis to run from AJAX polling when WP-Cron is unavailable and show progress without accumulating old notices.
+* Synchronize project UA/EN email templates with Finder immediately, auto-select the project's mailing template, sort mailing templates, and record mailing attachment metadata.
+* Add AI Mass Article Creator release ZIP handling and improve GitHub updater folder preservation and update metadata.
+* Remove the duplicate release workflow and move project admin JavaScript into a dedicated asset.
+
 = 1.2.57 =
 * Add background AI GitHub analysis with stage-based progress, a live progress bar and a completion/error message directly below it.
 * Populate the generated Ukrainian/English product and mailing fields in the open project editor when analysis completes.
@@ -24,7 +34,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.56
+Stable tag: 1.2.58
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
