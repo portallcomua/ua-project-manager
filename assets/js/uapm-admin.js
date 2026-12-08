@@ -408,7 +408,7 @@
         var button = form.querySelector('[type="submit"]');
         if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
         var data = new FormData(form);
-        fetch(form.action, {method:'POST',body:data,credentials:'same-origin',redirect:'follow',headers:{'X-Requested-With':'XMLHttpRequest'}})
+        fetch(isProject && typeof ajaxurl !== 'undefined' ? ajaxurl : form.action, {method:'POST',body:data,credentials:'same-origin',redirect:'follow',headers:{'X-Requested-With':'XMLHttpRequest'}})
             .then(function(response){
                 if (isProject) {
                     return response.text().then(function(raw){
