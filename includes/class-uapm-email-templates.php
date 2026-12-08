@@ -119,7 +119,12 @@ class UAPM_Email_Templates {
         if (!$project) return false;
 
         $title = (string) UAPM_Projects::get_meta($project_id, 'promo_title', '');
-        if ($title === '') $title = $project->name;
+        if ($title === '') {
+            $suffix = isset($project->project_type) && $project->project_type === 'wordpress'
+                ? ' — плагін для WordPress'
+                : ' — проєкт UAServer';
+            $title = $project->name . $suffix;
+        }
         $title_en = (string) UAPM_Projects::get_meta($project_id, 'promo_title_en', $project->name . ' — WordPress plugin');
         $short = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
         $mailing_text = (string) UAPM_Projects::get_meta($project_id, 'mailing_text', '');
