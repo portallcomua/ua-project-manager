@@ -283,6 +283,28 @@ final class UAPM_Product_Pages {
         return wp_kses_post($template);
     }
 
+    private static function cleanup_duplicate_generated_pages($project_id, $keep_page_id) {
+        $pages = get_posts(array(
+            'post_type' => 'page',
+            'post_status' => array('publish', 'draft', 'pending', 'private', 'trash'),
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'meta_value' => absint($project_id),
+            'no_found_rows' => true,
+        ));
+        foreach ((array) $pages as $duplicate_id) {
+            $duplicate_id = absint($duplicate_id);
+            if (!$duplicate_id || $duplicate_id === absint($keep_page_id)) continue;
+            if (get_post_meta($duplicate_id, '_uapm_generated_by', true) !== 'ua-project-manager') continue;
+            $stored_hash = (string) get_post_meta($duplicate_id, '_uapm_generated_content_hash', true);
+            $current_hash = hash('sha256', (string) get_post_field('post_content', $duplicate_id));
+            if ($stored_hash !== '' && hash_equals($stored_hash, $current_hash)) {
+                wp_delete_post($duplicate_id, true);
+            }
+        }
+    }
+
     private static function sync_project_promo_banner($project_id) {
         if (!class_exists('UAPM_Advertising') || !class_exists('UAPM_Projects')) return;
         $project = UAPM_Projects::get($project_id);
@@ -377,6 +399,7 @@ final class UAPM_Product_Pages {
                 update_post_meta($page_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $page_id)));
             }
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
+            self::cleanup_duplicate_generated_pages($project_id, $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
             self::sync_project_promo_banner($project_id);
         if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
@@ -421,6 +444,7 @@ final class UAPM_Product_Pages {
         update_post_meta($saved_id, '_uapm_generated_by', 'ua-project-manager');
         if (!$preserve_manual_page) update_post_meta($saved_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $saved_id)));
         UAPM_Projects::save_meta($project_id, 'product_page_id', absint($saved_id));
+        self::cleanup_duplicate_generated_pages($project_id, absint($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($saved_id));
         self::sync_project_promo_banner($project_id);
         UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
