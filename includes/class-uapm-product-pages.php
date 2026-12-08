@@ -45,14 +45,17 @@ final class UAPM_Product_Pages {
         if (is_array($cached)) {
             return $cached;
         }
+        $github_settings = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $release_headers = array(
+            'Accept' => 'application/vnd.github+json',
+            'User-Agent' => 'UA-Project-Manager-Product-Pages',
+            'X-GitHub-Api-Version' => '2022-11-28',
+        );
+        if (!empty($github_settings['token'])) $release_headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_settings['token']);
         $response = wp_remote_get('https://api.github.com/repos/' . $repository . '/releases/latest', array(
             'timeout' => 15,
             'redirection' => 2,
-            'headers' => array(
-                'Accept' => 'application/vnd.github+json',
-                'User-Agent' => 'UA-Project-Manager-Product-Pages',
-                'X-GitHub-Api-Version' => '2022-11-28',
-            ),
+            'headers' => $release_headers,
         ));
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
             return array();
