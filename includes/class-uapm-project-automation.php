@@ -157,7 +157,7 @@ final class UAPM_Project_Automation {
         if (!current_user_can('manage_options') || !class_exists('UAPM_Projects')) return;
         $token = self::github_write_token();
         $token_hash = $token ? md5($token) : 'no-token';
-        if (get_option('uapm_project_assets_migration') === '1.0.0'
+        if (get_option('uapm_project_assets_migration') === '1.0.1'
             && get_option('uapm_project_assets_migration_token_hash') === $token_hash) return;
         if (wp_next_scheduled('uapm_process_project_assets_queue')) return;
         $ids = array();
@@ -170,7 +170,7 @@ final class UAPM_Project_Automation {
         if ($ids) {
             wp_schedule_single_event(time() + 5, 'uapm_process_project_assets_queue');
         } else {
-            update_option('uapm_project_assets_migration', '1.0.0', false);
+            update_option('uapm_project_assets_migration', '1.0.1', false);
         }
     }
 
