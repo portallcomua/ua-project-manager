@@ -134,7 +134,7 @@ function cmsf_rate_limit_record($count = 1) {
         'day_count' => $st['day_count'] + max(1, (int)$count),
     ], false);
     if (class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_record'))) {
-        UAPM_Settings::mail_rate_limit_record();
+        UAPM_Settings::mail_rate_limit_record($count);
     }
 }
 
