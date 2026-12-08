@@ -468,6 +468,22 @@ class UAPM_Mailings {
             }
         }
 
+        if ($saved_templates) {
+            $sort_key = static function ($value) {
+                $value = function_exists('mb_strtolower') ? mb_strtolower((string) $value, 'UTF-8') : strtolower((string) $value);
+                return strtr($value, array(
+                    'а'=>'a','б'=>'b','в'=>'v','г'=>'h','ґ'=>'g','д'=>'d','е'=>'e','є'=>'ye',
+                    'ж'=>'zh','з'=>'z','и'=>'y','і'=>'i','ї'=>'yi','й'=>'y','к'=>'k','л'=>'l',
+                    'м'=>'m','н'=>'n','о'=>'o','п'=>'p','р'=>'r','с'=>'s','т'=>'t','у'=>'u',
+                    'ф'=>'f','х'=>'kh','ц'=>'ts','ч'=>'ch','ш'=>'sh','щ'=>'shch','ь'=>'',
+                    'ю'=>'yu','я'=>'ya'
+                ));
+            };
+            uasort($saved_templates, static function ($a, $b) use ($sort_key) {
+                return strnatcasecmp($sort_key($a['label'] ?? ''), $sort_key($b['label'] ?? ''));
+            });
+        }
+
         echo '<div class="wrap uapm-admin">';
         if (class_exists('UAPM_Admin')) { UAPM_Admin::render_breadcrumb('Збір і розсилка', 'Розсилки проєктів'); }
         echo '<h1>Розсилки проєктів</h1>';
