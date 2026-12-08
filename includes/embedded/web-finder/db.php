@@ -332,7 +332,7 @@ function cmsf_add_queued($list_id, $domains) {
 
 // ---------- Шаблони ----------
 function cmsf_sync_project_templates() {
-    if (!class_exists('\\\\UAPM_Email_Templates')) return;
+    if (!class_exists('\\UAPM_Email_Templates')) return;
     $project_templates = \\UAPM_Email_Templates::get_all();
     if (!is_array($project_templates)) return;
 
