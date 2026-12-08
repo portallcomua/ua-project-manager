@@ -559,6 +559,13 @@ final class UAPM_Code_Inspector {
         if (!is_array($state) || !hash_equals((string) ($state['job_id'] ?? ''), $job_id)) {
             wp_send_json_error(array('message' => 'Стан AI-аналізу не знайдено. Оновіть сторінку.'), 404);
         }
+        // Drive queued work from the polling request as a fallback when WP-Cron is
+        // disabled or the host blocks loopback requests. WP-Cron remains a backup.
+        if (($state['status'] ?? '') === 'queued') {
+            self::process_ai_marketing_job($user_id, absint($state['project_id'] ?? 0), $job_id);
+            $state = get_transient('uapm_ai_marketing_job_' . $user_id);
+            if (!is_array($state)) wp_send_json_error(array('message' => 'Не вдалося отримати стан AI-аналізу.'), 500);
+        }
         if (($state['status'] ?? '') === 'completed') {
             $project_id = absint($state['project_id'] ?? 0);
             $fields = array();
@@ -571,8 +578,22 @@ final class UAPM_Code_Inspector {
     }
 
     public static function process_ai_marketing_job($user_id, $project_id, $job_id) {
-        $state = get_transient('uapm_ai_marketing_job_' . absint($user_id));
-        if (!is_array($state) || !hash_equals((string) ($state['job_id'] ?? ''), (string) $job_id) || ($state['status'] ?? '') !== 'queued') return;
+        @set_time_limit(180);
+        $user_id = absint($user_id);
+        $lock_key = 'uapm_ai_marketing_lock_' . $user_id;
+        $existing_lock = get_option($lock_key, array());
+        if (is_array($existing_lock) && !empty($existing_lock['started']) && (int) $existing_lock['started'] < time() - 300) {
+            delete_option($lock_key);
+        } elseif (is_array($existing_lock) && !empty($existing_lock['job_id'])) {
+            return;
+        }
+        if (!add_option($lock_key, array('job_id' => (string) $job_id, 'started' => time()), '', false)) return;
+
+        $state = get_transient('uapm_ai_marketing_job_' . $user_id);
+        if (!is_array($state) || !hash_equals((string) ($state['job_id'] ?? ''), (string) $job_id) || ($state['status'] ?? '') !== 'queued') {
+            delete_option($lock_key);
+            return;
+        }
         self::update_ai_job_state($user_id, $job_id, array('status' => 'running', 'progress' => 8, 'message' => 'Підготовка аналізу…'));
         $result = self::generate_project_marketing($project_id, $job_id, $user_id);
         if (is_wp_error($result)) {
@@ -580,6 +601,7 @@ final class UAPM_Code_Inspector {
             return;
         }
         self::update_ai_job_state($user_id, $job_id, array('status' => 'completed', 'progress' => 100, 'files' => absint($result['files'] ?? 0), 'model' => sanitize_text_field($result['model'] ?? ''), 'message' => 'Готово. Проаналізовано ' . absint($result['files'] ?? 0) . ' файлів GitHub. Опис, переваги PRO та рекламні матеріали збережено.'));
+        delete_option($lock_key);
     }
 
     /**
@@ -596,7 +618,9 @@ final class UAPM_Code_Inspector {
         if (is_wp_error($snapshot)) return $snapshot;
         if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 42, 'message' => 'Файли GitHub отримано (' . absint($snapshot['files']) . '). Підготовка контексту для AI…'));
         $prompt = "Проаналізуй вихідний код програмного продукту нижче. Визнач його реальну платформу (WordPress, Android, Windows, Web/PWA або інша) за файлами репозиторію. Створи український опис для сторінки продукту та повноцінні рекламні матеріали ДВОМА мовами: українською й англійською. Сторінка сайту залишається українською. Не вигадуй функцій, інтеграцій, гарантій або PRO-можливостей, яких не підтверджує код. Якщо розділення Free/PRO неочевидне, прямо познач це, не домислюй. Рекламні тексти мають бути професійними, без емодзі, зрозумілими користувачу відповідного продукту. promo_title — точна назва проєкту, тире та коротка суть; promo_short — короткий український опис сторінки; product_description — структурований HTML-фрагмент українською; pro_benefits — підтверджені кодом переваги PRO; mailing_subject — тема українського листа; mailing_text — готовий український рекламний текст; promo_title_en — англійська назва й коротка суть; mailing_subject_en — тема англійського листа; mailing_text_en — повний англійський рекламний текст; pro_benefits_en — масив переваг PRO англійською. Обидва листи мають пояснювати призначення продукту, описувати переваги PRO та містити заклики перейти на сторінку продукту й завантажити PRO. Поверни лише JSON з полями: promo_title, promo_short, product_description, pro_benefits, mailing_subject, mailing_text, promo_title_en, mailing_subject_en, mailing_text_en, pro_benefits_en. Назва проєкту: " . $project->name . ". Тип проєкту: " . sanitize_text_field($project->project_type ?? "other") . ". Поточний опис: " . $project->description . ". Репозиторій: " . $snapshot['repository'] . " branch " . $snapshot['branch'] . ". Проаналізовано файлів: " . $snapshot['files'] . ". Джерельний код:\\n" . $snapshot['source'];
-        $model = !empty($settings['openai_model']) ? sanitize_text_field($settings['openai_model']) : 'gpt-6.2-astra';
+        $model = !empty($settings['openai_model']) && $settings['openai_model'] !== 'gpt-6.2-astra'
+            ? sanitize_text_field($settings['openai_model'])
+            : 'gpt-4o-mini';
         if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 58, 'message' => 'AI аналізує функції, Free/PRO та формує тексти…'));
         $response = wp_remote_post('https://api.openai.com/v1/responses', array(
             'timeout' => 90,
