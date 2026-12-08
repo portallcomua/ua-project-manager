@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: uapm-release-zip-publish
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   package:
