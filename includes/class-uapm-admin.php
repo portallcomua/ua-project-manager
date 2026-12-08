@@ -1546,6 +1546,12 @@ JS;
         $product_page_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '') : '';
         echo '<div class="uapm-field"><label for="uapm-product-page-url">' . esc_html(self::t('Посилання на сторінку проєкту на сайті (створюється автоматично)', 'Project page on website (generated automatically)')) . '</label><input type="url" id="uapm-product-page-url" class="large-text" readonly value="' . esc_attr($product_page_url) . '" placeholder="З’явиться після синхронізації з GitHub">';
         if ($product_page_url) echo '<p><a href="' . esc_url($product_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку проєкту</a></p>';
+        if ($project_id) {
+            $sync_status = (string) UAPM_Projects::get_meta($project_id, 'project_sync_status', '');
+            $page_status = (string) UAPM_Projects::get_meta($project_id, 'product_page_generation_status', '');
+            if ($sync_status !== '') echo '<p class="description"><strong>Автоматизація:</strong> ' . esc_html($sync_status) . '</p>';
+            if ($page_status !== '') echo '<p class="description"><strong>Сторінка продукту:</strong> ' . esc_html($page_status) . '</p>';
+        }
         echo '</div>';
 
 
