@@ -20,6 +20,23 @@ final class UAPM_Project_Automation {
         add_action('uapm_project_updated', array(__CLASS__, 'on_project_saved'), 30, 2);
     }
 
+    public static function sync_project_menu($project_id) {
+        if (!class_exists('UAPM_Projects')) return;
+        $project_id = absint($project_id);
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) return;
+        $posts = get_posts(array(
+            'post_type' => 'post',
+            'post_status' => array('draft', 'pending', 'private', 'publish'),
+            'posts_per_page' => 1,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'meta_value' => $project_id,
+            'no_found_rows' => true,
+        ));
+        if ($posts) self::sync_menu_items($project, absint($posts[0]));
+    }
+
     public static function on_project_saved($project_id, $data = array()) {
         $project_id = absint($project_id);
         if (!$project_id || !class_exists('UAPM_Projects')) {
@@ -166,6 +183,7 @@ final class UAPM_Project_Automation {
         if ($project_id) {
             if (self::github_write_token()) self::ensure_github_assets($project_id);
             self::ensure_project_default_banner($project_id);
+            self::sync_project_menu($project_id);
         }
         update_option('uapm_project_assets_migration_queue', $queue, false);
         if ($queue) {
