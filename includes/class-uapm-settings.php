@@ -188,6 +188,11 @@ if (!class_exists('UAPM_Settings')) {
             if ($day_count >= absint($settings['mail_daily_limit'])) {
                 return new WP_Error('uapm_mail_day_limit', 'Досягнуто денний ліміт відправлення листів.');
             }
+            $last_sent = absint($usage['last_sent'] ?? 0);
+            $interval = min(3600, max(10, absint($settings['mail_interval_seconds'] ?? 60)));
+            if ($last_sent && (time() - $last_sent) < $interval) {
+                return new WP_Error('uapm_mail_interval', 'Ще не минув заданий інтервал між листами.');
+            }
             return true;
         }
 
