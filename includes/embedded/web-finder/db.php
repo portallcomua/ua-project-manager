@@ -184,6 +184,16 @@ function cmsf_settings() {
     if (($merged['reply_to'] ?? '') === '') {
         $merged['reply_to'] = $merged['from_email'];
     }
+    // UPM owns the single sender identity and global pacing for every mailing module.
+    if (class_exists('UAPM_Settings')) {
+        $global = UAPM_Settings::get_all();
+        $merged['from_email'] = sanitize_email($global['mail_from_email'] ?? 'support@uaserver.pp.ua');
+        $merged['from_name'] = sanitize_text_field($global['mail_from_name'] ?? 'UAServer');
+        $merged['reply_to'] = sanitize_email($global['mail_reply_to'] ?? $merged['from_email']);
+        $merged['delay'] = absint($global['mail_interval_seconds'] ?? 60);
+        $merged['hourly_email_limit'] = absint($global['mail_hourly_limit'] ?? 30);
+        $merged['daily_email_limit'] = absint($global['mail_daily_limit'] ?? 200);
+    }
     return $merged;
 }
 
