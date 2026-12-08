@@ -339,6 +339,7 @@
         var form = uploadButton.closest('form');
         if (!form || uploadButton.disabled) return;
         var data = new FormData(form);
+        if (isProject) data.append('uapm_ajax', '1');
         data.set('action', 'uapm_upload_project_screenshots');
         uploadButton.disabled = true;
         var oldText = uploadButton.textContent;
@@ -409,14 +410,24 @@
         if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
         var data = new FormData(form);
         var requestUrl = isProject
-            ? (window.uapmAdminConfig && window.uapmAdminConfig.ajaxUrl ? window.uapmAdminConfig.ajaxUrl : '')
+            ? (window.uapmAdminConfig && window.uapmAdminConfig.ajaxUrl ? window.uapmAdminConfig.ajaxUrl : (window.ajaxurl || ''))
             : form.action;
         if (!requestUrl) {
             addMessage(box, 'WordPress не передав адресу admin-ajax.php. Оновіть сторінку адміністратора та повторіть спробу.', 'error');
             if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти'; }
             return;
         }
-        fetch(requestUrl, {method:'POST',body:data,credentials:'same-origin',redirect:'follow',headers:{'X-Requested-With':'XMLHttpRequest'}})
+        var actualRequestUrl = requestUrl;
+        var requestOptions = {method:'POST',body:data,credentials:'same-origin',redirect:'follow',headers:{'X-Requested-With':'XMLHttpRequest'}};
+        fetch(requestUrl, requestOptions).then(function(response){
+            // Some hosts return 404 for admin-ajax.php while admin-post.php remains available.
+            // The same authenticated handler supports both endpoints and returns JSON for this request.
+            if (isProject && response.status === 404 && form.action && form.action !== requestUrl) {
+                actualRequestUrl = form.action;
+                return fetch(form.action, requestOptions);
+            }
+            return response;
+        }).then(function(response){
             .then(function(response){
                 if (isProject) {
                     return response.text().then(function(raw){
@@ -425,9 +436,9 @@
                         if (!response.ok || !payload || !payload.success) {
                             var message = payload && payload.data && payload.data.message
                                 ? payload.data.message
-                                : (raw && raw.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 280))
+                                : (raw && raw.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 280))
                                     || 'Сервер не підтвердив збереження. Оновіть форму та повторіть спробу.';
-                            throw new Error(message + ' (HTTP ' + response.status + ')');
+                            throw new Error(message + ' (HTTP ' + response.status + '; ' + actualRequestUrl + ')');
                         }
                         return payload;
                     });
