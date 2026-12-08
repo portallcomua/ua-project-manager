@@ -287,7 +287,7 @@ final class UAPM_Product_Pages {
         $release_download_url = !empty($release['release_url']) ? $release['release_url'] : 'https://github.com/' . $repository . '/releases';
         $tracked_button_ids = array();
         if (class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
-            $tracked_button_ids = \\UAPM\\ClickCounter\\UACC_Embedded::sync_project_download_buttons(
+            $tracked_button_ids = \UAPM\ClickCounter\UACC_Embedded::sync_project_download_buttons(
                 $project_id,
                 $project->name,
                 $free_download ?: $release_download_url,
@@ -729,7 +729,7 @@ final class UAPM_Product_Pages {
         $logo_url = self::project_logo_url($project);
         $asset_status = (string) UAPM_Projects::get_meta($project_id, 'github_asset_sync_status', '');
         $page_status = (string) UAPM_Projects::get_meta($project_id, 'product_page_generation_status', '');
-        $tracked_buttons = class_exists('\\UAPM\\ClickCounter\\UACC_Embedded') ? \\UAPM\\ClickCounter\\UACC_Embedded::get_project_buttons($project_id) : array();
+        $tracked_buttons = class_exists('\\UAPM\\ClickCounter\\UACC_Embedded') ? \UAPM\ClickCounter\UACC_Embedded::get_project_buttons($project_id) : array();
         echo '<div class="uapm-form" style="margin-top:16px">';
         echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
         if ($logo_url) echo '<p><img src="' . esc_url($logo_url) . '" alt="' . esc_attr($project->name) . '" style="width:96px;height:96px;object-fit:contain;border:1px solid #dcdcde;border-radius:12px;padding:6px;background:#fff"> <a href="' . esc_url($logo_url) . '" target="_blank" rel="noopener noreferrer">Логотип у GitHub</a></p>';
