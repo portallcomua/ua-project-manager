@@ -1,6 +1,8 @@
 === UA Project Manager ===
 
-= 1.2.55 =
+= 1.2.56 =
+* Make project saves return immediately after database persistence; queue GitHub asset checks, product page generation, menus, banners and email templates in WP-Cron to avoid remote API timeouts blocking saves.
+* Display the queued synchronization status while keeping the editor open.
 * Extend the throttled migration to regenerate every existing project product page, refresh download buttons and rebuild its Ukrainian/English mailing templates after GitHub assets are prepared.
 
 * Prevent optional GitHub/page/marketing sync failures from masking a successful project database save; return clear nonce and validation errors to the editor.
@@ -17,7 +19,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.55
+Stable tag: 1.2.56
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
