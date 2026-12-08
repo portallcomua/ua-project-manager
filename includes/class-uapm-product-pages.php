@@ -128,6 +128,12 @@ final class UAPM_Product_Pages {
             $free_url = '';
             $pro_url = $pro_url ?: self::asset_url($repository, $assets, array('ua-backup-pro.zip', 'ua-backup-pro-pro.zip'));
             $pro_url = $pro_url ?: 'https://github.com/portallcomua/ua-backup-pro/releases/latest/download/ua-backup-pro.zip';
+        } elseif ($repo_slug === 'ai-mass-article-creator') {
+            // The repository's release workflow publishes this exact case-sensitive ZIP name.
+            $free_url = $free_url ?: self::asset_url($repository, $assets, array('Ai-mass-article-creator.zip'));
+            $free_url = $free_url ?: 'https://github.com/portallcomua/Ai-mass-article-creator/releases/latest/download/Ai-mass-article-creator.zip';
+            // Only expose a PRO archive when the release actually contains one.
+            $pro_url = self::asset_url($repository, $assets, array('Ai-mass-article-creator-pro.zip', 'ai-mass-article-creator-pro.zip'));
         } elseif (in_array($repo_slug, array('ua-forms', 'ua-admin-menu'), true)) {
             $free_url = $free_url ?: 'https://github.com/' . $repository . '/releases/latest/download/' . rawurlencode($repo_slug . '.zip');
             $pro_url = $pro_url ?: 'https://github.com/' . $repository . '/releases/latest/download/' . rawurlencode($repo_slug . '-pro.zip');
