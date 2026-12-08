@@ -1,5 +1,4 @@
 name: Automatic plugin release
-# Refresh the latest package with the current product-page and mailing code
 
 on:
   workflow_dispatch:
@@ -17,6 +16,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: ua-project-manager-release
+  cancel-in-progress: true
 
 jobs:
   release:
@@ -42,27 +45,6 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Check whether release ZIP files are already published
-        id: release_check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -e
-          TAG="${{ steps.meta.outputs.tag }}"
-          if gh release view "$TAG" --json assets --jq '.assets[].name' > release-assets.txt 2>/dev/null; then
-            if grep -Fxq 'ua-project-manager.zip' release-assets.txt && grep -Fxq "ua-project-manager-${{ steps.meta.outputs.version }}.zip" release-assets.txt; then
-              echo "complete=true" >> "$GITHUB_OUTPUT"
-              echo "Both ZIP files already exist in $TAG; nothing to upload."
-            else
-              echo "complete=false" >> "$GITHUB_OUTPUT"
-              echo "Release $TAG exists but one or more ZIP files are missing; they will be added."
-            fi
-          else
-            echo "complete=false" >> "$GITHUB_OUTPUT"
-            echo "Release $TAG does not exist yet; it will be created."
-          fi
-
       - name: Check PHP syntax
         shell: bash
         run: |
@@ -70,7 +52,6 @@ jobs:
           find . -path './.git' -prune -o -type f -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Build installable ZIP files
-        if: steps.release_check.outputs.complete == 'false'
         shell: bash
         run: |
           set -e
@@ -87,8 +68,19 @@ jobs:
           unzip -t "../ua-project-manager-$VERSION.zip"
           cp "../ua-project-manager-$VERSION.zip" ../ua-project-manager.zip
 
+      - name: Point the version tag at the exact source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -e
+          TAG="${{ steps.meta.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG" --force
+
       - name: Create or update GitHub release
-        if: steps.release_check.outputs.complete == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
@@ -97,8 +89,8 @@ jobs:
           body: |
             UA Project Manager ${{ steps.meta.outputs.version }}
 
-            Automatically built installable WordPress plugin ZIP.
-            PHP syntax and ZIP integrity checks completed.
+            Automatically built from source commit ${{ github.sha }}.
+            PHP 7.4 syntax and ZIP integrity checks completed.
           files: |
             ua-project-manager-${{ steps.meta.outputs.version }}.zip
             ua-project-manager.zip
@@ -106,7 +98,6 @@ jobs:
           overwrite_files: true
 
       - name: Upload build artifact
-        if: steps.release_check.outputs.complete == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: ua-project-manager-${{ steps.meta.outputs.version }}
