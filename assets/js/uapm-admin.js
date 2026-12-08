@@ -263,6 +263,7 @@
             .then(function(res){
                 if (!res.success) throw new Error(res.data && res.data.message ? res.data.message : 'Не вдалося запустити AI-аналіз.');
                 var jobId = res.data.job_id;
+                var pollFailures = 0;
                 function poll(){
                     var pollData = new FormData();
                     pollData.append('action', 'uapm_poll_ai_marketing');
@@ -272,6 +273,7 @@
                         .then(function(r){return r.json();})
                         .then(function(status){
                             if (!status.success) throw new Error(status.data && status.data.message ? status.data.message : 'Не вдалося отримати стан аналізу.');
+                            pollFailures = 0;
                             var state = status.data;
                             bar.value = Math.max(0, Math.min(100, parseInt(state.progress || 0, 10)));
                             message.textContent = state.message || 'Аналіз триває…';
@@ -309,9 +311,15 @@
                             }
                         })
                         .catch(function(err){
+                            pollFailures++;
+                            if (pollFailures <= 3) {
+                                message.textContent = 'Тимчасова помилка з’єднання. Повторна перевірка стану (' + pollFailures + '/3)…';
+                                window.setTimeout(poll, 1800 * pollFailures);
+                                return;
+                            }
                             aiButton.disabled = false;
                             aiButton.textContent = originalText;
-                            message.textContent = 'Помилка: ' + (err.message || err);
+                            message.textContent = 'Помилка: ' + (err.message || err) + ' Натисніть кнопку аналізу, щоб повторити спробу.';
                             bar.classList.add('uapm-ai-progress-error');
                         });
                 }
