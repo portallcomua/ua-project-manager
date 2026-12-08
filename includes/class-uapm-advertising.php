@@ -418,8 +418,15 @@ final class UAPM_Advertising {
             ? !empty($data['adsense_enabled'])
             : !empty($existing['adsense_enabled']);
         $banner_html = self::sanitize_banner_html($data['project_banner_html'] ?? '');
-        $banner_visible = !empty($data['project_banner_visible']) ? 1 : 0;
-        if (trim(wp_strip_all_tags($banner_html)) === '' && $project) {
+        $existing_banner_html = self::sanitize_banner_html($existing['project_banner_html'] ?? '');
+        $existing_banner_auto = !empty($existing['project_banner_auto']);
+        $banner_visible = array_key_exists('project_banner_visible', $data)
+            ? (!empty($data['project_banner_visible']) ? 1 : 0)
+            : (!empty($existing['project_banner_visible']) ? 1 : 0);
+        $banner_auto = 0;
+        $should_generate_banner = trim(wp_strip_all_tags($banner_html)) === ''
+            || ($existing_banner_auto && $banner_html === $existing_banner_html);
+        if ($should_generate_banner && $project) {
             $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
             $target_url = $page_url !== '' ? $page_url : 'https://uaserver.pp.ua/';
             $logo = !empty($project->logo_url)
@@ -432,13 +439,15 @@ final class UAPM_Advertising {
                 . ($description !== '' ? '<span style="display:block;font-size:13px;color:#475569;margin-top:4px">' . esc_html(wp_trim_words($description, 22)) . '</span>' : '')
                 . '<a href="' . esc_url($target_url) . '" style="display:inline-block;margin-top:8px;font-weight:600">Дізнатися більше</a></div></div>';
             $banner_html = self::sanitize_banner_html($banner_html);
-            $banner_visible = 1;
+            $banner_auto = 1;
+            if (!array_key_exists('project_banner_visible', $data) && empty($existing['project_banner_html'])) $banner_visible = 1;
         }
         $all[$project_id] = array(
             'all_projects_url' => esc_url_raw($data['all_projects_url'] ?? ($existing['all_projects_url'] ?? 'https://uaserver.pp.ua/')),
             'all_projects_visible' => !empty($data['all_projects_visible']) ? 1 : 0,
             'project_banner_html' => $banner_html,
             'project_banner_visible' => $banner_visible,
+            'project_banner_auto' => $banner_auto,
             'ads_available' => !empty($data['ads_available']) ? 1 : 0,
             'adsense_enabled' => ($adsense_requested && self::supports_adsense_project($project_type)) ? 1 : 0,
         );
