@@ -43,6 +43,10 @@ Main capabilities:
 * Automatically create tracked FREE/PRO download buttons and embed them on project pages.
 * Create a branded SVG project icon in each linked GitHub repository when a write-enabled GitHub token is configured.
 * Create a screenshots folder guide in GitHub; real product screenshots remain sourced from the actual app interface.
+* Add a WordPress Media Library multi-select uploader that pushes real screenshots to each linked GitHub repository and shows screenshot previews in the project form.
+* Refresh generated published product pages only when their content has not been manually edited; preserve manually edited pages.
+* Keep auto-generated project promotion banners synchronized with the product page URL while preserving custom banners and visibility settings.
+* Reuse the shared GitHub API token for release metadata, logos, screenshots and repository writes.
 * Automatically create a default project promotion banner and show its preview in the project form.
 * Add permanent project deletion from the archive only, cleaning linked pages, menus, buttons and project-owned records while preserving payment/customer/license history.
 
