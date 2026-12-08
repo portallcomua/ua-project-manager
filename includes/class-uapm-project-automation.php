@@ -38,12 +38,18 @@ final class UAPM_Project_Automation {
         self::sync_menu_items($project, !empty($posts) ? absint($posts[0]) : 0);
     }
 
-    public static function on_project_saved($project_id, $data = array()) {
+    public static function prepare_project_assets($project_id) {
+        $project_id = absint($project_id);
+        if (!$project_id || !class_exists('UAPM_Projects')) return;
+        self::ensure_github_assets($project_id);
+    }
+
+    public static function on_project_saved($project_id, $data = array(), $assets_prepared = false) {
         $project_id = absint($project_id);
         if (!$project_id || !class_exists('UAPM_Projects')) {
             return;
         }
-        self::ensure_github_assets($project_id);
+        if (!$assets_prepared) self::ensure_github_assets($project_id);
         if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
             UAPM_Email_Templates::save_project_template($project_id);
         }
