@@ -166,10 +166,15 @@ final class UAPM_Project_Automation {
         if (get_option('uapm_project_assets_migration') === '1.0.1'
             && get_option('uapm_project_assets_migration_token_hash') === $token_hash) return;
         if (wp_next_scheduled('uapm_process_project_assets_queue')) return;
+
         $ids = array();
-        $projects = UAPM_Projects::get_all(array('limit' => 500, 'orderby' => 'id', 'order' => 'ASC'));
-        foreach ((array) $projects as $project) {
-            if (($project->status ?? '') !== 'archived') $ids[] = absint($project->id);
+        $total = UAPM_Projects::count();
+        for ($offset = 0; $offset < $total; $offset += 500) {
+            $projects = UAPM_Projects::get_all(array('limit' => 500, 'offset' => $offset, 'orderby' => 'id', 'order' => 'ASC'));
+            if (!$projects) break;
+            foreach ((array) $projects as $project) {
+                if (($project->status ?? '') !== 'archived') $ids[] = absint($project->id);
+            }
         }
         update_option('uapm_project_assets_migration_token_hash', $token_hash, false);
         update_option('uapm_project_assets_migration_queue', $ids, false);
@@ -177,6 +182,7 @@ final class UAPM_Project_Automation {
             wp_schedule_single_event(time() + 5, 'uapm_process_project_assets_queue');
         } else {
             update_option('uapm_project_assets_migration', '1.0.1', false);
+            update_option('uapm_project_automation_migration', self::MIGRATION_VERSION, false);
         }
     }
 
@@ -200,52 +206,45 @@ final class UAPM_Project_Automation {
     public static function process_assets_migration() {
         $queue = get_option('uapm_project_assets_migration_queue', array());
         if (!is_array($queue) || !$queue) {
-            update_option('uapm_project_assets_migration', '1.0.0', false);
+            update_option('uapm_project_assets_migration', '1.0.1', false);
+            update_option('uapm_project_automation_migration', self::MIGRATION_VERSION, false);
             delete_option('uapm_project_assets_migration_queue');
             return;
         }
+
         $project_id = absint(array_shift($queue));
         if ($project_id) {
-            if (self::github_write_token()) self::ensure_github_assets($project_id);
-            self::ensure_project_default_banner($project_id);
-            self::sync_project_menu($project_id);
+            $project = UAPM_Projects::get($project_id);
+            if ($project && ($project->status ?? '') !== 'archived') {
+                try {
+                    self::on_project_saved($project_id, (array) $project);
+                } catch (Throwable $error) {
+                    UAPM_Projects::save_meta($project_id, 'project_automation_status', $error->getMessage());
+                }
+                self::ensure_project_default_banner($project_id);
+                self::sync_project_menu($project_id);
+            }
         }
+
         update_option('uapm_project_assets_migration_queue', $queue, false);
         if ($queue) {
             wp_schedule_single_event(time() + 10, 'uapm_process_project_assets_queue');
         } else {
-            update_option('uapm_project_assets_migration', '1.0.0', false);
+            update_option('uapm_project_assets_migration', '1.0.1', false);
+            update_option('uapm_project_automation_migration', self::MIGRATION_VERSION, false);
             delete_option('uapm_project_assets_migration_queue');
         }
     }
 
     public static function maybe_migrate() {
-        if (!current_user_can('manage_options')) {
+        if (!current_user_can('manage_options')
+            || !class_exists('UAPM_Projects')
+            || get_option('uapm_project_automation_migration') === self::MIGRATION_VERSION) {
             return;
         }
-        if (get_option('uapm_project_automation_migration') === self::MIGRATION_VERSION) {
-            return;
-        }
-        if (!class_exists('UAPM_Projects')) {
-            return;
-        }
-
-        $offset = 0;
-        do {
-            $projects = UAPM_Projects::get_all(array(
-                'limit' => 200,
-                'offset' => $offset,
-                'orderby' => 'id',
-                'order' => 'ASC',
-            ));
-            foreach ((array) $projects as $project) {
-                self::on_project_saved((int) $project->id, (array) $project);
-            }
-            $count = count((array) $projects);
-            $offset += 200;
-        } while ($count === 200);
-
-        update_option('uapm_project_automation_migration', self::MIGRATION_VERSION, false);
+        // Reuse the throttled one-project-per-cron migration queue. Never run
+        // hundreds of GitHub requests and page/template writes in one admin load.
+        self::schedule_assets_migration();
     }
 
     private static function category_id() {
