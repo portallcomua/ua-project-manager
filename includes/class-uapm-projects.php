@@ -313,6 +313,28 @@ final class UAPM_Projects {
             }
         }
 
+        // Remove this project from advertiser campaign associations without deleting
+        // the advertiser's paid campaign or its financial history.
+        $ad_blocks_table = $wpdb->prefix . 'uapm_ad_blocks';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $ad_blocks_table)) === $ad_blocks_table) {
+            $ad_blocks = $wpdb->get_results("SELECT id, project_ids FROM `" . esc_sql($ad_blocks_table) . "`");
+            foreach ((array) $ad_blocks as $block) {
+                $ids = json_decode((string) $block->project_ids, true);
+                if (!is_array($ids) || !in_array($project_id, array_map('intval', $ids), true)) continue;
+                $ids = array_values(array_filter(array_map('intval', $ids), static function ($id) use ($project_id) {
+                    return $id !== $project_id;
+                }));
+                $wpdb->update($ad_blocks_table, array('project_ids' => wp_json_encode($ids)), array('id' => absint($block->id)), array('%s'), array('%d'));
+            }
+        }
+        $asset_queue = get_option('uapm_project_assets_migration_queue', array());
+        if (is_array($asset_queue)) {
+            $asset_queue = array_values(array_filter(array_map('absint', $asset_queue), static function ($id) use ($project_id) {
+                return $id !== $project_id;
+            }));
+            update_option('uapm_project_assets_migration_queue', $asset_queue, false);
+        }
+
         $meta_table = $wpdb->prefix . 'uapm_pro_meta';
         $wpdb->delete($meta_table, array('project_id' => $project_id), array('%d'));
 
