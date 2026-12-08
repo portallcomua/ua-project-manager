@@ -665,7 +665,15 @@ final class UAPM_Code_Inspector {
         if (class_exists('UAPM_Product_Pages') && is_callable(array('UAPM_Product_Pages', 'generate'))) {
             UAPM_Product_Pages::generate($project_id);
         }
-        if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
+        if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
+            UAPM_Email_Templates::save_project_template($project_id);
+        }
+        if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
+            \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+        }
+        if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'schedule_project_sync'))) {
+            UAPM_Project_Automation::schedule_project_sync($project_id);
+        }
         return array('project_id' => $project_id, 'files' => $snapshot['files'], 'model' => $model);
     }
 
