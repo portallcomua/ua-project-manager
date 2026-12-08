@@ -169,8 +169,8 @@ final class UAPM_Project_Automation {
 
         $ids = array();
         $total = UAPM_Projects::count();
-        for ($offset = 0; $offset < $total; $offset += 500) {
-            $projects = UAPM_Projects::get_all(array('limit' => 500, 'offset' => $offset, 'orderby' => 'id', 'order' => 'ASC'));
+        for ($offset = 0; $offset < $total; $offset += 200) {
+            $projects = UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset, 'orderby' => 'id', 'order' => 'ASC'));
             if (!$projects) break;
             foreach ((array) $projects as $project) {
                 if (($project->status ?? '') !== 'archived') $ids[] = absint($project->id);
