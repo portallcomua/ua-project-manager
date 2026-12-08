@@ -20,6 +20,9 @@ final class UAPM_Code_Inspector {
         add_action('admin_post_uapm_generate_project_marketing', array(__CLASS__, 'handle_generate_project_marketing'));
         add_action('admin_post_uapm_generate_all_project_marketing', array(__CLASS__, 'handle_generate_all_project_marketing'));
         add_action('uapm_generate_project_marketing_next', array(__CLASS__, 'process_bulk_marketing_queue'));
+        add_action('wp_ajax_uapm_start_ai_marketing', array(__CLASS__, 'ajax_start_ai_marketing'));
+        add_action('wp_ajax_uapm_poll_ai_marketing', array(__CLASS__, 'ajax_poll_ai_marketing'));
+        add_action('uapm_process_ai_marketing_job', array(__CLASS__, 'process_ai_marketing_job'), 10, 3);
     }
 
     private static function can_inspect() {
@@ -517,19 +520,84 @@ final class UAPM_Code_Inspector {
         return true;
     }
 
+    private static function update_ai_job_state($user_id, $job_id, $changes) {
+        $key = 'uapm_ai_marketing_job_' . absint($user_id);
+        $state = get_transient($key);
+        if (!is_array($state) || !hash_equals((string) ($state['job_id'] ?? ''), (string) $job_id)) return;
+        $state = array_merge($state, (array) $changes);
+        $state['updated_at'] = time();
+        set_transient($key, $state, HOUR_IN_SECONDS);
+    }
+
+    public static function ajax_start_ai_marketing() {
+        if (!self::can_inspect()) wp_send_json_error(array('message' => 'Недостатньо прав для AI-аналізу.'), 403);
+        check_ajax_referer('uapm_generate_project_marketing', 'uapm_ai_nonce');
+        $project_id = absint($_POST['project_id'] ?? 0);
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) wp_send_json_error(array('message' => 'Проєкт не знайдено.'), 404);
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        if (trim((string) ($settings['openai_api_key'] ?? '')) === '') {
+            wp_send_json_error(array('message' => 'Додайте OpenAI API key у UA Project Manager → Налаштування.'), 422);
+        }
+        $user_id = get_current_user_id();
+        $job_id = wp_generate_password(28, false, false);
+        set_transient('uapm_ai_marketing_job_' . $user_id, array(
+            'job_id' => $job_id, 'project_id' => $project_id, 'status' => 'queued',
+            'progress' => 3, 'message' => 'Аналіз поставлено в чергу…', 'started_at' => current_time('mysql'),
+            'files' => 0, 'error' => ''
+        ), HOUR_IN_SECONDS);
+        wp_schedule_single_event(time() + 1, 'uapm_process_ai_marketing_job', array($user_id, $project_id, $job_id));
+        wp_send_json_success(array('job_id' => $job_id, 'status' => 'queued'));
+    }
+
+    public static function ajax_poll_ai_marketing() {
+        if (!self::can_inspect()) wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
+        check_ajax_referer('uapm_ai_marketing_status', 'nonce');
+        $job_id = sanitize_text_field(wp_unslash($_POST['job_id'] ?? ''));
+        $user_id = get_current_user_id();
+        $state = get_transient('uapm_ai_marketing_job_' . $user_id);
+        if (!is_array($state) || !hash_equals((string) ($state['job_id'] ?? ''), $job_id)) {
+            wp_send_json_error(array('message' => 'Стан AI-аналізу не знайдено. Оновіть сторінку.'), 404);
+        }
+        if (($state['status'] ?? '') === 'completed') {
+            $project_id = absint($state['project_id'] ?? 0);
+            $fields = array();
+            foreach (array('promo_title','promo_short','product_description','pro_benefits','mailing_subject','mailing_text','promo_title_en','mailing_subject_en','mailing_text_en','pro_benefits_en') as $field) {
+                $fields[$field] = (string) UAPM_Projects::get_meta($project_id, $field, '');
+            }
+            $state['fields'] = $fields;
+        }
+        wp_send_json_success($state);
+    }
+
+    public static function process_ai_marketing_job($user_id, $project_id, $job_id) {
+        $state = get_transient('uapm_ai_marketing_job_' . absint($user_id));
+        if (!is_array($state) || !hash_equals((string) ($state['job_id'] ?? ''), (string) $job_id) || ($state['status'] ?? '') !== 'queued') return;
+        self::update_ai_job_state($user_id, $job_id, array('status' => 'running', 'progress' => 8, 'message' => 'Підготовка аналізу…'));
+        $result = self::generate_project_marketing($project_id, $job_id, $user_id);
+        if (is_wp_error($result)) {
+            self::update_ai_job_state($user_id, $job_id, array('status' => 'failed', 'progress' => 100, 'error' => $result->get_error_message(), 'message' => 'Аналіз не завершено: ' . $result->get_error_message()));
+            return;
+        }
+        self::update_ai_job_state($user_id, $job_id, array('status' => 'completed', 'progress' => 100, 'files' => absint($result['files'] ?? 0), 'model' => sanitize_text_field($result['model'] ?? ''), 'message' => 'Готово. Проаналізовано ' . absint($result['files'] ?? 0) . ' файлів GitHub. Опис, переваги PRO та рекламні матеріали збережено.'));
+    }
+
     /**
      * Ask OpenAI to generate factual product copy from the selected repository source.
      */
-    public static function generate_project_marketing($project_id) {
+    public static function generate_project_marketing($project_id, $job_id = '', $job_user_id = 0) {
         $project = UAPM_Projects::get(absint($project_id));
         if (!$project) return new WP_Error('uapm_ai_project', 'Проєкт не знайдено.');
         $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
         $api_key = isset($settings['openai_api_key']) ? trim((string) $settings['openai_api_key']) : '';
         if ($api_key === '') return new WP_Error('uapm_ai_key', 'Спочатку додайте OpenAI API key у UA Project Manager → Налаштування.');
+        if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 15, 'message' => 'Підключення до GitHub та отримання списку файлів…'));
         $snapshot = self::github_source_snapshot($project);
         if (is_wp_error($snapshot)) return $snapshot;
+        if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 42, 'message' => 'Файли GitHub отримано (' . absint($snapshot['files']) . '). Підготовка контексту для AI…'));
         $prompt = "Проаналізуй вихідний код програмного продукту нижче. Визнач його реальну платформу (WordPress, Android, Windows, Web/PWA або інша) за файлами репозиторію. Створи український опис для сторінки продукту та повноцінні рекламні матеріали ДВОМА мовами: українською й англійською. Сторінка сайту залишається українською. Не вигадуй функцій, інтеграцій, гарантій або PRO-можливостей, яких не підтверджує код. Якщо розділення Free/PRO неочевидне, прямо познач це, не домислюй. Рекламні тексти мають бути професійними, без емодзі, зрозумілими користувачу відповідного продукту. promo_title — точна назва проєкту, тире та коротка суть; promo_short — короткий український опис сторінки; product_description — структурований HTML-фрагмент українською; pro_benefits — підтверджені кодом переваги PRO; mailing_subject — тема українського листа; mailing_text — готовий український рекламний текст; promo_title_en — англійська назва й коротка суть; mailing_subject_en — тема англійського листа; mailing_text_en — повний англійський рекламний текст; pro_benefits_en — масив переваг PRO англійською. Обидва листи мають пояснювати призначення продукту, описувати переваги PRO та містити заклики перейти на сторінку продукту й завантажити PRO. Поверни лише JSON з полями: promo_title, promo_short, product_description, pro_benefits, mailing_subject, mailing_text, promo_title_en, mailing_subject_en, mailing_text_en, pro_benefits_en. Назва проєкту: " . $project->name . ". Тип проєкту: " . sanitize_text_field($project->project_type ?? "other") . ". Поточний опис: " . $project->description . ". Репозиторій: " . $snapshot['repository'] . " branch " . $snapshot['branch'] . ". Проаналізовано файлів: " . $snapshot['files'] . ". Джерельний код:\\n" . $snapshot['source'];
         $model = !empty($settings['openai_model']) ? sanitize_text_field($settings['openai_model']) : 'gpt-6.2-astra';
+        if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 58, 'message' => 'AI аналізує функції, Free/PRO та формує тексти…'));
         $response = wp_remote_post('https://api.openai.com/v1/responses', array(
             'timeout' => 90,
             'redirection' => 1,
@@ -543,6 +611,7 @@ final class UAPM_Code_Inspector {
             $message = isset($payload['error']['message']) ? sanitize_text_field($payload['error']['message']) : 'OpenAI API повернув помилку HTTP ' . $status . '.';
             return new WP_Error('uapm_ai_api', $message);
         }
+        if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 82, 'message' => 'AI завершив формування відповіді. Перевірка та збереження матеріалів…'));
         $output = '';
         foreach ((array) ($payload['output'] ?? array()) as $item) {
             if (($item['type'] ?? '') !== 'message') continue;
@@ -555,6 +624,7 @@ final class UAPM_Code_Inspector {
         if (!is_array($data) || empty($data['product_description']) || empty($data['promo_short'])) {
             return new WP_Error('uapm_ai_format', 'AI повернув неповний результат. Повторіть аналіз або перевірте модель.');
         }
+        if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 90, 'message' => 'Збереження опису, переваг PRO та UA/EN шаблонів…'));
         self::save_ai_field($project_id, 'promo_title', $data['promo_title'] ?? $project->name);
         self::save_ai_field($project_id, 'promo_short', $data['promo_short'], 'textarea');
         self::save_ai_field($project_id, 'product_description', $data['product_description'], 'html');
