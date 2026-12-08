@@ -39,7 +39,7 @@ if (!class_exists('UAPM_Settings')) {
                 'mail_hourly_limit' => 30,
                 'mail_daily_limit' => 200,
                 'openai_api_key' => '',
-                'openai_model' => 'gpt-6.2-astra',
+                'openai_model' => 'gpt-4o-mini',
                 'github_username' => '',
                 'github_token' => '',
                 'github_api_enabled' => 1,
@@ -61,7 +61,12 @@ if (!class_exists('UAPM_Settings')) {
                 $saved = array();
             }
 
-            return wp_parse_args($saved, self::defaults());
+            $settings = wp_parse_args($saved, self::defaults());
+            // Migrate the previously shipped invalid default to a supported Responses API model.
+            if (empty($settings['openai_model']) || $settings['openai_model'] === 'gpt-6.2-astra') {
+                $settings['openai_model'] = 'gpt-4o-mini';
+            }
+            return $settings;
         }
 
         public static function get($key, $default = null) {
