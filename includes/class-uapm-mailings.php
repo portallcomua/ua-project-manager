@@ -479,18 +479,30 @@ class UAPM_Mailings {
         }
 
         if ($saved_templates) {
-            $sort_key = static function ($value) {
+            $ukrainian_alphabet = array_flip(array(
+                'а','б','в','г','ґ','д','е','є','ж','з','и','і','ї','й','к','л','м',
+                'н','о','п','р','с','т','у','ф','х','ц','ч','ш','щ','ь','ю','я'
+            ));
+            $sort_key = static function ($value) use ($ukrainian_alphabet) {
                 $value = function_exists('mb_strtolower') ? mb_strtolower((string) $value, 'UTF-8') : strtolower((string) $value);
-                return strtr($value, array(
-                    'а'=>'a','б'=>'b','в'=>'v','г'=>'h','ґ'=>'g','д'=>'d','е'=>'e','є'=>'ye',
-                    'ж'=>'zh','з'=>'z','и'=>'y','і'=>'i','ї'=>'yi','й'=>'y','к'=>'k','л'=>'l',
-                    'м'=>'m','н'=>'n','о'=>'o','п'=>'p','р'=>'r','с'=>'s','т'=>'t','у'=>'u',
-                    'ф'=>'f','х'=>'kh','ц'=>'ts','ч'=>'ch','ш'=>'sh','щ'=>'shch','ь'=>'',
-                    'ю'=>'yu','я'=>'ya'
-                ));
+                $value = preg_replace('/^\\[[^\\]]+\\]\\s*/u', '', $value);
+                $characters = preg_split('//u', $value, -1, PREG_SPLIT_NO_EMPTY);
+                $key = '';
+                foreach ((array) $characters as $character) {
+                    if (isset($ukrainian_alphabet[$character])) {
+                        $key .= sprintf('%02d', $ukrainian_alphabet[$character]);
+                    } elseif (preg_match('/^[a-z]$/', $character)) {
+                        $key .= '40' . $character;
+                    } elseif (preg_match('/^[0-9]$/', $character)) {
+                        $key .= '50' . $character;
+                    } else {
+                        $key .= '60' . $character;
+                    }
+                }
+                return $key;
             };
             uasort($saved_templates, static function ($a, $b) use ($sort_key) {
-                return strnatcasecmp($sort_key($a['label'] ?? ''), $sort_key($b['label'] ?? ''));
+                return strcmp($sort_key($a['label'] ?? ''), $sort_key($b['label'] ?? ''));
             });
         }
 
