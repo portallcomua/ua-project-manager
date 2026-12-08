@@ -797,7 +797,7 @@ final class UAPM_Projects {
         $name = isset($data['name']) ? sanitize_text_field($data['name']) : '';
         $github_repository = isset($data['github_repository']) ? trim(sanitize_text_field($data['github_repository'])) : '';
         if ($github_repository !== '') {
-            $github_repository = preg_replace('#^https?://github\\.com/#i', '', $github_repository);
+            $github_repository = preg_replace('#^(?:https?://)?github\\.com/#i', '', $github_repository);
             $github_repository = preg_replace('/\\.git$/i', '', $github_repository);
             $github_repository = trim($github_repository, '/');
             if (!preg_match('/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/', $github_repository)) {
