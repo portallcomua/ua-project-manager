@@ -306,7 +306,7 @@ class UAPM_Mailings {
         $ids = $wpdb->get_col("SELECT id FROM " . self::table_name() . " WHERE status='queued' ORDER BY id ASC LIMIT 20");
         foreach ((array) $ids as $id) {
             $args = array(absint($id));
-            if (!wp_next_scheduled('uapm_process_mailing_recipient', $args)) {
+            if (!get_transient('uapm_mailing_lock_' . absint($id)) && !wp_next_scheduled('uapm_process_mailing_recipient', $args)) {
                 wp_schedule_single_event(time() + 5, 'uapm_process_mailing_recipient', $args);
             }
         }
