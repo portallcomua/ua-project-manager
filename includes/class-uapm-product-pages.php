@@ -192,7 +192,7 @@ final class UAPM_Product_Pages {
         $headers = array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Logo');
         if ($github_token) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_token);
         $logo = '';
-        foreach (array('marketing-assets/icon.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.svg') as $file) {
+        foreach (array('icon.ico', 'icon.png', 'logo.png', 'logo.svg', 'assets/icon.png', 'assets/logo.png', 'marketing-assets/icon.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.svg') as $file) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file . '?ref=' . rawurlencode($branch);
             $response = wp_remote_get($url, array('timeout' => 5, 'redirection' => 1, 'headers' => $headers));
             if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
