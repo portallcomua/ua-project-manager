@@ -1,3 +1,8 @@
+## 1.2.62
+- Retry project saves through admin-post.php if the admin-ajax.php request returns HTTP 404; both paths return JSON for AJAX saves.
+- Detect AJAX saves using WordPress's AJAX context and an explicit request flag, not only the X-Requested-With header.
+- Fix the public projects REST API to return the saved website_url field.
+
 ## 1.2.61
 - Fix project form endpoint by passing the canonical WordPress admin-ajax.php URL directly to the admin script.
 - Prevent project saves from silently falling back to admin-post.php when the AJAX endpoint is unavailable.
