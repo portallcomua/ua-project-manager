@@ -1080,7 +1080,7 @@ JS;
 
     private static function email_template_options() {
         if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
-            \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+            \UAPM\WebFinder\cmsf_sync_project_templates();
         }
         global $wpdb;
         $out = array();
