@@ -223,7 +223,7 @@ final class UAPM_Product_Pages {
         }
         if ($template === '') {
             $description = trim((string) $project->description);
-            $template = '<h1>{{PLUGIN_NAME}}</h1><p>{{DESCRIPTION}}</p><p><a href="{{FREE_DOWNLOAD_URL}}">Завантажити Free</a></p><p><a href="{{PRO_DOWNLOAD_URL}}">Завантажити PRO</a></p><p>Версія: {{VERSION}}</p><p><a href="{{REPOSITORY_URL}}">GitHub</a></p>{{WPORG_BUTTON}}';
+            $template = '<h1>{{PLUGIN_NAME}}</h1><p>{{DESCRIPTION}}</p>{{FREE_DOWNLOAD_BUTTON}}{{PRO_DOWNLOAD_BUTTON}}{{PRICE_LINE}}<p>Версія: {{VERSION}}</p><p><a href="{{REPOSITORY_URL}}">GitHub</a></p>{{WPORG_BUTTON}}';
         }
         $wporg_button = $wporg_url ? '<p><a href="' . esc_url($wporg_url) . '">Переглянути у WordPress.org</a></p>' : '';
         $replacements = array(
@@ -676,9 +676,11 @@ final class UAPM_Product_Pages {
         $version = UAPM_Projects::get_meta($project_id, 'product_page_version', '');
         $free_download = UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         $pro_download = UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
+        $screenshot_count = count(self::repository_screenshots($project));
         echo '<div class="uapm-form" style="margin-top:16px">';
         echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
         echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки продукту з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
+        echo '<p>' . esc_html(self::label('Скріншотів у GitHub: ', 'GitHub screenshots: ')) . absint($screenshot_count) . ($screenshot_count ? '' : ' · ' . esc_html(self::label('Додайте PNG/JPG/WebP у marketing-assets/screenshots/', 'Add PNG/JPG/WebP files to marketing-assets/screenshots/'))) . '</p>';
         if ($page_id && $page_url) {
             echo '<p><strong>' . esc_html(self::label('Сторінку створено', 'Page created')) . '</strong>';
             if ($version) echo ' · ' . esc_html($version);
