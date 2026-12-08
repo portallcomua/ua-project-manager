@@ -276,6 +276,18 @@ final class UAPM_Product_Pages {
             $existing = $found ? $found[0] : null;
             $page_id = $existing ? absint($existing->ID) : 0;
         }
+        // Reuse an existing page with the configured alias instead of creating a duplicate.
+        if (!$existing) {
+            $alias = sanitize_title(UAPM_Projects::get_meta($project_id, 'product_page_slug', $project->slug));
+            $alias_page = $alias ? get_page_by_path($alias, OBJECT, 'page') : null;
+            if ($alias_page) {
+                $owner_project = absint(get_post_meta($alias_page->ID, '_uapm_project_id', true));
+                if (!$owner_project || $owner_project === absint($project_id)) {
+                    $existing = $alias_page;
+                    $page_id = absint($alias_page->ID);
+                }
+            }
+        }
         if ($existing && $existing->post_status === 'publish') {
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
