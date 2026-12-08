@@ -408,7 +408,15 @@
         var button = form.querySelector('[type="submit"]');
         if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
         var data = new FormData(form);
-        fetch(isProject && typeof ajaxurl !== 'undefined' ? ajaxurl : form.action, {method:'POST',body:data,credentials:'same-origin',redirect:'follow',headers:{'X-Requested-With':'XMLHttpRequest'}})
+        var requestUrl = isProject
+            ? (window.uapmAdminConfig && window.uapmAdminConfig.ajaxUrl ? window.uapmAdminConfig.ajaxUrl : '')
+            : form.action;
+        if (!requestUrl) {
+            addMessage(box, 'WordPress не передав адресу admin-ajax.php. Оновіть сторінку адміністратора та повторіть спробу.', 'error');
+            if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти'; }
+            return;
+        }
+        fetch(requestUrl, {method:'POST',body:data,credentials:'same-origin',redirect:'follow',headers:{'X-Requested-With':'XMLHttpRequest'}})
             .then(function(response){
                 if (isProject) {
                     return response.text().then(function(raw){
