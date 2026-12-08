@@ -44,7 +44,7 @@ add_action('admin_enqueue_scripts', function () {
         'projects' => class_exists('UAPM_Projects') ? array_map(function($p){ return array('id'=>(int)$p->id,'name'=>$p->name); }, \UAPM_Projects::get_all(array('status'=>'active','limit'=>200,'orderby'=>'name','order'=>'ASC'))) : array(),
         'listsUrl' => admin_url('admin.php?page=uapm-finder-lists'),
         'concurrency' => (int)$s['concurrency'],
-        'delay' => (int)$s['delay'],
+        'delay' => max(10, (int)$s['delay'], class_exists('UAPM_Settings') ? absint(UAPM_Settings::get('mail_interval_seconds', 60)) : 10),
         'engines' => cmsf_engines(),
         'openList' => (int)($_GET['list'] ?? 0),
         'templatesUrl' => admin_url('admin.php?page=uapm-finder-templates'),
