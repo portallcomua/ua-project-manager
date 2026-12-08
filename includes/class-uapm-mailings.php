@@ -445,6 +445,9 @@ class UAPM_Mailings {
         if (function_exists('wp_enqueue_media')) {
             wp_enqueue_media();
         }
+        if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
+            \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+        }
         $mailings = self::get_all();
         global $wpdb;
         $saved_templates = array();
