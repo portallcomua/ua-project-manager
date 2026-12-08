@@ -106,6 +106,7 @@ class UAPM_Updater {
         $settings = class_exists('UAPM_Settings')
             ? UAPM_Settings::get_all()
             : array();
+        $github_settings = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
 
         $headers = array(
             'Accept' => 'application/vnd.github+json',
@@ -132,9 +133,10 @@ class UAPM_Updater {
                 ? UAPM_Settings::get_all()
                 : array();
 
-            if (!empty($settings['github_token'])) {
+            if (!empty($github_settings['token']) || !empty($settings['github_token'])) {
                 $token_headers = $headers;
-                $token_headers['Authorization'] = 'Bearer ' . sanitize_text_field($settings['github_token']);
+                $token_value = !empty($github_settings['token']) ? $github_settings['token'] : $settings['github_token'];
+                $token_headers['Authorization'] = 'Bearer ' . sanitize_text_field($token_value);
                 $token_args = $request_args;
                 $token_args['headers'] = $token_headers;
                 $retry = wp_remote_get($url, $token_args);
