@@ -1472,7 +1472,7 @@ JS;
         echo '</select></div>';
 
         self::field('project[website_url]', self::t('Основний сайт / демо (не сторінка продукту)', 'Main website / demo (not the product page)'), $value('website_url'), 'url');
-        self::field('project[github_repository]', self::t('GitHub репозиторій', 'GitHub repository'), $value('github_repository'), 'text', true, '(https?://)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/?|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+');
+        self::field('project[github_repository]', self::t('GitHub репозиторій', 'GitHub repository'), $value('github_repository'), 'text', true, '(https?://)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\\.git)?/?|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+');
         echo '<p class="description">' . esc_html(self::t('Для WordPress-проєкту після збереження посилання автоматично створиться чернетка сторінки продукту з актуальними посиланнями на ZIP останнього релізу.', 'For a WordPress project, saving the repository URL automatically creates a product-page draft with current ZIP links from the latest release.')) . '</p>';
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
         self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
