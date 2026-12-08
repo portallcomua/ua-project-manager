@@ -1055,6 +1055,97 @@ JS;
             .catch(function(){});
     }
 
+    document.addEventListener('click', function(e){
+        var aiButton = e.target.closest('#uapm-ai-generate-marketing');
+        if (!aiButton) return;
+        e.preventDefault();
+        var form = aiButton.closest('form');
+        var box = aiButton.closest('.uapm-inline-editor') || aiButton.closest('.uapm-form');
+        if (!form || !box || aiButton.disabled) return;
+        var progress = box.querySelector('#uapm-ai-analysis-progress');
+        var bar = box.querySelector('#uapm-ai-analysis-bar');
+        var message = box.querySelector('#uapm-ai-analysis-message');
+        var startNonce = form.querySelector('[name="uapm_ai_nonce"]');
+        var statusNonce = form.querySelector('[name="uapm_ai_status_nonce"]');
+        var projectId = form.querySelector('[name="project_id"]');
+        if (!startNonce || !statusNonce || !projectId) {
+            addMessage(box, 'Не знайдено дані безпеки або ID проєкту для AI-аналізу.', 'error');
+            return;
+        }
+        progress.style.display = 'block';
+        bar.value = 2;
+        message.textContent = 'Запуск аналізу…';
+        aiButton.disabled = true;
+        var originalText = aiButton.textContent;
+        aiButton.textContent = 'Аналіз триває…';
+        var startData = new FormData();
+        startData.append('action', 'uapm_start_ai_marketing');
+        startData.append('project_id', projectId.value);
+        startData.append('uapm_ai_nonce', startNonce.value);
+        fetch(ajaxurl, {method:'POST', credentials:'same-origin', body:startData})
+            .then(function(r){return r.json();})
+            .then(function(res){
+                if (!res.success) throw new Error(res.data && res.data.message ? res.data.message : 'Не вдалося запустити AI-аналіз.');
+                var jobId = res.data.job_id;
+                function poll(){
+                    var pollData = new FormData();
+                    pollData.append('action', 'uapm_poll_ai_marketing');
+                    pollData.append('nonce', statusNonce.value);
+                    pollData.append('job_id', jobId);
+                    fetch(ajaxurl, {method:'POST', credentials:'same-origin', body:pollData})
+                        .then(function(r){return r.json();})
+                        .then(function(status){
+                            if (!status.success) throw new Error(status.data && status.data.message ? status.data.message : 'Не вдалося отримати стан аналізу.');
+                            var state = status.data;
+                            bar.value = Math.max(0, Math.min(100, parseInt(state.progress || 0, 10)));
+                            message.textContent = state.message || 'Аналіз триває…';
+                            if (state.status === 'queued' || state.status === 'running') {
+                                window.setTimeout(poll, 1200);
+                                return;
+                            }
+                            aiButton.disabled = false;
+                            aiButton.textContent = originalText;
+                            if (state.status === 'completed') {
+                                Object.keys(state.fields || {}).forEach(function(key){
+                                    var field = form.querySelector('[name="project[' + key + ']"]');
+                                    if (field) {
+                                        field.value = state.fields[key];
+                                        field.dispatchEvent(new Event('input', {bubbles:true}));
+                                        field.dispatchEvent(new Event('change', {bubbles:true}));
+                                    }
+                                    if (key === 'product_description' && window.tinymce && tinymce.get('uapm_product_description_editor')) {
+                                        tinymce.get('uapm_product_description_editor').setContent(state.fields[key] || '');
+                                    }
+                                });
+                                var result = document.createElement('p');
+                                result.className = 'notice notice-success';
+                                result.style.padding = '8px 12px';
+                                result.textContent = state.message || 'AI-аналіз завершено.';
+                                progress.appendChild(result);
+                            } else {
+                                var error = document.createElement('p');
+                                error.className = 'notice notice-error';
+                                error.style.padding = '8px 12px';
+                                error.textContent = state.message || state.error || 'AI-аналіз завершився помилкою.';
+                                progress.appendChild(error);
+                            }
+                        })
+                        .catch(function(err){
+                            aiButton.disabled = false;
+                            aiButton.textContent = originalText;
+                            message.textContent = 'Помилка: ' + (err.message || err);
+                            bar.classList.add('uapm-ai-progress-error');
+                        });
+                }
+                poll();
+            })
+            .catch(function(err){
+                aiButton.disabled = false;
+                aiButton.textContent = originalText;
+                message.textContent = 'Помилка: ' + (err.message || err);
+            });
+    });
+
     document.addEventListener('submit', function(e){
         var form = e.target;
         if (!form || !form.classList.contains('uapm-project-main-form')) return;
@@ -1181,12 +1272,10 @@ JS;
                 }
                 addMessage(box, saveMessage + ' Форму залишено відкритою.', 'success');
                 if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти зміни'; }
-                if (sourceRow) {
-                    sourceRow.setAttribute('data-uapm-saving', '1');
-                    refreshListRow(box, sourceRow, kind, id).then(function(){
-                        var current = document.querySelector('[data-uapm-saving="1"]');
-                        if (current) current.removeAttribute('data-uapm-saving');
-                    });
+                if (sourceRow && isProject) {
+                    var projectName = data.get('project[name]');
+                    var projectLink = sourceRow.querySelector('a[href*="edit_project="]');
+                    if (projectLink && projectName) projectLink.textContent = projectName;
                 }
             })
             .catch(function(err){
@@ -1488,6 +1577,7 @@ JS;
 
         wp_nonce_field('uapm_save_project');
         wp_nonce_field('uapm_generate_project_marketing', 'uapm_ai_nonce');
+        wp_nonce_field('uapm_ai_marketing_status', 'uapm_ai_status_nonce');
 
         self::field('project[name]', self::t('Назва проєкту', 'Project name'), $value('name'), 'text', true);
         self::field('project[slug]', self::t('Системна назва (slug)', 'System slug'), $value('slug'));
@@ -1603,7 +1693,8 @@ JS;
         echo '<div class="uapm-field"><label>Тема email-розсилки</label><input type="text" name="project[mailing_subject]" class="large-text" value="' . esc_attr($mailing_subject) . '" placeholder="Назва проєкту — короткий опис"></div>';
         echo '<button type="button" class="button button-secondary" id="uapm-open-product-description">Опис</button> ';
         if ($is_edit) {
-            echo '<button type="submit" class="button button-secondary" id="uapm-ai-generate-marketing" onclick="this.form.querySelector(\'[name=action]\').value=\'uapm_generate_project_marketing\';">Проаналізувати код GitHub і створити опис за допомогою AI</button>';
+            echo '<button type="button" class="button button-secondary" id="uapm-ai-generate-marketing">Проаналізувати код GitHub і створити опис за допомогою AI</button>';
+            echo '<div id="uapm-ai-analysis-progress" style="display:none;margin:12px 0;padding:12px;border:1px solid #c3c4c7;border-radius:6px;background:#f8fafc"><progress id="uapm-ai-analysis-bar" max="100" value="0" style="display:block;width:100%;height:18px"></progress><p id="uapm-ai-analysis-message" role="status" aria-live="polite" style="margin:8px 0 0">Підготовка…</p></div>';
             echo '<p class="description">AI аналізує репозиторій, а потім заповнює опис, переваги PRO та рекламний текст. Потрібен OpenAI API key у Налаштуваннях.</p>';
         } else {
             echo '<button type="button" class="button" disabled>AI-аналіз доступний після збереження проєкту</button>';
