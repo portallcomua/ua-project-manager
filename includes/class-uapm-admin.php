@@ -727,6 +727,9 @@ final class UAPM_Admin {
         }
 
         wp_enqueue_media();
+        if (isset($_GET['page']) && sanitize_key(wp_unslash($_GET['page'])) === 'uapm-projects' && function_exists('wp_enqueue_editor')) {
+            wp_enqueue_editor();
+        }
         wp_enqueue_script('jquery');
         wp_register_style('uapm-admin-inline', false, array(), UAPM_VERSION);
         wp_enqueue_style('uapm-admin-inline');
@@ -899,6 +902,14 @@ JS;
                 var root = kind === 'project' ? doc.querySelector('.uapm-form') : doc.querySelector('.upb-wrap');
                 if (!root) throw new Error('Не вдалося знайти форму редагування.');
                 editor.box.innerHTML = root.outerHTML;
+                // Scripts inserted through innerHTML are inert. Recreate them as live
+                // script elements so delegated form widgets and wp_editor bootstrap run.
+                editor.box.querySelectorAll('script').forEach(function(oldScript){
+                    var liveScript = document.createElement('script');
+                    Array.prototype.slice.call(oldScript.attributes).forEach(function(attr){ liveScript.setAttribute(attr.name, attr.value); });
+                    liveScript.text = oldScript.textContent || '';
+                    oldScript.parentNode.replaceChild(liveScript, oldScript);
+                });
                 markRequiredLabels(editor.box);
                 var editorForm = editor.box.querySelector('form');
                 if (editorForm) editorForm.noValidate = true;
@@ -1065,6 +1076,8 @@ JS;
         var progress = box.querySelector('#uapm-ai-analysis-progress');
         var bar = box.querySelector('#uapm-ai-analysis-bar');
         var message = box.querySelector('#uapm-ai-analysis-message');
+        progress.querySelectorAll('.notice').forEach(function(node){ node.remove(); });
+        bar.classList.remove('uapm-ai-progress-error');
         var startNonce = form.querySelector('[name="uapm_ai_nonce"]');
         var statusNonce = form.querySelector('[name="uapm_ai_status_nonce"]');
         var projectId = form.querySelector('[name="project_id"]');
@@ -1117,12 +1130,14 @@ JS;
                                         tinymce.get('uapm_product_description_editor').setContent(state.fields[key] || '');
                                     }
                                 });
+                                progress.querySelectorAll('.notice').forEach(function(node){ node.remove(); });
                                 var result = document.createElement('p');
                                 result.className = 'notice notice-success';
                                 result.style.padding = '8px 12px';
                                 result.textContent = state.message || 'AI-аналіз завершено.';
                                 progress.appendChild(result);
                             } else {
+                                progress.querySelectorAll('.notice').forEach(function(node){ node.remove(); });
                                 var error = document.createElement('p');
                                 error.className = 'notice notice-error';
                                 error.style.padding = '8px 12px';
@@ -1144,6 +1159,35 @@ JS;
                 aiButton.textContent = originalText;
                 message.textContent = 'Помилка: ' + (err.message || err);
             });
+    });
+
+    document.addEventListener('click', function(e){
+        var uploadButton = e.target.closest('.uapm-upload-project-screenshots');
+        if (!uploadButton) return;
+        e.preventDefault();
+        var form = uploadButton.closest('form');
+        if (!form || uploadButton.disabled) return;
+        var data = new FormData(form);
+        data.set('action', 'uapm_upload_project_screenshots');
+        uploadButton.disabled = true;
+        var oldText = uploadButton.textContent;
+        uploadButton.textContent = 'Завантаження…';
+        fetch(form.action, {method:'POST', body:data, credentials:'same-origin', redirect:'follow'})
+            .then(function(response){
+                var url = new URL(response.url || form.action, window.location.href);
+                var message = url.searchParams.get('uapm_message');
+                if (!response.ok || url.searchParams.get('uapm_notice') === 'error') {
+                    throw new Error(message ? decodeURIComponent(message) : 'Не вдалося завантажити скриншоти в GitHub.');
+                }
+                if (url.searchParams.get('uapm_notice') !== 'success') {
+                    throw new Error('Сервер не підтвердив завантаження скриншотів.');
+                }
+                addMessage(form.closest('.uapm-inline-editor') || form.closest('.uapm-form'), message ? decodeURIComponent(message) : 'Скриншоти завантажено в GitHub.', 'success');
+            })
+            .catch(function(error){
+                addMessage(form.closest('.uapm-inline-editor') || form.closest('.uapm-form'), error.message, 'error');
+            })
+            .finally(function(){ uploadButton.disabled = false; uploadButton.textContent = oldText; });
     });
 
     document.addEventListener('submit', function(e){
@@ -1266,16 +1310,17 @@ JS;
                 var id = box.dataset.recordId || (isProject ? (data.get('project_id')||'0') : (data.get('id')||'0'));
                 box.querySelectorAll('.uapm-invalid').forEach(function(field){field.classList.remove('uapm-invalid');field.removeAttribute('aria-invalid');});
                 box.querySelectorAll('.uapm-field-invalid').forEach(function(field){field.classList.remove('uapm-field-invalid');});
-                var saveMessage = payload && payload.data && payload.data.message ? payload.data.message : 'Зміни збережено. Форму залишено відкритою.';
+                var saveMessage = payload && payload.data && payload.data.message ? payload.data.message : 'Зміни збережено.';
                 if (payload && payload.data && payload.data.warnings && payload.data.warnings.length) {
                     saveMessage += ' Попередження синхронізації: ' + payload.data.warnings.join(' | ');
                 }
-                addMessage(box, saveMessage + ' Форму залишено відкритою.', 'success');
+                addMessage(box, saveMessage, 'success');
                 if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти зміни'; }
                 if (sourceRow && isProject) {
-                    var projectName = data.get('project[name]');
-                    var projectLink = sourceRow.querySelector('a[href*="edit_project="]');
-                    if (projectLink && projectName) projectLink.textContent = projectName;
+                    var editorRow = box.closest('.uapm-inline-editor-row');
+                    refreshListRow(box, sourceRow, 'project', id).then(function(){
+                        window.setTimeout(function(){ if (editorRow && editorRow.parentNode) editorRow.remove(); }, 900);
+                    });
                 }
             })
             .catch(function(err){
@@ -1628,7 +1673,7 @@ JS;
         echo '</select></div>';
 
         self::field('project[website_url]', self::t('Основний сайт / демо (не сторінка продукту)', 'Main website / demo (not the product page)'), $value('website_url'), 'url');
-        self::field('project[github_repository]', self::t('GitHub репозиторій', 'GitHub repository'), $value('github_repository'), 'text', true, '(https?://)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\\.git)?/?|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+');
+        self::field('project[github_repository]', self::t('GitHub репозиторій', 'GitHub repository'), $value('github_repository'), 'text', false, '(https?://)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\\.git)?/?|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+');
         echo '<p class="description">' . esc_html(self::t('Для WordPress-проєкту після збереження посилання автоматично створиться чернетка сторінки продукту з актуальними посиланнями на ZIP останнього релізу.', 'For a WordPress project, saving the repository URL automatically creates a product-page draft with current ZIP links from the latest release.')) . '</p>';
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
         self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
@@ -1669,7 +1714,7 @@ JS;
             echo '<button type="button" class="button uapm-select-project-screenshots">Вибрати скриншоти</button> ';
             echo '<span class="uapm-selected-screenshot-count">Нічого не вибрано</span> ';
             wp_nonce_field('uapm_upload_project_screenshots_' . $project_id, 'uapm_screenshot_nonce');
-            echo '<button type="submit" class="button button-secondary" onclick="this.form.querySelector(\'[name=action]\').value=\'uapm_upload_project_screenshots\';">Завантажити вибрані в GitHub</button>';
+            echo '<button type="button" class="button button-secondary uapm-upload-project-screenshots">Завантажити вибрані в GitHub</button>';
             if ($asset_status !== '') echo '<p><strong>GitHub:</strong> ' . esc_html($asset_status) . '</p>';
             if ($screenshot_status !== '') echo '<p><strong>Скріншоти:</strong> ' . esc_html($screenshot_status) . '</p>';
             $gallery = do_shortcode('[uapm_project_screenshots id="' . absint($project_id) . '"]');
