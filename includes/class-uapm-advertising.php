@@ -412,7 +412,7 @@ final class UAPM_Advertising {
         if (!is_array($all)) $all = array();
         $existing = self::get_project_extras($project_id);
         $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
-        $project_type = isset($data['project_type']) ? $data['project_type'] : ($project ? $project->project_type : '');
+        $project_type = $project ? (string) $project->project_type : (isset($data['project_type']) ? sanitize_text_field($data['project_type']) : '');
         $global_adsense = self::get_adsense_settings();
         $adsense_requested = !empty($global_adsense['enabled'])
             ? !empty($data['adsense_enabled'])
