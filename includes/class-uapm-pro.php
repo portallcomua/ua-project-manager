@@ -509,13 +509,21 @@ final class UAPM_PRO_Core {
             $subject = 'Ознайомтеся з ' . $name;
             $body = "Вітаємо!\n\nПредставляємо {$name}.\n\n{$site}\n\nДетальніше: " . ($p->website_url ?: 'перейдіть на сторінку проєкту') . "\n\nЗ повагою, команда UAServer";
             $materials[$type]=array('title'=>'Email-розсилка','content'=>"Тема: {$subject}\n\n{$body}");
-            $templates = get_option('uapm_email_templates', array());
-            if (!is_array($templates)) { $templates=array(); }
-            $template_key = 'project_' . sanitize_key($p->slug);
-            $templates[$template_key] = array('subject'=>$subject,'body'=>$body);
-            update_option('uapm_email_templates',$templates,false);
-            self::save_meta($id,'email_template_id',$template_key);
-            self::save_meta($id,'mailing_email_attached',1);
+            // Use the canonical project-ID template format shared by UAPM and Finder.
+            if (class_exists('UAPM_Email_Templates')) {
+                UAPM_Email_Templates::save_project_template($id);
+            }
+            if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
+                \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+            }
+            $template_map = get_option('cmsf_project_template_map', array());
+            $template_id = is_array($template_map) && isset($template_map['project_' . absint($id) . '_uk'])
+                ? absint($template_map['project_' . absint($id) . '_uk'])
+                : 0;
+            if ($template_id) {
+                self::save_meta($id, 'email_template_id', $template_id);
+                self::save_meta($id, 'mailing_email_attached', 1);
+            }
         } elseif($type==='logo'||$type==='screenshots') {
             $files=self::create_svg_assets($id,$name,$type);
             $materials[$type]=array('title'=>$type==='logo'?'Логотип':'Рекламні макети (не скриншоти реального інтерфейсу)','url'=>$files);
