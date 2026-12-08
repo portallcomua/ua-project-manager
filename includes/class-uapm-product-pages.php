@@ -16,6 +16,7 @@ final class UAPM_Product_Pages {
         add_action('admin_init', array(__CLASS__, 'schedule_missing_pages_migration'), 30);
         add_action('uapm_generate_missing_product_pages', array(__CLASS__, 'process_missing_pages_migration'));
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
+        add_shortcode('uapm_project_screenshots', array(__CLASS__, 'render_screenshots_shortcode'));
         add_shortcode('uapm_project_field', array(__CLASS__, 'render_project_field_shortcode'));
         add_action('wp_ajax_uapm_preview_product_description', array(__CLASS__, 'preview_description'));
         add_action('wp_ajax_uapm_save_product_description', array(__CLASS__, 'save_description'));
@@ -231,6 +232,7 @@ final class UAPM_Product_Pages {
         $wporg_button = $wporg_url ? '<p><a href="' . esc_url($wporg_url) . '">Переглянути у WordPress.org</a></p>' : '';
         $replacements = array(
             '{{LOGO_URL}}' => esc_url(self::project_logo_url($project)),
+            '{{SCREENSHOT_GALLERY}}' => '[uapm_project_screenshots id="' . absint($project->id) . '"]',
             '{{PLUGIN_NAME}}' => esc_html($project->name),
             '{{DESCRIPTION}}' => esc_html((string) $project->description),
             '{{VERSION}}' => esc_html((string) ($release['version'] ?? $project->version)),
@@ -246,6 +248,9 @@ final class UAPM_Product_Pages {
             '{{WPORG_BUTTON}}' => $wporg_button,
         );
         $template = str_replace(array_keys($replacements), array_values($replacements), $template);
+        if (strpos($template, '[uapm_project_description') === false && strpos($template, '[uapm_project_screenshots') === false) {
+            $template .= "\n[uapm_project_screenshots id=\"" . absint($project->id) . "\"]";
+        }
         return wp_kses_post($template);
     }
 
@@ -429,6 +434,12 @@ final class UAPM_Product_Pages {
         </script>
         <?php
         return ob_get_clean();
+    }
+
+    public static function render_screenshots_shortcode($atts) {
+        $atts = shortcode_atts(array('id' => 0), $atts, 'uapm_project_screenshots');
+        $project = class_exists('UAPM_Projects') ? UAPM_Projects::get(absint($atts['id'])) : null;
+        return $project ? self::render_screenshot_gallery($project) : '';
     }
 
     public static function render_description_shortcode($atts) {
