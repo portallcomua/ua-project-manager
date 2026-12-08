@@ -491,4 +491,139 @@
                 if (button) { button.disabled = false; button.textContent = button.dataset.oldText || 'Зберегти'; }
             });
     });
+
+    function uapmDescriptionValue() {
+        if (window.tinymce && tinymce.get('uapm_product_description_editor')) {
+            return tinymce.get('uapm_product_description_editor').getContent();
+        }
+        var field = document.getElementById('uapm_product_description_editor');
+        return field ? field.value : '';
+    }
+
+    function uapmBindDescriptionDrop() {
+        if (!window.tinymce) return;
+        var editor = tinymce.get('uapm_product_description_editor');
+        if (!editor || editor._uapmDropBound) return;
+        editor._uapmDropBound = true;
+        editor.on('dragover', function(event){ event.preventDefault(); });
+        editor.on('drop', function(event){
+            var code = event.dataTransfer && event.dataTransfer.getData('text/plain');
+            if (code && code.indexOf('[uapm_project_field') === 0) {
+                event.preventDefault();
+                editor.selection.setContent(code);
+            }
+        });
+    }
+
+    document.addEventListener('click', function(event) {
+        var open = event.target.closest('#uapm-open-product-description');
+        if (open) {
+            var modal = open.closest('.uapm-form') && open.closest('.uapm-form').querySelector('#uapm-product-description-modal');
+            if (!modal) modal = document.getElementById('uapm-product-description-modal');
+            if (!modal) return;
+            modal.style.display = 'block';
+            if (window.wp && wp.editor && (!window.tinymce || !tinymce.get('uapm_product_description_editor'))) {
+                wp.editor.initialize('uapm_product_description_editor', {
+                    tinymce: {wpautop:true, toolbar1:'formatselect,bold,italic,bullist,numlist,link,unlink,undo,redo', toolbar2:'alignleft,aligncenter,alignright,removeformat'},
+                    quicktags:true,
+                    mediaButtons:true
+                });
+            }
+            window.setTimeout(uapmBindDescriptionDrop, 250);
+            return;
+        }
+
+        var close = event.target.closest('#uapm-close-product-description');
+        if (close) {
+            var closeModal = close.closest('#uapm-product-description-modal');
+            if (closeModal) closeModal.style.display = 'none';
+            return;
+        }
+
+        var copy = event.target.closest('#uapm-copy-project-description');
+        if (copy) {
+            var scope = copy.closest('.uapm-form') || document;
+            var shortcode = scope.querySelector('#uapm-project-description-shortcode');
+            if (!shortcode) return;
+            var value = shortcode.textContent;
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(value);
+            } else {
+                var temp = document.createElement('textarea');
+                temp.value = value;
+                document.body.appendChild(temp);
+                temp.select();
+                try { document.execCommand('copy'); } finally { temp.remove(); }
+            }
+            return;
+        }
+
+        var insert = event.target.closest('[data-uapm-insert]');
+        if (insert) {
+            var code = insert.getAttribute('data-uapm-insert') || '';
+            if (window.tinymce && tinymce.get('uapm_product_description_editor')) {
+                tinymce.get('uapm_product_description_editor').execCommand('mceInsertContent', false, code);
+            } else {
+                var area = document.getElementById('uapm_product_description_editor');
+                if (area) {
+                    var start = area.selectionStart || 0, finish = area.selectionEnd || 0;
+                    area.value = area.value.slice(0, start) + code + area.value.slice(finish);
+                    area.selectionStart = area.selectionEnd = start + code.length;
+                    area.focus();
+                }
+            }
+            return;
+        }
+
+        var save = event.target.closest('#uapm-save-product-description-modal');
+        if (save) {
+            var saveModal = save.closest('#uapm-product-description-modal');
+            if (!saveModal) return;
+            var projectId = parseInt(saveModal.dataset.projectId || '0', 10);
+            if (!projectId) { saveModal.style.display = 'none'; return; }
+            var saveData = new FormData();
+            saveData.append('action', 'uapm_save_product_description');
+            saveData.append('nonce', saveModal.dataset.saveNonce || '');
+            saveData.append('project_id', String(projectId));
+            saveData.append('content', uapmDescriptionValue());
+            save.disabled = true;
+            fetch(ajaxurl, {method:'POST', credentials:'same-origin', body:saveData})
+                .then(function(response){ return response.json().then(function(result){ if(!response.ok || !result.success) throw new Error(result.data && result.data.message ? result.data.message : 'Не вдалося зберегти опис.'); return result; }); })
+                .then(function(){ saveModal.style.display = 'none'; })
+                .catch(function(error){ window.alert(error.message || error); })
+                .finally(function(){ save.disabled = false; });
+            return;
+        }
+
+        var preview = event.target.closest('#uapm-preview-product-description');
+        if (preview) {
+            var previewModal = preview.closest('#uapm-product-description-modal');
+            var pane = previewModal && previewModal.querySelector('#uapm-product-description-preview');
+            if (!previewModal || !pane) return;
+            var previewData = new FormData();
+            previewData.append('action', 'uapm_preview_product_description');
+            previewData.append('nonce', previewModal.dataset.previewNonce || '');
+            previewData.append('project_id', previewModal.dataset.projectId || '0');
+            previewData.append('content', uapmDescriptionValue());
+            preview.disabled = true;
+            fetch(ajaxurl, {method:'POST', credentials:'same-origin', body:previewData})
+                .then(function(response){ return response.json().then(function(result){ if(!response.ok || !result.success) throw new Error(result.data && result.data.message ? result.data.message : 'Не вдалося створити попередній перегляд.'); return result; }); })
+                .then(function(result){
+                    pane.srcdoc = '<!doctype html><html><head><meta charset=utf-8><style>body{font:16px/1.65 Arial,sans-serif;padding:24px;color:#202124}img{max-width:100%;height:auto}a{color:#2563eb}</style></head><body>' + result.data.html + '</body></html>';
+                    pane.style.display = 'block';
+                })
+                .catch(function(error){
+                    pane.srcdoc = '<!doctype html><html><body style="font:16px Arial;padding:24px">' + String(error.message || error) + '</body></html>';
+                    pane.style.display = 'block';
+                })
+                .finally(function(){ preview.disabled = false; });
+        }
+    });
+
+    document.addEventListener('dragstart', function(event) {
+        var button = event.target.closest('[data-uapm-insert]');
+        if (!button || !event.dataTransfer) return;
+        event.dataTransfer.setData('text/plain', button.getAttribute('data-uapm-insert') || '');
+        event.dataTransfer.effectAllowed = 'copy';
+    });
 })();
