@@ -23,10 +23,86 @@ final class UAPM_Project_Automation {
         if (!$project_id || !class_exists('UAPM_Projects')) {
             return;
         }
+        self::ensure_github_assets($project_id);
         if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
             UAPM_Email_Templates::save_project_template($project_id);
         }
         self::sync_draft_post($project_id);
+    }
+
+    /**
+     * Create a branded SVG icon and a screenshots folder guide in the linked
+     * repository. Existing assets are never overwritten.
+     */
+    private static function ensure_github_assets($project_id) {
+        if (!class_exists('UAPM_Projects')) return;
+        $project = UAPM_Projects::get($project_id);
+        if (!$project || empty($project->github_repository)) return;
+        $repository = class_exists('UAPM_GitHub')
+            ? UAPM_GitHub::normalize_repository($project->github_repository)
+            : preg_replace('#^https?://github\\.com/#i', '', trim((string) $project->github_repository));
+        $repository = is_wp_error($repository) ? '' : trim(preg_replace('/\\.git$/i', '', (string) $repository), '/');
+        if (!preg_match('/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/', $repository)) {
+            UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Некоректне посилання на GitHub.');
+            return;
+        }
+        $github = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $token = !empty($github['token']) ? $github['token'] : ($settings['github_token'] ?? '');
+        if (!$token) {
+            UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Для створення файлів у GitHub потрібен токен із правом Contents: Read and write.');
+            return;
+        }
+        $branch = !empty($project->github_branch) ? sanitize_text_field($project->github_branch) : 'main';
+        $headers = array(
+            'Authorization' => 'Bearer ' . sanitize_text_field($token),
+            'Accept' => 'application/vnd.github+json',
+            'X-GitHub-Api-Version' => '2022-11-28',
+            'User-Agent' => 'UA-Project-Manager-Project-Assets',
+            'Content-Type' => 'application/json',
+        );
+        $base = 'https://api.github.com/repos/' . $repository . '/contents/';
+        $icon_path = 'marketing-assets/icon.svg';
+        $icon_url = 'https://raw.githubusercontent.com/' . $repository . '/' . rawurlencode($branch) . '/' . $icon_path;
+        $check = wp_remote_get($base . $icon_path . '?ref=' . rawurlencode($branch), array('timeout' => 12, 'headers' => $headers));
+        if (!is_wp_error($check) && (int) wp_remote_retrieve_response_code($check) === 200) {
+            if (empty($project->logo_url)) {
+                global $wpdb;
+                $wpdb->update($wpdb->prefix . 'uapm_projects', array('logo_url' => esc_url_raw($icon_url)), array('id' => absint($project_id)), array('%s'), array('%d'));
+            }
+            UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Логотип знайдено в GitHub.');
+        } elseif (!is_wp_error($check) && (int) wp_remote_retrieve_response_code($check) === 404) {
+            $name = trim((string) $project->name);
+            $words = preg_split('/\\s+/u', $name, -1, PREG_SPLIT_NO_EMPTY);
+            $initials = '';
+            foreach (array_slice((array) $words, 0, 2) as $word) {
+                $initials .= function_exists('mb_substr') ? mb_strtoupper(mb_substr($word, 0, 1, 'UTF-8'), 'UTF-8') : strtoupper(substr($word, 0, 1));
+            }
+            if ($initials === '') $initials = 'UA';
+            $initials = htmlspecialchars($initials, ENT_QUOTES, 'UTF-8');
+            $color = '#' . substr(md5($repository), 0, 6);
+            $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="' . $color . '"/><stop offset="1" stop-color="#172554"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><circle cx="256" cy="256" r="178" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="8"/><text x="256" y="292" text-anchor="middle" font-family="Arial,sans-serif" font-size="176" font-weight="700" fill="#fff">' . $initials . '</text></svg>';
+            $payload = array('message' => 'Add generated UAServer project icon', 'content' => base64_encode($svg), 'branch' => $branch);
+            $write = wp_remote_request($base . $icon_path, array('method' => 'PUT', 'timeout' => 20, 'headers' => $headers, 'body' => wp_json_encode($payload)));
+            if (!is_wp_error($write) && in_array((int) wp_remote_retrieve_response_code($write), array(200, 201), true)) {
+                global $wpdb;
+                $wpdb->update($wpdb->prefix . 'uapm_projects', array('logo_url' => esc_url_raw($icon_url)), array('id' => absint($project_id)), array('%s'), array('%d'));
+                UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Створено SVG-логотип у GitHub.');
+                delete_transient('uapm_project_logo_' . md5(strtolower($repository . ':' . $branch)));
+            } else {
+                UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Не вдалося створити логотип у GitHub. Перевірте права токена Contents: Read and write.');
+            }
+        } else {
+            UAPM_Projects::save_meta($project_id, 'github_asset_sync_status', 'Не вдалося перевірити GitHub-репозиторій.');
+        }
+
+        $guide_path = 'marketing-assets/screenshots/README.md';
+        $guide_check = wp_remote_get($base . $guide_path . '?ref=' . rawurlencode($branch), array('timeout' => 12, 'headers' => $headers));
+        if (!is_wp_error($guide_check) && (int) wp_remote_retrieve_response_code($guide_check) === 404) {
+            $guide = "Додайте сюди реальні скриншоти продукту у форматах PNG, JPG або WebP.\n\nUA Project Manager автоматично підтягує зображення з цієї папки на сторінку продукту та показує галерею з переглядом у великому розмірі. Не додавайте макети, які не відповідають реальному інтерфейсу продукту.\n";
+            $payload = array('message' => 'Add product screenshots folder guide', 'content' => base64_encode($guide), 'branch' => $branch);
+            wp_remote_request($base . $guide_path, array('method' => 'PUT', 'timeout' => 20, 'headers' => $headers, 'body' => wp_json_encode($payload)));
+        }
     }
 
     public static function maybe_migrate() {
