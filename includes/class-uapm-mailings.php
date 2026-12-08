@@ -22,6 +22,7 @@ class UAPM_Mailings {
 
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 60);
         add_action('admin_post_uapm_send_mailing', array(__CLASS__, 'send_mailing'));
+        add_action('uapm_process_mailing_recipient', array(__CLASS__, 'process_mailing_recipient'));
         add_action('admin_post_uapm_save_mailing', array(__CLASS__, 'save_mailing'));
     }
 
@@ -267,121 +268,144 @@ class UAPM_Mailings {
     }
 
     public static function send_mailing() {
-        global $wpdb;
         if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
             wp_die('Недостатньо прав.');
         }
-
         check_admin_referer('uapm_send_mailing');
-
         $id = absint($_POST['mailing_id'] ?? 0);
         $mailing = self::get($id);
-
         if (!$mailing || $mailing->status === 'sent') {
-            wp_die('Розсилку не знайдено або її вже відправлено.');
+            wp_die('Розсилку не знайдено або її вже завершено.');
         }
-
-        $recipients = self::get_recipients(absint($mailing->project_id), isset($mailing->target_filter) ? $mailing->target_filter : 'customers');
+        $recipients = self::get_recipients(absint($mailing->project_id), $mailing->target_filter ?? 'customers');
         if (!$recipients) {
             wp_safe_redirect(add_query_arg(array('page' => 'uapm-mailings', 'uapm_empty' => '1'), admin_url('admin.php')));
             exit;
         }
+        global $wpdb;
+        $wpdb->update(self::table_name(), array(
+            'status' => 'queued',
+            'recipient_count' => count($recipients),
+        ), array('id' => $id));
+        $args = array($id);
+        if (!wp_next_scheduled('uapm_process_mailing_recipient', $args)) {
+            wp_schedule_single_event(time() + 5, 'uapm_process_mailing_recipient', $args);
+        }
+        wp_safe_redirect(add_query_arg(array(
+            'page' => 'uapm-mailings',
+            'uapm_queued' => '1',
+            'uapm_mailing_id' => $id,
+        ), admin_url('admin.php')));
+        exit;
+    }
 
-        $last_email = strtolower(sanitize_email((string) ($mailing->last_email ?? '')));
-        $sent = absint($mailing->sent_count);
-        $failed = absint($mailing->failed_count);
-        $paused = false;
-        $headers = function_exists('UAPM\\WebFinder\\cmsf_mail_headers')
-            ? UAPM\WebFinder\cmsf_mail_headers(true)
-            : array(
-                'Content-Type: text/html; charset=UTF-8',
-                'From: ' . str_replace(array('<', '>', "\r", "\n"), '', get_bloginfo('name') ?: 'UA Server') . ' <support@uaserver.pp.ua>',
-                'Reply-To: support@uaserver.pp.ua',
-            );
+    /**
+     * Sends one recipient per scheduled task. This keeps each web request short
+     * and applies a configurable delay between messages on shared hosting.
+     */
+    public static function process_mailing_recipient($mailing_id) {
+        global $wpdb;
+        $mailing_id = absint($mailing_id);
+        if (!$mailing_id) return;
+        $lock = 'uapm_mailing_lock_' . $mailing_id;
+        if (get_transient($lock)) return;
+        set_transient($lock, 1, 55);
 
-        foreach ($recipients as $recipient) {
-            $email = strtolower(sanitize_email($recipient->email));
-            if ($last_email !== '' && strcmp($email, $last_email) <= 0) {
-                continue;
-            }
+        try {
+            $mailing = self::get($mailing_id);
+            if (!$mailing || $mailing->status === 'sent') return;
 
-            if (!is_email($email)) {
-                $failed++;
-                continue;
-            }
-            if (function_exists('UAPM\\WebFinder\\cmsf_contact_is_blocked') && UAPM\WebFinder\cmsf_contact_is_blocked($email)) {
-                $failed++;
-                $last_email = $email;
-                $wpdb->update(self::table_name(), array('last_email' => $last_email, 'sent_count' => $sent, 'failed_count' => $failed), array('id' => $id));
-                continue;
-            }
-            if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_check')) {
-                $limit_check = UAPM\WebFinder\cmsf_rate_limit_check();
-                if (is_wp_error($limit_check)) {
-                    $paused = true;
+            $recipients = self::get_recipients(absint($mailing->project_id), $mailing->target_filter ?? 'customers');
+            $last_email = strtolower(sanitize_email((string) ($mailing->last_email ?? '')));
+            $next = null;
+            foreach ((array) $recipients as $recipient) {
+                $candidate = strtolower(sanitize_email((string) ($recipient->email ?? '')));
+                if ($candidate !== '' && ($last_email === '' || strcmp($candidate, $last_email) > 0)) {
+                    $next = $recipient;
                     break;
                 }
             }
 
-            $name = sanitize_text_field($recipient->name ?? '');
-            $site_host = wp_parse_url(home_url('/'), PHP_URL_HOST) ?: '';
-            $recipient_domain = sanitize_text_field($recipient->domain ?? $site_host);
-            $recipient_url = esc_url($recipient->url ?? home_url('/'));
-            $recipient_title = sanitize_text_field($recipient->site_title ?? (get_bloginfo('name') ?: 'UAServer'));
-            $replacements = array(
-                '{{name}}' => esc_html($name),
-                '{{email}}' => esc_html($email),
-                '{email}' => esc_html($email),
-                '{domain}' => esc_html($recipient_domain),
-                '{url}' => $recipient_url,
-                '{site_title}' => esc_html($recipient_title),
-                '{site}' => esc_html($recipient_title),
-                '{cms}' => esc_html(sanitize_text_field($recipient->cms ?? '')),
-                '{version}' => esc_html(sanitize_text_field($recipient->version ?? '')),
-                '{latest_version}' => esc_html(sanitize_text_field($recipient->latest_version ?? '')),
-            );
-            $subject = strtr((string) $mailing->subject, $replacements);
-            $subject = preg_replace('/[\\r\\n]+/', ' ', $subject);
-            $message = strtr((string) $mailing->message, $replacements);
-            $body = (strpos($message, '<') !== false) ? $message : wpautop($message);
-            if (function_exists('UAPM\\WebFinder\\cmsf_mail_body')) {
-                $body = UAPM\WebFinder\cmsf_mail_body($body, true);
+            if (!$next) {
+                $wpdb->update(self::table_name(), array(
+                    'status' => 'sent',
+                    'recipient_count' => count($recipients),
+                    'sent_at' => current_time('mysql'),
+                ), array('id' => $mailing_id));
+                return;
             }
 
-            if (wp_mail($email, $subject, $body, $headers)) {
-                $sent++;
-                if (function_exists('UAPM\\WebFinder\\cmsf_rate_limit_record')) {
-                    UAPM\WebFinder\cmsf_rate_limit_record(1);
+            if (class_exists('UAPM_Settings')) {
+                $limit = UAPM_Settings::mail_rate_limit_check();
+                if (is_wp_error($limit)) {
+                    $delay = $limit->get_error_code() === 'uapm_mail_day_limit' ? DAY_IN_SECONDS : HOUR_IN_SECONDS;
+                    wp_schedule_single_event(time() + $delay, 'uapm_process_mailing_recipient', array($mailing_id));
+                    return;
                 }
-            } else {
-                $failed++;
             }
 
-            // Save progress after every recipient so a rate-limited campaign can safely resume.
-            $last_email = $email;
+            $email = strtolower(sanitize_email((string) ($next->email ?? '')));
+            $sent = absint($mailing->sent_count);
+            $failed = absint($mailing->failed_count);
+            $is_blocked = function_exists('UAPM\\\\WebFinder\\\\cmsf_contact_is_blocked')
+                && UAPM\\WebFinder\\cmsf_contact_is_blocked($email);
+
+            if (!is_email($email) || $is_blocked) {
+                $failed++;
+            } else {
+                $name = sanitize_text_field($next->name ?? '');
+                $site_host = wp_parse_url(home_url('/'), PHP_URL_HOST) ?: '';
+                $replacements = array(
+                    '{{name}}' => esc_html($name),
+                    '{{email}}' => esc_html($email),
+                    '{email}' => esc_html($email),
+                    '{domain}' => esc_html(sanitize_text_field($next->domain ?? $site_host)),
+                    '{url}' => esc_url($next->url ?? home_url('/')),
+                    '{site_title}' => esc_html(sanitize_text_field($next->site_title ?? (get_bloginfo('name') ?: 'UAServer'))),
+                    '{site}' => esc_html(sanitize_text_field($next->site_title ?? (get_bloginfo('name') ?: 'UAServer'))),
+                    '{cms}' => esc_html(sanitize_text_field($next->cms ?? '')),
+                    '{version}' => esc_html(sanitize_text_field($next->version ?? '')),
+                    '{latest_version}' => esc_html(sanitize_text_field($next->latest_version ?? '')),
+                );
+                $subject = preg_replace('/[\\\\r\\\\n]+/', ' ', strtr((string) $mailing->subject, $replacements));
+                $message = strtr((string) $mailing->message, $replacements);
+                $body = strpos($message, '<') !== false ? $message : wpautop($message);
+                if (function_exists('UAPM\\\\WebFinder\\\\cmsf_mail_body')) {
+                    $body = UAPM\\WebFinder\\cmsf_mail_body($body, true);
+                }
+                $headers = class_exists('UAPM_Settings')
+                    ? UAPM_Settings::mail_headers(true)
+                    : array('Content-Type: text/html; charset=UTF-8');
+                $GLOBALS['uapm_mailing_last_error'] = '';
+                $mail_error_callback = function ($error) {
+                    if (is_wp_error($error)) $GLOBALS['uapm_mailing_last_error'] = $error->get_error_message();
+                };
+                add_action('wp_mail_failed', $mail_error_callback);
+                $ok = wp_mail($email, $subject, $body, $headers);
+                remove_action('wp_mail_failed', $mail_error_callback);
+                if ($ok) {
+                    $sent++;
+                    if (class_exists('UAPM_Settings')) UAPM_Settings::mail_rate_limit_record();
+                    if (function_exists('UAPM\\\\WebFinder\\\\cmsf_rate_limit_record')) UAPM\\WebFinder\\cmsf_rate_limit_record(1);
+                } else {
+                    $failed++;
+                }
+            }
+
             $wpdb->update(self::table_name(), array(
-                'last_email' => $last_email,
+                'status' => 'queued',
+                'last_email' => $email,
                 'sent_count' => $sent,
                 'failed_count' => $failed,
                 'recipient_count' => count($recipients),
-            ), array('id' => $id));
+            ), array('id' => $mailing_id));
+
+            $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+            $interval = min(3600, max(10, absint($settings['mail_interval_seconds'] ?? 60)));
+            wp_schedule_single_event(time() + $interval, 'uapm_process_mailing_recipient', array($mailing_id));
+        } finally {
+            delete_transient($lock);
         }
-
-        $wpdb->update(self::table_name(), array(
-            'status' => $paused ? 'paused' : 'sent',
-            'recipient_count' => count($recipients),
-            'sent_count' => $sent,
-            'failed_count' => $failed,
-            'sent_at' => $paused ? null : current_time('mysql'),
-        ), array('id' => $id));
-
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'uapm-mailings',
-            'uapm_sent' => $sent,
-            'uapm_failed' => $failed,
-            'uapm_paused' => $paused ? '1' : '0',
-        ), admin_url('admin.php')));
-        exit;
     }
 
     public static function render_page() {
