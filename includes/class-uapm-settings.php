@@ -128,7 +128,8 @@ if (!class_exists('UAPM_Settings')) {
             $output['mail_daily_limit'] = min(5000, max(1, absint($input['mail_daily_limit'] ?? $defaults['mail_daily_limit'])));
             $saved_settings = get_option(self::OPTION_NAME, array());
             $output['openai_api_key'] = !empty($input['openai_api_key']) ? sanitize_text_field($input['openai_api_key']) : (isset($saved_settings['openai_api_key']) ? $saved_settings['openai_api_key'] : '');
-            $output['openai_model'] = isset($input['openai_model']) ? sanitize_text_field($input['openai_model']) : $defaults['openai_model'];
+            $requested_model = isset($input['openai_model']) ? sanitize_text_field($input['openai_model']) : $defaults['openai_model'];
+            $output['openai_model'] = in_array($requested_model, array('gpt-4o-mini', 'gpt-4o'), true) ? $requested_model : $defaults['openai_model'];
 
             if (!is_email($output['admin_email'])) {
                 $output['admin_email'] = $defaults['admin_email'];
@@ -476,7 +477,7 @@ if (!class_exists('UAPM_Settings')) {
                             </div>
                         <?php endif; ?>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">OpenAI API key</div><div class="uapm-settings-field"><input type="password" autocomplete="new-password" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_api_key]" value="" placeholder="<?php echo esc_attr(!empty($settings['openai_api_key']) ? 'Ключ збережено — залиш порожнім, щоб не змінювати' : 'sk-...'); ?>"></div></div>
-                        <div class="uapm-settings-row"><div class="uapm-settings-label">Модель</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_model]" value="<?php echo esc_attr($settings['openai_model']); ?>"></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Модель OpenAI</div><div class="uapm-settings-field"><select name="<?php echo esc_attr(self::OPTION_NAME); ?>[openai_model]"><option value="gpt-4o-mini" <?php selected($settings['openai_model'], 'gpt-4o-mini'); ?>>GPT-4o mini — рекомендована, економна</option><option value="gpt-4o" <?php selected($settings['openai_model'], 'gpt-4o'); ?>>GPT-4o — потужніша</option></select><p class="description">Використовується для аналізу коду GitHub через OpenAI Responses API. Залишайте GPT-4o mini, якщо немає потреби у складнішій моделі.</p></div></div>
                         <?php wp_nonce_field('uapm_test_openai_key', 'uapm_openai_nonce'); ?>
                         <p class="uapm-openai-test-actions"><button type="submit" class="button button-secondary" name="action" value="uapm_test_openai_key" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post">Перевірити збережений API key</button>
                         <span class="description">Перевіряється саме збережений ключ. Запит не генерує текст.</span></p>
