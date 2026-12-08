@@ -257,7 +257,13 @@ class UAPM_Email_Templates {
         // Keep the legacy key available for existing links and integrations.
         $templates['project_' . $project_id] = $templates['project_' . $project_id . '_uk'];
         update_option('uapm_project_template_generated_snapshots', $snapshots, false);
-        return update_option(self::OPTION_KEY, $templates, false);
+        update_option(self::OPTION_KEY, $templates, false);
+        // Keep project reports in sync with the presence of both language templates.
+        if (class_exists('UAPM_Projects')) {
+            UAPM_Projects::save_meta($project_id, 'mailing_attached', 1);
+            UAPM_Projects::save_meta($project_id, 'mailing_email_attached', 1);
+        }
+        return true;
     }
 
     public static function save($template_key, $subject, $body) {
