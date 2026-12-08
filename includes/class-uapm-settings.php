@@ -174,6 +174,38 @@ if (!class_exists('UAPM_Settings')) {
         }
 
 
+        public static function mail_rate_limit_check() {
+            $settings = self::get_all();
+            $usage = get_option('uapm_mail_rate_usage', array());
+            if (!is_array($usage)) $usage = array();
+            $hour = wp_date('Y-m-d-H');
+            $day = wp_date('Y-m-d');
+            $hour_count = ($usage['hour_key'] ?? '') === $hour ? absint($usage['hour_count'] ?? 0) : 0;
+            $day_count = ($usage['day_key'] ?? '') === $day ? absint($usage['day_count'] ?? 0) : 0;
+            if ($hour_count >= absint($settings['mail_hourly_limit'])) {
+                return new WP_Error('uapm_mail_hour_limit', 'Досягнуто погодинний ліміт відправлення листів.');
+            }
+            if ($day_count >= absint($settings['mail_daily_limit'])) {
+                return new WP_Error('uapm_mail_day_limit', 'Досягнуто денний ліміт відправлення листів.');
+            }
+            return true;
+        }
+
+        public static function mail_rate_limit_record() {
+            $settings = self::get_all();
+            $usage = get_option('uapm_mail_rate_usage', array());
+            if (!is_array($usage)) $usage = array();
+            $hour = wp_date('Y-m-d-H');
+            $day = wp_date('Y-m-d');
+            $hour_count = ($usage['hour_key'] ?? '') === $hour ? absint($usage['hour_count'] ?? 0) : 0;
+            $day_count = ($usage['day_key'] ?? '') === $day ? absint($usage['day_count'] ?? 0) : 0;
+            update_option('uapm_mail_rate_usage', array(
+                'hour_key' => $hour, 'hour_count' => $hour_count + 1,
+                'day_key' => $day, 'day_count' => $day_count + 1,
+                'last_sent' => time(),
+            ), false);
+        }
+
         public static function mail_headers($is_html = true) {
             $settings = self::get_all();
             $from = sanitize_email($settings['mail_from_email'] ?? 'support@uaserver.pp.ua');
