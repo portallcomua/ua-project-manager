@@ -812,6 +812,22 @@ jQuery(function($){
         scope.find('#uapm-logo-preview').attr('src','').hide();
         $(this).hide();
     });
+    $(document).on('click','.uapm-select-project-screenshots',function(e){
+        e.preventDefault();
+        if(!window.wp||!wp.media)return;
+        var form=$(this).closest('form');
+        var frame=wp.media({title:'Виберіть скриншоти продукту',button:{text:'Додати вибрані'},multiple:true,library:{type:'image'}});
+        frame.on('select',function(){
+            var selection=frame.state().get('selection');
+            var target=form.find('.uapm-screenshot-ids').empty();
+            selection.each(function(attachment){
+                var item=attachment.toJSON();
+                $('<input>',{type:'hidden',name:'attachment_ids[]',value:item.id}).appendTo(target);
+            });
+            form.find('.uapm-selected-screenshot-count').text('Вибрано: '+selection.length);
+        });
+        frame.open();
+    });
 });
 JS;
         wp_add_inline_script('jquery', $media_js);
