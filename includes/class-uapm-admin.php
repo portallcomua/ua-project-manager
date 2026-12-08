@@ -953,6 +953,19 @@ JS;
         }
     });
 
+    document.addEventListener('focusout', function(e){
+        var field = e.target;
+        var form = field && field.closest('.uapm-inline-editor form, .uapm-project-main-form');
+        if (!form || !field.matches('input,select,textarea') || !field.checkValidity()) return;
+        window.setTimeout(function(){
+            var next = form.querySelector('.uapm-invalid');
+            if (next && next !== field) {
+                next.scrollIntoView({behavior:'smooth',block:'center'});
+                if (typeof next.focus === 'function') next.focus({preventScroll:true});
+            }
+        }, 120);
+    });
+
     document.addEventListener('invalid', function(e){
         var field = e.target;
         if (!field || !field.closest('.uapm-inline-editor')) return;
