@@ -956,6 +956,7 @@ JS;
             if (custom) {
                 custom.required = isCustom;
                 custom.setAttribute('aria-required', isCustom ? 'true' : 'false');
+                markRequiredLabels(editor);
                 if (!isCustom) {
                     custom.classList.remove('uapm-invalid');
                     custom.removeAttribute('aria-invalid');
