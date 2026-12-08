@@ -248,13 +248,20 @@ class UAPM_Mailings {
 
         check_admin_referer('uapm_save_mailing');
 
+        $project_id = absint($_POST['project_id'] ?? 0);
         $id = self::create(array(
             'name' => wp_unslash($_POST['name'] ?? ''),
             'subject' => wp_unslash($_POST['subject'] ?? ''),
             'message' => wp_unslash($_POST['message'] ?? ''),
-            'project_id' => absint($_POST['project_id'] ?? 0),
+            'project_id' => $project_id,
             'target_filter' => sanitize_text_field(wp_unslash($_POST['recipient_source'] ?? 'customers')),
         ));
+
+        if (!is_wp_error($id) && $project_id && class_exists('UAPM_Projects')) {
+            UAPM_Projects::save_meta($project_id, 'mailing_attached', 1);
+            UAPM_Projects::save_meta($project_id, 'mailing_email_attached', 1);
+            UAPM_Projects::save_meta($project_id, 'mailing_last_id', absint($id));
+        }
 
         $url = admin_url('admin.php?page=uapm-mailings');
 
@@ -519,6 +526,10 @@ class UAPM_Mailings {
         echo '<tr><th><label for="uapm-mailing-name">Назва</label></th><td><input required class="regular-text" id="uapm-mailing-name" name="name"></td></tr>';
         echo '<tr><th><label for="uapm-mailing-subject">Тема листа</label></th><td><input required class="regular-text" id="uapm-mailing-subject" name="subject"></td></tr>';
         $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
+        $project_template_ids = array();
+        foreach ((array) $projects as $project_item) {
+            $project_template_ids[absint($project_item->id)] = absint(UAPM_Projects::get_meta($project_item->id, 'email_template_id', 0));
+        }
         global $wpdb;
         $cmsf_site_lists_table = $wpdb->prefix . 'cmsf_lists';
         $cmsf_site_lists = ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($cmsf_site_lists_table))) === $cmsf_site_lists_table)
@@ -585,6 +596,7 @@ class UAPM_Mailings {
 
         echo '</tbody></table>';
         echo '<script>(function(){var tpls=' . wp_json_encode($saved_templates) . ';var sel=document.getElementById("uapm-mailing-template");var btn=document.getElementById("uapm-apply-mailing-template");function applyTpl(){if(!sel||!sel.value||!tpls[sel.value])return;var t=tpls[sel.value];var n=document.getElementById("uapm-mailing-name");var s=document.getElementById("uapm-mailing-subject");var m=document.getElementById("uapm-mailing-message");if(n&&!n.value)n.value=t.name||"";if(s)s.value=t.subject||"";if(m)m.value=t.body||"";}if(btn)btn.addEventListener("click",applyTpl);if(sel)sel.addEventListener("change",applyTpl);function ins(html){var m=document.getElementById("uapm-mailing-message");if(!m)return;var st=m.selectionStart||m.value.length,en=m.selectionEnd||m.value.length;m.value=m.value.slice(0,st)+html+m.value.slice(en);}var mb=document.getElementById("uapm-mailing-media");if(mb)mb.addEventListener("click",function(){if(!window.wp||!wp.media){alert("Медіатека недоступна.");return;}var f=wp.media({title:"Зображення для розсилки",button:{text:"Вставити"},multiple:false,library:{type:"image"}});f.on("select",function(){var a=f.state().get("selection").first().toJSON();ins("<img src=\""+a.url+"\" alt=\""+(a.alt||"")+"\" style=\"max-width:100%;height:auto;\" />");});f.open();});var ub=document.getElementById("uapm-mailing-img-url");if(ub)ub.addEventListener("click",function(){var u=prompt("URL зображення (https://...):","https://");if(u&&/^https?:\/\//i.test(u.trim()))ins("<img src=\""+u.trim()+"\" alt=\"\" style=\"max-width:100%;height:auto;\" />");});})();</script>';
+        echo '<script>(function(){var projectTemplates=' . wp_json_encode($project_template_ids) . ';var projectSelect=document.getElementById("uapm-mailing-project");var templateSelect=document.getElementById("uapm-mailing-template");function applyProjectTemplate(){if(!projectSelect||!templateSelect)return;var id=Number(projectTemplates[projectSelect.value]||0);if(!id)return;var key="cmsf:"+id;var found=Array.prototype.some.call(templateSelect.options,function(option){return option.value===key;});if(found){templateSelect.value=key;templateSelect.dispatchEvent(new Event("change",{bubbles:true}));}}if(projectSelect){projectSelect.addEventListener("change",applyProjectTemplate);applyProjectTemplate();}})();</script>';
         echo '</div>';
     }
 }
