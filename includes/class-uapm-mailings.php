@@ -308,7 +308,7 @@ class UAPM_Mailings {
         $mailing_id = absint($mailing_id);
         if (!$mailing_id) return;
         $lock = 'uapm_mailing_lock_' . $mailing_id;
-        if (get_transient($lock)) return;
+        if (get_transient($lock)) { wp_schedule_single_event(time() + 60, 'uapm_process_mailing_recipient', array($mailing_id)); return; }
         set_transient($lock, 1, 55);
 
         try {
@@ -347,8 +347,8 @@ class UAPM_Mailings {
             $email = strtolower(sanitize_email((string) ($next->email ?? '')));
             $sent = absint($mailing->sent_count);
             $failed = absint($mailing->failed_count);
-            $is_blocked = function_exists('UAPM\\\\WebFinder\\\\cmsf_contact_is_blocked')
-                && UAPM\\WebFinder\\cmsf_contact_is_blocked($email);
+            $is_blocked = function_exists('UAPM\WebFinder\cmsf_contact_is_blocked')
+                && UAPM\WebFinder\cmsf_contact_is_blocked($email);
 
             if (!is_email($email) || $is_blocked) {
                 $failed++;
@@ -367,11 +367,11 @@ class UAPM_Mailings {
                     '{version}' => esc_html(sanitize_text_field($next->version ?? '')),
                     '{latest_version}' => esc_html(sanitize_text_field($next->latest_version ?? '')),
                 );
-                $subject = preg_replace('/[\\\\r\\\\n]+/', ' ', strtr((string) $mailing->subject, $replacements));
+                $subject = preg_replace('/[\r\n]+/', ' ', strtr((string) $mailing->subject, $replacements));
                 $message = strtr((string) $mailing->message, $replacements);
                 $body = strpos($message, '<') !== false ? $message : wpautop($message);
-                if (function_exists('UAPM\\\\WebFinder\\\\cmsf_mail_body')) {
-                    $body = UAPM\\WebFinder\\cmsf_mail_body($body, true);
+                if (function_exists('UAPM\WebFinder\cmsf_mail_body')) {
+                    $body = UAPM\WebFinder\cmsf_mail_body($body, true);
                 }
                 $headers = class_exists('UAPM_Settings')
                     ? UAPM_Settings::mail_headers(true)
@@ -386,7 +386,7 @@ class UAPM_Mailings {
                 if ($ok) {
                     $sent++;
                     if (class_exists('UAPM_Settings')) UAPM_Settings::mail_rate_limit_record();
-                    if (function_exists('UAPM\\\\WebFinder\\\\cmsf_rate_limit_record')) UAPM\\WebFinder\\cmsf_rate_limit_record(1);
+                    if (function_exists('UAPM\WebFinder\cmsf_rate_limit_record')) UAPM\WebFinder\cmsf_rate_limit_record(1);
                 } else {
                     $failed++;
                 }
