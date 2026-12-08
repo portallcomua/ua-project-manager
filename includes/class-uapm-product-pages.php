@@ -379,6 +379,8 @@ final class UAPM_Product_Pages {
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
             self::sync_project_promo_banner($project_id);
+        if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
+            if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
             UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
             UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
