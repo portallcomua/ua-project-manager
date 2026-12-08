@@ -992,15 +992,30 @@ final class UAPM_Projects {
      * Handle project create/update form.
      */
     public static function handle_save_project() {
+        $is_ajax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+            && strtolower(sanitize_text_field(wp_unslash($_SERVER['HTTP_X_REQUESTED_WITH']))) === 'xmlhttprequest';
+
         if (!self::can_manage()) {
+            if ($is_ajax) wp_send_json_error(array('message' => __('Недостатньо прав для збереження проєкту.', 'ua-project-manager')), 403);
             wp_die(esc_html__('Access denied.', 'ua-project-manager'));
         }
 
-        self::verify_request('uapm_save_project');
+        if ($is_ajax) {
+            $nonce = isset($_POST['_wpnonce']) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
+            if (!$nonce || !wp_verify_nonce($nonce, 'uapm_save_project')) {
+                wp_send_json_error(array('message' => __('Сесія форми завершилася. Оновіть сторінку та повторіть збереження.', 'ua-project-manager')), 403);
+            }
+        } else {
+            self::verify_request('uapm_save_project');
+        }
 
         $data = isset($_POST['project']) && is_array($_POST['project'])
             ? wp_unslash($_POST['project'])
             : array();
+        if (!$data) {
+            if ($is_ajax) wp_send_json_error(array('message' => __('Форма не передала дані проєкту. Перезавантажте форму та повторіть спробу.', 'ua-project-manager')), 422);
+            self::redirect_with_notice('error', __('Форма не передала дані проєкту.', 'ua-project-manager'));
+        }
 
         $project_id = isset($_POST['project_id'])
             ? absint($_POST['project_id'])
@@ -1011,9 +1026,7 @@ final class UAPM_Projects {
             : self::create($data);
 
         if (is_wp_error($result)) {
-            if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower(sanitize_text_field(wp_unslash($_SERVER['HTTP_X_REQUESTED_WITH']))) === 'xmlhttprequest') {
-                wp_send_json_error(array('message' => $result->get_error_message()), 422);
-            }
+            if ($is_ajax) wp_send_json_error(array('message' => $result->get_error_message()), 422);
             self::redirect_with_notice('error', $result->get_error_message());
         }
 
@@ -1047,24 +1060,47 @@ final class UAPM_Projects {
                 self::save_meta($saved_project_id, 'product_page_slug', sanitize_title($data['product_page_slug']));
             }
 
-            // Generate the product page first so its final URL, logo and download
-            // links can be included in the project banner and both email templates.
+            // The database save is authoritative. Ancillary GitHub, page and
+            // marketing integrations must never turn a successful project save
+            // into a misleading form error.
+            $sync_warnings = array();
+            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'on_project_saved'))) {
+                try {
+                    UAPM_Project_Automation::on_project_saved($saved_project_id, $data);
+                } catch (Throwable $error) {
+                    $sync_warnings[] = 'GitHub/автоматизація: ' . $error->getMessage();
+                    self::save_meta($saved_project_id, 'project_automation_status', $error->getMessage());
+                }
+            }
             if (class_exists('UAPM_Product_Pages')) {
-                $page_result = UAPM_Product_Pages::generate($saved_project_id);
-                if (is_wp_error($page_result)) {
-                    self::save_meta($saved_project_id, 'product_page_generation_status', $page_result->get_error_message());
-                } else {
-                    self::save_meta($saved_project_id, 'product_page_generation_status', 'Сторінку продукту синхронізовано.');
+                try {
+                    $page_result = UAPM_Product_Pages::generate($saved_project_id);
+                    if (is_wp_error($page_result)) {
+                        self::save_meta($saved_project_id, 'product_page_generation_status', $page_result->get_error_message());
+                        $sync_warnings[] = 'Сторінка продукту: ' . $page_result->get_error_message();
+                    } else {
+                        self::save_meta($saved_project_id, 'product_page_generation_status', 'Сторінку продукту синхронізовано.');
+                    }
+                } catch (Throwable $error) {
+                    self::save_meta($saved_project_id, 'product_page_generation_status', $error->getMessage());
+                    $sync_warnings[] = 'Сторінка продукту: ' . $error->getMessage();
                 }
             }
             if (class_exists('UAPM_Advertising')) {
-                UAPM_Advertising::save_project_extras($saved_project_id, $data);
+                try {
+                    UAPM_Advertising::save_project_extras($saved_project_id, $data);
+                } catch (Throwable $error) {
+                    $sync_warnings[] = 'Рекламні блоки: ' . $error->getMessage();
+                }
             }
-            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'on_project_saved'))) {
-                UAPM_Project_Automation::on_project_saved($saved_project_id, $data);
-            } elseif (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
-                UAPM_Email_Templates::save_project_template($saved_project_id);
+            if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
+                try {
+                    UAPM_Email_Templates::save_project_template($saved_project_id);
+                } catch (Throwable $error) {
+                    $sync_warnings[] = 'Шаблони листів: ' . $error->getMessage();
+                }
             }
+            if ($sync_warnings) self::save_meta($saved_project_id, 'project_sync_warnings', implode("\n", $sync_warnings));
         }
 
         $redirect_args = array(
@@ -1072,10 +1108,11 @@ final class UAPM_Projects {
             'uapm_notice' => 'success',
             'uapm_message' => rawurlencode(__('Проєкт успішно збережено.', 'ua-project-manager')),
         );
-        if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower(sanitize_text_field(wp_unslash($_SERVER['HTTP_X_REQUESTED_WITH']))) === 'xmlhttprequest') {
+        if ($is_ajax) {
             wp_send_json_success(array(
-                'message' => __('Проєкт успішно збережено.', 'ua-project-manager'),
+                'message' => __('Проєкт збережено. Синхронізацію сторінки, GitHub і матеріалів перевірте за статусами проєкту.', 'ua-project-manager'),
                 'project_id' => $saved_project_id,
+                'warnings' => isset($sync_warnings) ? $sync_warnings : array(),
             ));
         }
         if ($project_id) {
