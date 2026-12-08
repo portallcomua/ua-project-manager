@@ -417,11 +417,28 @@ final class UAPM_Advertising {
         $adsense_requested = !empty($global_adsense['enabled'])
             ? !empty($data['adsense_enabled'])
             : !empty($existing['adsense_enabled']);
+        $banner_html = self::sanitize_banner_html($data['project_banner_html'] ?? '');
+        $banner_visible = !empty($data['project_banner_visible']) ? 1 : 0;
+        if (trim(wp_strip_all_tags($banner_html)) === '' && $project) {
+            $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
+            $target_url = $page_url !== '' ? $page_url : 'https://uaserver.pp.ua/';
+            $logo = !empty($project->logo_url)
+                ? '<img src="' . esc_url($project->logo_url) . '" alt="" style="width:52px;height:52px;object-fit:contain;flex:0 0 52px">'
+                : '';
+            $description = trim((string) $project->description);
+            $banner_html = '<div class="uapm-project-promo" style="display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid #dbe3ef;border-radius:12px;background:#f8fafc;font-family:Arial,sans-serif">'
+                . $logo
+                . '<div style="min-width:0;flex:1"><strong style="display:block;font-size:16px">' . esc_html($project->name) . '</strong>'
+                . ($description !== '' ? '<span style="display:block;font-size:13px;color:#475569;margin-top:4px">' . esc_html(wp_trim_words($description, 22)) . '</span>' : '')
+                . '<a href="' . esc_url($target_url) . '" style="display:inline-block;margin-top:8px;font-weight:600">Дізнатися більше</a></div></div>';
+            $banner_html = self::sanitize_banner_html($banner_html);
+            $banner_visible = 1;
+        }
         $all[$project_id] = array(
-            'all_projects_url' => esc_url_raw($data['all_projects_url'] ?? ''),
+            'all_projects_url' => esc_url_raw($data['all_projects_url'] ?? ($existing['all_projects_url'] ?? 'https://uaserver.pp.ua/')),
             'all_projects_visible' => !empty($data['all_projects_visible']) ? 1 : 0,
-            'project_banner_html' => self::sanitize_banner_html($data['project_banner_html'] ?? ''),
-            'project_banner_visible' => !empty($data['project_banner_visible']) ? 1 : 0,
+            'project_banner_html' => $banner_html,
+            'project_banner_visible' => $banner_visible,
             'ads_available' => !empty($data['ads_available']) ? 1 : 0,
             'adsense_enabled' => ($adsense_requested && self::supports_adsense_project($project_type)) ? 1 : 0,
         );
