@@ -4,7 +4,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.48
+Stable tag: 1.2.49
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,16 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.49 =
+* Add a queued AI analysis action for every active project with a GitHub repository, including Android, Windows, Web/PWA and other project types.
+* Preserve manually edited product descriptions, PRO benefits and mailing copy when AI analysis is rerun.
+* Generate and migrate missing product pages for all project platforms while reusing existing aliases and avoiding duplicate pages.
+* Add permanent, FREE and PRO download URL fields and platform-specific release asset links.
+* Read current product logos and screenshot galleries directly from GitHub repository assets; add a responsive image lightbox.
+* Apply the shared domain sender to WordPress mail, with configurable delivery intervals, hourly/daily limits, queue recovery and a real test email.
+* Improve GitHub token reuse for private repository analysis, release metadata and self-updates.
+
 
 = 1.2.48 =
 * Add one global sender address and Reply-To for all UAPM and Web Finder mailings.
