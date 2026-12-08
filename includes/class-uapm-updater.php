@@ -257,6 +257,17 @@ class UAPM_Updater {
         return '';
     }
 
+    private static function get_tested_wp_version() {
+        $readme = dirname(__DIR__) . '/readme.txt';
+        if (is_readable($readme)) {
+            $content = file_get_contents($readme);
+            if (is_string($content) && preg_match('/^Tested up to:\\s*([0-9.]+)/mi', $content, $match)) {
+                return sanitize_text_field($match[1]);
+            }
+        }
+        return get_bloginfo('version');
+    }
+
     private static function build_update_response($plugin_file, $plugin_data, $release) {
         $version = self::get_release_version($release);
         $package = self::get_download_url($release);
@@ -275,7 +286,7 @@ class UAPM_Updater {
                 ? esc_url_raw($release['html_url'])
                 : 'https://github.com/' . self::REPOSITORY . '/releases/latest',
             'package' => $package,
-            'tested' => '',
+            'tested' => self::get_tested_wp_version(),
             'requires' => !empty($plugin_data['RequiresWP']) ? $plugin_data['RequiresWP'] : '6.0',
             'requires_php' => !empty($plugin_data['RequiresPHP']) ? $plugin_data['RequiresPHP'] : '7.4',
             'icons' => array(),
@@ -305,7 +316,7 @@ class UAPM_Updater {
             : '0.0.0';
 
         if ($remote_version === '' || !version_compare($remote_version, $local_version, '>')) {
-            return false;
+            return $update;
         }
 
         return self::build_update_response($plugin_file, $plugin_data, $release) ?: $update;
@@ -419,15 +430,25 @@ class UAPM_Updater {
     }
 
     public static function fix_dir($source, $remote_source, $upgrader, $hook_extra) {
-        $is_ours = !empty($hook_extra['plugin']) && defined('UAPM_BASENAME') && $hook_extra['plugin'] === UAPM_BASENAME;
+        $plugin_file = !empty($hook_extra['plugin']) ? (string) $hook_extra['plugin'] : '';
+        $is_ours = $plugin_file !== '' && defined('UAPM_BASENAME') && $plugin_file === UAPM_BASENAME;
         if (!$is_ours && !file_exists(trailingslashit($source) . 'ua-project-manager.php')) {
             return $source;
         }
-        global $wp_filesystem;
-        $target = trailingslashit($remote_source) . 'ua-project-manager/';
+
+        // WordPress expects the installed plugin directory to keep its original
+        // basename; hard-coding "ua-project-manager" breaks nonstandard installs.
+        $plugin_dir = $plugin_file !== '' ? dirname($plugin_file) : 'ua-project-manager';
+        if ($plugin_dir === '.' || $plugin_dir === DIRECTORY_SEPARATOR || $plugin_dir === '') {
+            $plugin_dir = 'ua-project-manager';
+        }
+        $plugin_dir = sanitize_file_name($plugin_dir);
+        $target = trailingslashit($remote_source) . trailingslashit($plugin_dir);
         if (untrailingslashit($source) === untrailingslashit($target)) {
             return $source;
         }
+
+        global $wp_filesystem;
         if ($wp_filesystem && $wp_filesystem->move($source, $target, true)) {
             return $target;
         }
