@@ -439,6 +439,11 @@ if (!class_exists('UAPM_Settings')) {
                     <div class="uapm-settings-section" id="uapm-mail-settings">
                         <h2>Поштова розсилка</h2>
                         <p class="description">Єдина адреса використовується всіма розсилками та шаблонами UA Project Manager і Web Finder. Для фактичної доставки хостинг має дозволяти відправлення пошти.</p>
+                        <?php if (defined('DISABLE_WP_CRON') && DISABLE_WP_CRON): ?>
+                            <div class="notice notice-error inline"><p>WP-Cron вимкнено. Черга листів не надсилатиметься автоматично, доки на хостингу не налаштовано системний запуск wp-cron.php.</p></div>
+                        <?php else: ?>
+                            <p class="description">Черга надсилає по одному листу через WP-Cron. За низької відвідуваності сайту наступний лист може піти пізніше за заданий інтервал.</p>
+                        <?php endif; ?>
                         <?php
                         $mail_test_result = !empty($_GET['mail_test']) ? get_transient('uapm_test_mailing_email_' . get_current_user_id()) : false;
                         if (!empty($_GET['mail_test'])) delete_transient('uapm_test_mailing_email_' . get_current_user_id());
