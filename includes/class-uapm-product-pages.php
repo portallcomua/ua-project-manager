@@ -20,7 +20,7 @@ final class UAPM_Product_Pages {
 
     public static function on_project_saved($project_id, $data = array()) {
         $project = UAPM_Projects::get($project_id);
-        if (!$project || empty($project->github_repository) || $project->project_type !== 'wordpress') {
+        if (!$project || empty($project->github_repository)) {
             return;
         }
         self::generate($project_id);
@@ -82,14 +82,18 @@ final class UAPM_Product_Pages {
         return '';
     }
 
-    private static function fetch_template($repository, $branch) {
+    private static function fetch_template($repository, $branch, $project_type = 'wordpress') {
         $branch = $branch ? sanitize_text_field($branch) : 'main';
+        $type = sanitize_key($project_type);
         $paths = array(
-            'marketing-assets/product-page-wp.html',
-            'product-page-wp.html',
+            'marketing-assets/product-page-' . $type . '.html',
+            'product-page-' . $type . '.html',
             'marketing-assets/product-page.html',
             'product-page.html',
         );
+        if ($type === 'wordpress') {
+            array_unshift($paths, 'marketing-assets/product-page-wp.html', 'product-page-wp.html');
+        }
         foreach ($paths as $path) {
             $url = 'https://raw.githubusercontent.com/' . $repository . '/' . rawurlencode($branch) . '/' . $path;
             $response = wp_remote_get($url, array('timeout' => 12, 'redirection' => 2, 'headers' => array('User-Agent' => 'UA-Project-Manager')));
@@ -119,12 +123,79 @@ final class UAPM_Product_Pages {
         return array($free_url, $pro_url);
     }
 
+    private static function first_release_asset_url($repository, $assets, $extensions, $prefer_terms = array()) {
+        $fallback = '';
+        foreach ((array) $assets as $filename) {
+            $filename = sanitize_file_name($filename);
+            $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+            if (!in_array($extension, $extensions, true)) continue;
+            $url = 'https://github.com/' . $repository . '/releases/latest/download/' . rawurlencode($filename);
+            $lower = strtolower($filename);
+            foreach ($prefer_terms as $term) {
+                if (strpos($lower, $term) !== false) return $url;
+            }
+            if ($fallback === '') $fallback = $url;
+        }
+        return $fallback;
+    }
+
+    private static function project_download_urls($project, $repository, $repo_slug, $assets) {
+        if (($project->project_type ?? 'wordpress') === 'wordpress') {
+            return self::download_urls($repository, $repo_slug, $assets);
+        }
+        $free = (string) UAPM_Projects::get_meta($project->id, 'product_page_free_download', UAPM_Projects::get_meta($project->id, 'free_download_url', ''));
+        $pro = (string) UAPM_Projects::get_meta($project->id, 'product_page_pro_download', UAPM_Projects::get_meta($project->id, 'pro_download_url', ''));
+        $type = sanitize_key($project->project_type ?? 'other');
+        if ($type === 'android') {
+            $free = $free ?: self::first_release_asset_url($repository, $assets, array('apk'), array('free', 'universal'));
+            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('apk', 'aab'), array('pro', 'premium'));
+        } elseif ($type === 'windows') {
+            $free = $free ?: self::first_release_asset_url($repository, $assets, array('exe', 'msi', 'zip'), array('setup', 'installer', 'free'));
+            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('exe', 'msi', 'zip'), array('pro', 'premium'));
+        } elseif ($type === 'web') {
+            $free = $free ?: self::first_release_asset_url($repository, $assets, array('zip', 'tar', 'gz'), array('web', 'pwa', 'release'));
+            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('zip', 'tar', 'gz'), array('pro', 'premium'));
+        } else {
+            $free = $free ?: self::first_release_asset_url($repository, $assets, array('zip', 'exe', 'msi', 'apk'), array('free'));
+            $pro = $pro ?: self::first_release_asset_url($repository, $assets, array('zip', 'exe', 'msi', 'apk'), array('pro', 'premium'));
+        }
+        return array($free, $pro);
+    }
+
+    private static function project_logo_url($project) {
+        if (!empty($project->logo_url)) return esc_url_raw($project->logo_url);
+        if (!empty($project->id)) {
+            $saved = (string) UAPM_Projects::get_meta($project->id, 'product_page_logo_url', '');
+            if ($saved) return esc_url_raw($saved);
+        }
+        if (empty($project->github_repository)) return '';
+        $repository = self::repository($project->github_repository);
+        if (is_wp_error($repository)) return '';
+        $branch = !empty($project->github_branch) ? sanitize_text_field($project->github_branch) : 'main';
+        $cache_key = 'uapm_project_logo_' . md5(strtolower($repository . ':' . $branch));
+        $cached = get_transient($cache_key);
+        if (is_string($cached)) return $cached;
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $headers = array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Logo');
+        if (!empty($settings['github_token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($settings['github_token']);
+        $logo = '';
+        foreach (array('marketing-assets/icon.svg', 'marketing-assets/logo.svg', 'icon.png', 'logo.png', 'assets/icon.png') as $file) {
+            $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file . '?ref=' . rawurlencode($branch);
+            $response = wp_remote_get($url, array('timeout' => 12, 'redirection' => 1, 'headers' => $headers));
+            if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
+            $item = json_decode(wp_remote_retrieve_body($response), true);
+            if (!empty($item['download_url'])) { $logo = esc_url_raw($item['download_url']); break; }
+        }
+        set_transient($cache_key, $logo, 30 * MINUTE_IN_SECONDS);
+        return $logo;
+    }
+
     private static function build_content($project, $repository, $release) {
         $repo_parts = explode('/', $repository);
         $repo_slug = sanitize_title(end($repo_parts));
-        list($free_url, $pro_url) = self::download_urls($repository, $repo_slug, $release['assets'] ?? array());
+        list($free_url, $pro_url) = self::project_download_urls($project, $repository, $repo_slug, $release['assets'] ?? array());
         $release_url = !empty($release['release_url']) ? $release['release_url'] : 'https://github.com/' . $repository . '/releases';
-        $wporg_url = UAPM_Projects::get_meta($project->id, 'wporg_url', '');
+        $wporg_url = ($project->project_type ?? 'wordpress') === 'wordpress' ? UAPM_Projects::get_meta($project->id, 'wporg_url', '') : '';
         $price = '';
         if (class_exists('\\UAPM\\PayBox\\UPB_Services')) {
             $service_slug = $repo_slug === 'ua-backup-pro' ? 'ua-backup' : $project->slug;
@@ -142,7 +213,7 @@ final class UAPM_Product_Pages {
         if (!function_exists('\\UAPM\\PayBox\\upb_service_id')) {
             $buy_button = '';
         }
-        $template = self::fetch_template($repository, $project->github_branch ?? 'main');
+        $template = self::fetch_template($repository, $project->github_branch ?? 'main', $project->project_type ?? 'wordpress');
         $saved_description = (string) UAPM_Projects::get_meta($project->id, 'product_description', '');
         if (trim($saved_description) !== '') {
             $template = '[uapm_project_description id="' . absint($project->id) . '"]';
@@ -153,6 +224,7 @@ final class UAPM_Product_Pages {
         }
         $wporg_button = $wporg_url ? '<p><a href="' . esc_url($wporg_url) . '">Переглянути у WordPress.org</a></p>' : '';
         $replacements = array(
+            '{{LOGO_URL}}' => esc_url(self::project_logo_url($project)),
             '{{PLUGIN_NAME}}' => esc_html($project->name),
             '{{DESCRIPTION}}' => esc_html((string) $project->description),
             '{{VERSION}}' => esc_html((string) ($release['version'] ?? $project->version)),
@@ -173,7 +245,7 @@ final class UAPM_Product_Pages {
 
     public static function generate($project_id) {
         $project = UAPM_Projects::get($project_id);
-        if (!$project || empty($project->github_repository) || $project->project_type !== 'wordpress') {
+        if (!$project || empty($project->github_repository)) {
             return new WP_Error('uapm_product_project', 'Для автоматичної сторінки потрібен WordPress-проєкт із посиланням на GitHub.');
         }
         $repository = self::repository($project->github_repository);
@@ -183,7 +255,7 @@ final class UAPM_Product_Pages {
         $release = self::release_data($repository);
         $repo_parts = explode('/', $repository);
         $repo_slug = sanitize_title(end($repo_parts));
-        list($free_download, $pro_download) = self::download_urls($repository, $repo_slug, $release['assets'] ?? array());
+        list($free_download, $pro_download) = self::project_download_urls($project, $repository, $repo_slug, $release['assets'] ?? array());
         $content = self::build_content($project, $repository, $release);
         $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
         $existing = $page_id ? get_post($page_id) : null;
@@ -202,6 +274,7 @@ final class UAPM_Product_Pages {
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
             UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
+        UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
             UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
             if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
@@ -344,7 +417,7 @@ final class UAPM_Product_Pages {
         $project_id = absint($atts['id']);
         $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
         if (!$project) return '';
-        $logo = !empty($project->logo_url) ? esc_url($project->logo_url) : '';
+        $logo = self::project_logo_url($project);
         $short = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
         $description = (string) UAPM_Projects::get_meta($project_id, 'product_description', '');
         $custom_layout = strpos($description, '[uapm_project_field') !== false;
