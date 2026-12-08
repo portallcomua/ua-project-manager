@@ -835,6 +835,9 @@ jQuery(function($){
 JS;
         wp_add_inline_script('jquery', $media_js);
         wp_enqueue_script('uapm-admin-js', UAPM_URL . 'assets/js/uapm-admin.js', array('jquery'), UAPM_VERSION, true);
+        wp_localize_script('uapm-admin-js', 'uapmAdminConfig', array(
+            'ajaxUrl' => admin_url('admin-ajax.php'),
+        ));
     }
 
     private static function can_manage_projects() {
