@@ -609,11 +609,12 @@
 
   // ============ СТОРІНКА «ШАБЛОНИ» ============
   function initTemplates() {
-    const form = $('#cmsf-tpl-form'), msg = $('#cmsf-tpl-msg');
+    const form = $('#cmsf-tpl-form'), msg = $('#cmsf-tpl-msg'), editorCard = $('#cmsf-tpl-editor-card');
     let tpls = [];
     const say = (t, bad) => { msg.textContent = t; msg.className = 'cmsf-msg' + (bad ? ' cmsf-bad' : ''); };
     const get = () => ({ id: form.elements.id.value, name: form.elements.name.value, topic: form.elements.topic.value, subject: form.elements.subject.value, body: (window.tinymce && window.tinymce.get('cmsf_tpl_body')) ? window.tinymce.get('cmsf_tpl_body').getContent() : form.elements.body.value, is_html: form.querySelector('input[name="is_html"]:checked').value === '1' ? 1 : 0 });
     function fill(t) {
+      if (editorCard) editorCard.hidden = false;
       form.elements.id.value = t ? t.id : 0; form.elements.name.value = t ? t.name : ''; form.elements.topic.value = t ? t.topic : '';
       form.elements.subject.value = t ? t.subject : ''; if (window.tinymce && window.tinymce.get('cmsf_tpl_body')) window.tinymce.get('cmsf_tpl_body').setContent(t ? t.body : ''); else form.elements.body.value = t ? t.body : ''; Array.from(form.querySelectorAll('input[name="is_html"]')).forEach(r => { r.checked = r.value === (t && Number(t.is_html) ? '1' : '0'); });
       $('#cmsf-tpl-prev').hidden = true; say('');
@@ -633,6 +634,11 @@
     $('#cmsf-tpl-groups').addEventListener('click', async e => {
       const item = e.target.closest('.cmsf-tpl-item');
       if (!item) return;
+      if (editorCard && !editorCard.hidden && form.elements.id.value === item.dataset.id) {
+        editorCard.hidden = true;
+        item.classList.remove('active');
+        return;
+      }
       try {
         const t = await api('tpl_get', {id: item.dataset.id});
         fill(t);
