@@ -1064,11 +1064,11 @@ final class UAPM_Projects {
             // The database save is authoritative. Ancillary GitHub, page and
             // marketing integrations must never turn a successful project save
             // into a misleading form error.
-            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'on_project_saved'))) {
+            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'prepare_project_assets'))) {
                 try {
-                    UAPM_Project_Automation::on_project_saved($saved_project_id, $data);
+                    UAPM_Project_Automation::prepare_project_assets($saved_project_id);
                 } catch (Throwable $error) {
-                    $sync_warnings[] = 'GitHub/автоматизація: ' . $error->getMessage();
+                    $sync_warnings[] = 'GitHub/логотип: ' . $error->getMessage();
                     self::save_meta($saved_project_id, 'project_automation_status', $error->getMessage());
                 }
             }
@@ -1093,7 +1093,13 @@ final class UAPM_Projects {
                     $sync_warnings[] = 'Рекламні блоки: ' . $error->getMessage();
                 }
             }
-            if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
+            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'on_project_saved'))) {
+                try {
+                    UAPM_Project_Automation::on_project_saved($saved_project_id, $data, true);
+                } catch (Throwable $error) {
+                    $sync_warnings[] = 'Шаблони/запис проєкту: ' . $error->getMessage();
+                }
+            } elseif (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
                 try {
                     UAPM_Email_Templates::save_project_template($saved_project_id);
                 } catch (Throwable $error) {
