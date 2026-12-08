@@ -1606,6 +1606,10 @@ JS;
         $mailing_text = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'mailing_text', '') : '';
         $mailing_subject = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'mailing_subject', '') : '';
         $promo_title = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'promo_title', '') : '';
+        $pro_benefits_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'pro_benefits_en', '') : '';
+        $mailing_text_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'mailing_text_en', '') : '';
+        $mailing_subject_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'mailing_subject_en', '') : '';
+        $promo_title_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'promo_title_en', '') : '';
         $page_slug = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_slug', $value('slug')) : $value('slug');
         $description_shortcode = $project_id ? '[uapm_project_description id="' . $project_id . '"]' : '';
 
@@ -1739,6 +1743,12 @@ JS;
         echo '<div class="uapm-field"><label>Готовий текст для розсилки та дошок оголошень</label><textarea name="project[mailing_text]" rows="5" class="large-text">' . esc_textarea($mailing_text) . '</textarea><p class="description">Без емодзі. Використовується як основний текст автоматичного шаблону.</p></div>';
         echo '<div class="uapm-field"><label>Заголовок оголошення / сторінки</label><input type="text" name="project[promo_title]" class="large-text" value="' . esc_attr($promo_title) . '" placeholder="Назва проєкту — коротка перевага"></div>';
         echo '<div class="uapm-field"><label>Тема email-розсилки</label><input type="text" name="project[mailing_subject]" class="large-text" value="' . esc_attr($mailing_subject) . '" placeholder="Назва проєкту — короткий опис"></div>';
+        echo '<details class="uapm-field" style="margin:12px 0"><summary><strong>English marketing and mailing fields</strong></summary>';
+        echo '<div class="uapm-field"><label>English promotional title</label><input type="text" name="project[promo_title_en]" class="large-text" value="' . esc_attr($promo_title_en) . '"></div>';
+        echo '<div class="uapm-field"><label>English email subject</label><input type="text" name="project[mailing_subject_en]" class="large-text" value="' . esc_attr($mailing_subject_en) . '"></div>';
+        echo '<div class="uapm-field"><label>English mailing text</label><textarea name="project[mailing_text_en]" rows="5" class="large-text">' . esc_textarea($mailing_text_en) . '</textarea></div>';
+        echo '<div class="uapm-field"><label>PRO benefits in English (one per line)</label><textarea name="project[pro_benefits_en]" rows="4" class="large-text">' . esc_textarea($pro_benefits_en) . '</textarea></div>';
+        echo '</details>';
         echo '<button type="button" class="button button-secondary" id="uapm-open-product-description">Опис</button> ';
         if ($is_edit) {
             echo '<button type="button" class="button button-secondary" id="uapm-ai-generate-marketing">Проаналізувати код GitHub і створити опис за допомогою AI</button>';
