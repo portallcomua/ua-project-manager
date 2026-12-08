@@ -1,3 +1,7 @@
+## 1.2.59
+- Submit project editor AJAX saves through WordPress admin-ajax.php while retaining admin-post.php as the non-JavaScript fallback.
+- Register a dedicated authenticated wp_ajax handler for project saves.
+
 ## 1.2.57
 - Keep the inline project editor open after saving; refresh the list label without replacing the editor.
 - Run GitHub AI marketing analysis in a background job with stage progress and a completion/error message.
