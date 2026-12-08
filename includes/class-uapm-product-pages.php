@@ -12,6 +12,9 @@ final class UAPM_Product_Pages {
 
     public static function init() {
         add_action('admin_post_uapm_generate_product_page', array(__CLASS__, 'handle_generate'));
+        add_action('admin_post_uapm_save_project_download_urls', array(__CLASS__, 'handle_save_download_urls'));
+        add_action('admin_init', array(__CLASS__, 'schedule_missing_pages_migration'), 30);
+        add_action('uapm_generate_missing_product_pages', array(__CLASS__, 'process_missing_pages_migration'));
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
         add_shortcode('uapm_project_field', array(__CLASS__, 'render_project_field_shortcode'));
         add_action('wp_ajax_uapm_preview_product_description', array(__CLASS__, 'preview_description'));
@@ -141,10 +144,13 @@ final class UAPM_Product_Pages {
 
     private static function project_download_urls($project, $repository, $repo_slug, $assets) {
         if (($project->project_type ?? 'wordpress') === 'wordpress') {
-            return self::download_urls($repository, $repo_slug, $assets);
+            list($auto_free, $auto_pro) = self::download_urls($repository, $repo_slug, $assets);
+            $manual_free = (string) UAPM_Projects::get_meta($project->id, 'free_download_url', UAPM_Projects::get_meta($project->id, 'permanent_download_url', ''));
+            $manual_pro = (string) UAPM_Projects::get_meta($project->id, 'pro_download_url', '');
+            return array($manual_free ?: $auto_free, $manual_pro ?: $auto_pro);
         }
-        $free = (string) UAPM_Projects::get_meta($project->id, 'product_page_free_download', UAPM_Projects::get_meta($project->id, 'free_download_url', UAPM_Projects::get_meta($project->id, 'permanent_download_url', '')));
-        $pro = (string) UAPM_Projects::get_meta($project->id, 'product_page_pro_download', UAPM_Projects::get_meta($project->id, 'pro_download_url', ''));
+        $free = (string) UAPM_Projects::get_meta($project->id, 'free_download_url', UAPM_Projects::get_meta($project->id, 'permanent_download_url', ''));
+        $pro = (string) UAPM_Projects::get_meta($project->id, 'pro_download_url', '');
         $type = sanitize_key($project->project_type ?? 'other');
         if ($type === 'android') {
             $free = $free ?: self::first_release_asset_url($repository, $assets, array('apk'), array('free', 'universal'));
@@ -580,6 +586,56 @@ final class UAPM_Product_Pages {
         exit;
     }
 
+    public static function handle_save_download_urls() {
+        if (!current_user_can('manage_options') && !current_user_can('uapm_manage_projects')) wp_die('Недостатньо прав.');
+        $project_id = absint($_POST['project_id'] ?? 0);
+        check_admin_referer('uapm_save_project_download_urls_' . $project_id);
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) wp_die('Проєкт не знайдено.');
+        UAPM_Projects::save_meta($project_id, 'permanent_download_url', esc_url_raw(wp_unslash($_POST['permanent_download_url'] ?? '')));
+        UAPM_Projects::save_meta($project_id, 'free_download_url', esc_url_raw(wp_unslash($_POST['free_download_url'] ?? '')));
+        UAPM_Projects::save_meta($project_id, 'pro_download_url', esc_url_raw(wp_unslash($_POST['pro_download_url'] ?? '')));
+        self::generate($project_id);
+        wp_safe_redirect(add_query_arg(array('page' => 'uapm-projects', 'edit_project' => $project_id, 'download_urls_saved' => 1), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function schedule_missing_pages_migration() {
+        if (!current_user_can('manage_options') || get_option('uapm_product_pages_migration_1249') === 'completed') return;
+        if (!wp_next_scheduled('uapm_generate_missing_product_pages')) {
+            update_option('uapm_product_pages_migration_1249', 'running', false);
+            wp_schedule_single_event(time() + 10, 'uapm_generate_missing_product_pages');
+        }
+    }
+
+    public static function process_missing_pages_migration() {
+        $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
+        $queue = get_option('uapm_product_pages_migration_queue', null);
+        if (!is_array($queue)) {
+            $queue = array();
+            foreach ((array) $projects as $project) {
+                if (!empty($project->github_repository) && empty(UAPM_Projects::get_meta($project->id, 'product_page_id', 0)) && ($project->status ?? 'active') !== 'archived') {
+                    $queue[] = absint($project->id);
+                }
+            }
+            update_option('uapm_product_pages_migration_queue', $queue, false);
+        }
+        if (!$queue) {
+            update_option('uapm_product_pages_migration_1249', 'completed', false);
+            delete_option('uapm_product_pages_migration_queue');
+            return;
+        }
+        $project_id = absint(array_shift($queue));
+        self::generate($project_id);
+        update_option('uapm_product_pages_migration_queue', $queue, false);
+        if ($queue) {
+            wp_schedule_single_event(time() + 15, 'uapm_generate_missing_product_pages');
+        } else {
+            update_option('uapm_product_pages_migration_1249', 'completed', false);
+            delete_option('uapm_product_pages_migration_queue');
+        }
+    }
+
     public static function render_project_panel($project) {
         if (!is_object($project) || empty($project->github_repository)) {
             return;
@@ -605,10 +661,19 @@ final class UAPM_Product_Pages {
         } else {
             echo '<p><span class="uapm-status uapm-status-pending">' . esc_html(self::label('Ще не створено', 'Not created yet')) . '</span></p>';
         }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:14px">';
+        echo '<input type="hidden" name="action" value="uapm_save_project_download_urls"><input type="hidden" name="project_id" value="' . $project_id . '">';
+        wp_nonce_field('uapm_save_project_download_urls_' . $project_id);
+        echo '<h3>Постійні посилання на завантаження</h3>';
+        echo '<p><label>Загальне / постійне посилання<br><input type="url" class="large-text" name="permanent_download_url" value="' . esc_attr(UAPM_Projects::get_meta($project_id, 'permanent_download_url', '')) . '" placeholder="https://..."></label></p>';
+        echo '<p><label>FREE завантаження<br><input type="url" class="large-text" name="free_download_url" value="' . esc_attr(UAPM_Projects::get_meta($project_id, 'free_download_url', '')) . '" placeholder="https://..."></label></p>';
+        echo '<p><label>PRO завантаження<br><input type="url" class="large-text" name="pro_download_url" value="' . esc_attr(UAPM_Projects::get_meta($project_id, 'pro_download_url', '')) . '" placeholder="https://..."></label></p>';
+        submit_button('Зберегти посилання', 'secondary', 'submit', false);
+        echo '</form>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="uapm_generate_product_page"><input type="hidden" name="project_id" value="' . $project_id . '">';
         wp_nonce_field('uapm_generate_product_page_' . $project_id);
-        echo '<button type="submit" class="button button-secondary">' . esc_html(self::label('Створити / оновити чернетку зі свіжих даних GitHub', 'Create / refresh draft from GitHub')) . '</button>';
+        echo '<button type="submit" class="button button-secondary">' . esc_html(self::label('Створити / оновити чернетку зі свіжих даних GitHub', 'Create / refresh product page from GitHub')) . '</button>';
         echo '</form></div>';
     }
 
