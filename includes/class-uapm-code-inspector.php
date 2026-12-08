@@ -684,7 +684,7 @@ final class UAPM_Code_Inspector {
             UAPM_Email_Templates::save_project_template($project_id);
         }
         if (function_exists('UAPM\\WebFinder\\cmsf_sync_project_templates')) {
-            \\UAPM\\WebFinder\\cmsf_sync_project_templates();
+            \UAPM\WebFinder\cmsf_sync_project_templates();
         }
         if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'schedule_project_sync'))) {
             UAPM_Project_Automation::schedule_project_sync($project_id);
