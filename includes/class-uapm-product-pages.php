@@ -630,7 +630,7 @@ final class UAPM_Product_Pages {
     }
 
     public static function schedule_missing_pages_migration() {
-        if (!current_user_can('manage_options') || get_option('uapm_product_pages_migration_1249') === 'completed') return;
+        if ((!current_user_can('manage_options') && !current_user_can('uapm_manage_projects')) || get_option('uapm_product_pages_migration_1249') === 'completed') return;
         if (!wp_next_scheduled('uapm_generate_missing_product_pages')) {
             update_option('uapm_product_pages_migration_1249', 'running', false);
             wp_schedule_single_event(time() + 10, 'uapm_generate_missing_product_pages');
