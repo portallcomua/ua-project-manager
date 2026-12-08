@@ -45,33 +45,22 @@ function cmsf_render($str, $site, $html = false) {
  * SMTP-передавання залишається на чинному механізмі PHPMailer.
  */
 function cmsf_mail_headers($is_html) {
+    if (class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_headers'))) {
+        return UAPM_Settings::mail_headers($is_html);
+    }
+
     $settings = cmsf_settings();
-
-    $headers = [
+    $headers = array(
         'Content-Type: ' . ($is_html ? 'text/html' : 'text/plain') . '; charset=UTF-8'
-    ];
-
-    $from = sanitize_email($settings['from_email']);
-    if (!is_email($from)) {
-        $from = 'support@uaserver.pp.ua';
-    }
-
-    $from_name = str_replace(
-        ['<', '>', "\r", "\n"],
-        '',
-        (string)($settings['from_name'] ?: (get_bloginfo('name') ?: 'UA Server'))
     );
-
+    $from = sanitize_email($settings['from_email'] ?? '');
+    if (!is_email($from)) $from = 'support@uaserver.pp.ua';
+    $from_name = trim(str_replace(array('<', '>', "\r", "\n"), '', (string) ($settings['from_name'] ?? (get_bloginfo('name') ?: 'UA Server'))));
+    $reply_to = sanitize_email($settings['reply_to'] ?? $from);
+    if (!is_email($reply_to)) $reply_to = $from;
     $headers[] = 'From: ' . $from_name . ' <' . $from . '>';
-
-    $reply_to = sanitize_email($settings['reply_to'] ?: $from);
-
-    if ($reply_to) {
-        $headers[] = 'Reply-To: ' . $reply_to;
-    }
-
+    $headers[] = 'Reply-To: ' . $reply_to;
     return $headers;
-}
 
 /**
  * Додає стандартний підпис із налаштувань до тіла листа.
