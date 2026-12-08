@@ -1102,17 +1102,26 @@ JS;
         var button = form.querySelector('[type="submit"]');
         if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
         var data = new FormData(form);
-        fetch(form.action, {method:'POST',body:data,credentials:'same-origin',redirect:'follow'})
+        fetch(form.action, {method:'POST',body:data,credentials:'same-origin',redirect:'follow',headers:{'X-Requested-With':'XMLHttpRequest'}})
             .then(function(response){
+                if (isProject) {
+                    return response.json().then(function(payload){
+                        if (!response.ok || !payload || !payload.success) {
+                            var message = payload && payload.data && payload.data.message ? payload.data.message : 'Сервер не повернув підтвердження збереження проєкту.';
+                            throw new Error(message + ' (HTTP ' + response.status + ')');
+                        }
+                        return payload;
+                    });
+                }
                 var finalUrl = response.url || '';
                 var finalParams = new URL(finalUrl, window.location.href).searchParams;
-                var success = isProject
-                    ? finalParams.get('uapm_notice') === 'success'
-                    : (finalParams.get('upb_notice') === 'saved' || finalParams.get('pb_saved') === '1');
+                var success = finalParams.get('upb_notice') === 'saved' || finalParams.get('pb_saved') === '1';
                 if (!response.ok || !success) {
-                    var serverMessage = finalParams.get('uapm_message') || finalParams.get('upb_message');
-                    throw new Error(serverMessage || (isProject ? 'Не вдалося зберегти проєкт. Перевірте поля.' : 'Не вдалося зберегти послугу. Перевірте поля.'));
+                    var serverMessage = finalParams.get('upb_message');
+                    throw new Error(serverMessage || 'Не вдалося зберегти послугу. Перевірте поля.');
                 }
+                return {success:true};
+            }).then(function(payload){
                 var editorRow = box.closest('tr');
                 var sourceRow = editorRow ? editorRow.previousElementSibling : null;
                 var id = box.dataset.recordId || (isProject ? (data.get('project_id')||'0') : (data.get('id')||'0'));
