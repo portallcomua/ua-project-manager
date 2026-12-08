@@ -360,6 +360,7 @@ function cmsf_sync_project_templates() {
         $body = wp_kses_post($template['body'] ?? '');
         $hash = md5($name . "\\n" . $subject . "\\n" . $body);
         $id = isset($map[$key]) ? (int)$map[$key] : 0;
+        $previous_id = $id;
         $existing = $id ? cmsf_template_get($id) : false;
 
         if (!$existing) {
@@ -368,7 +369,10 @@ function cmsf_sync_project_templates() {
                 $map[$key] = $id;
                 $snapshots[$key] = $hash;
                 if (substr((string) $key, -3) === '_uk' && class_exists('\\UAPM_Projects')) {
-                    \UAPM_Projects::save_meta($project_id, 'email_template_id', absint($id));
+                    $current_template_id = absint(\UAPM_Projects::get_meta($project_id, 'email_template_id', 0));
+                    if (!$current_template_id || $current_template_id === $previous_id) {
+                        \UAPM_Projects::save_meta($project_id, 'email_template_id', absint($id));
+                    }
                 }
             }
             continue;
@@ -383,7 +387,10 @@ function cmsf_sync_project_templates() {
             $snapshots[$key] = $hash;
         }
         if ($id && substr((string) $key, -3) === '_uk' && class_exists('\\UAPM_Projects')) {
-            \UAPM_Projects::save_meta($project_id, 'email_template_id', absint($id));
+            $current_template_id = absint(\UAPM_Projects::get_meta($project_id, 'email_template_id', 0));
+            if (!$current_template_id || $current_template_id === $previous_id) {
+                \UAPM_Projects::save_meta($project_id, 'email_template_id', absint($id));
+            }
         }
     }
     update_option('cmsf_project_template_map', $map, false);
