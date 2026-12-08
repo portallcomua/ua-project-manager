@@ -143,7 +143,7 @@ final class UAPM_Product_Pages {
         if (($project->project_type ?? 'wordpress') === 'wordpress') {
             return self::download_urls($repository, $repo_slug, $assets);
         }
-        $free = (string) UAPM_Projects::get_meta($project->id, 'product_page_free_download', UAPM_Projects::get_meta($project->id, 'free_download_url', ''));
+        $free = (string) UAPM_Projects::get_meta($project->id, 'product_page_free_download', UAPM_Projects::get_meta($project->id, 'free_download_url', UAPM_Projects::get_meta($project->id, 'permanent_download_url', '')));
         $pro = (string) UAPM_Projects::get_meta($project->id, 'product_page_pro_download', UAPM_Projects::get_meta($project->id, 'pro_download_url', ''));
         $type = sanitize_key($project->project_type ?? 'other');
         if ($type === 'android') {
@@ -277,6 +277,8 @@ final class UAPM_Product_Pages {
         UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download);
             UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
+        UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
+            UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
             if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
             return $page_id;
         }
@@ -483,7 +485,7 @@ final class UAPM_Product_Pages {
         $field = sanitize_key($atts['field']);
         $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
         if (!$project) return '';
-        $logo = !empty($project->logo_url) ? esc_url($project->logo_url) : '';
+        $logo = self::project_logo_url($project);
         $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
         switch ($field) {
             case 'title':
@@ -580,7 +582,7 @@ final class UAPM_Product_Pages {
     }
 
     public static function render_project_panel($project) {
-        if (!is_object($project) || empty($project->github_repository) || $project->project_type !== 'wordpress') {
+        if (!is_object($project) || empty($project->github_repository)) {
             return;
         }
         $project_id = absint($project->id);
@@ -592,7 +594,7 @@ final class UAPM_Product_Pages {
         $pro_download = UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
         echo '<div class="uapm-form" style="margin-top:16px">';
         echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
-        echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки WordPress із описом продукту та посиланнями на останні Free/PRO ZIP у GitHub Releases.', 'Saving the GitHub URL creates a WordPress draft page with product details and links to the latest Free/PRO ZIP assets.')) . '</p>';
+        echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки продукту з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
         if ($page_id && $page_url) {
             echo '<p><strong>' . esc_html(self::label('Сторінку створено', 'Page created')) . '</strong>';
             if ($version) echo ' · ' . esc_html($version);
