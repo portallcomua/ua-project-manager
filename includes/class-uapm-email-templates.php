@@ -160,6 +160,7 @@ class UAPM_Email_Templates {
         $benefits_en = preg_split('/\\r\\n|\\r|\\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits_en', ''), -1, PREG_SPLIT_NO_EMPTY);
         $logo = !empty($project->logo_url) ? '<p><img src="' . esc_url($project->logo_url) . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:110px;height:auto;margin:0 0 16px"></p>' : '';
         $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
+        $free_download = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', UAPM_Projects::get_meta($project_id, 'free_download_url', ''));
         $pro_download = (string) UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
         $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
         $price_uk = '';
@@ -187,7 +188,8 @@ class UAPM_Email_Templates {
             foreach ($benefits as $benefit) $uk .= '<li>' . esc_html(trim($benefit)) . '</li>';
             $uk .= '</ul>';
         }
-        if ($page_url) $uk .= '<p><a href="' . esc_url($page_url) . '">Детальний опис плагіна на сайті</a></p>';
+        if ($page_url) $uk .= '<p><a href="' . esc_url($page_url) . '">Детальний опис продукту на сайті</a></p>';
+        if ($free_download) $uk .= '<p><a href="' . esc_url($free_download) . '">Завантажити Free</a></p>';
         if ($pro_download) $uk .= '<p><a href="' . esc_url($pro_download) . '">Завантажити плагін PRO</a></p>';
         if (!empty($contacts['public_contact_name'])) $uk .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
         if (!empty($contacts['public_contact_email'])) $uk .= '<p>Email: <a href="mailto:' . esc_attr($contacts['public_contact_email']) . '">' . esc_html($contacts['public_contact_email']) . '</a></p>';
@@ -203,7 +205,8 @@ class UAPM_Email_Templates {
             foreach ($benefits_en as $benefit) $en .= '<li>' . esc_html(trim($benefit)) . '</li>';
             $en .= '</ul>';
         }
-        if ($page_url) $en .= '<p><a href="' . esc_url($page_url) . '">Plugin details and purchase</a></p>';
+        if ($page_url) $en .= '<p><a href="' . esc_url($page_url) . '">Product details and purchase</a></p>';
+        if ($free_download) $en .= '<p><a href="' . esc_url($free_download) . '">Download Free</a></p>';
         if ($pro_download) $en .= '<p><a href="' . esc_url($pro_download) . '">Download PRO plugin</a></p>';
         if (!empty($contacts['public_contact_name'])) $en .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
         if (!empty($contacts['public_contact_email'])) $en .= '<p>Email: <a href="mailto:' . esc_attr($contacts['public_contact_email']) . '">' . esc_html($contacts['public_contact_email']) . '</a></p>';
