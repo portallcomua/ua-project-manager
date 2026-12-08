@@ -293,7 +293,7 @@ final class UAPM_Product_Pages {
         UAPM_Advertising::save_project_extras($project_id, array(
             'project_type' => $project->project_type,
             'project_banner_html' => $banner_html,
-            'project_banner_visible' => !empty($extras['project_banner_visible']) ? 1 : 0,
+            'project_banner_visible' => ($banner_html === '' || !empty($extras['project_banner_visible'])) ? 1 : 0,
             'all_projects_url' => $extras['all_projects_url'] ?? 'https://uaserver.pp.ua/',
             'all_projects_visible' => !empty($extras['all_projects_visible']),
             'ads_available' => !empty($extras['ads_available']),
