@@ -836,6 +836,21 @@ JS;
     if (window.uapmInlineEditorsReady) return;
     window.uapmInlineEditorsReady = true;
 
+    function markRequiredLabels(scope) {
+        (scope || document).querySelectorAll('.uapm-field').forEach(function(wrapper){
+            var required = wrapper.querySelector('input[required],select[required],textarea[required]');
+            var label = wrapper.querySelector('label');
+            if (required && label && !label.querySelector('.uapm-required-mark')) {
+                var star = document.createElement('span');
+                star.className = 'uapm-required-mark';
+                star.setAttribute('aria-hidden','true');
+                star.textContent = ' *';
+                label.appendChild(star);
+            }
+        });
+    }
+    markRequiredLabels(document);
+
     function addMessage(box, message, type) {
         var old = box.querySelector('.uapm-inline-message');
         if (old) old.remove();
@@ -884,6 +899,7 @@ JS;
                 var root = kind === 'project' ? doc.querySelector('.uapm-form') : doc.querySelector('.upb-wrap');
                 if (!root) throw new Error('Не вдалося знайти форму редагування.');
                 editor.box.innerHTML = root.outerHTML;
+                markRequiredLabels(editor.box);
                 var editorForm = editor.box.querySelector('form');
                 if (editorForm) editorForm.noValidate = true;
                 editor.box.querySelectorAll('input[required],select[required],textarea[required]').forEach(function(field){
