@@ -222,7 +222,7 @@ function cmsf_page_templates() {
         <h1>Шаблони листів</h1>
         <div class="cmsf-twocol">
             <div class="cmsf-card cmsf-tpl-list">
-                <p><button class="button button-primary" id="cmsf-tpl-new">+ Новий шаблон</button></p>
+                <p><button class="button button-primary" id="cmsf-tpl-new">Створити шаблон</button></p>
                 <div id="cmsf-tpl-groups"></div>
             </div>
             <div class="cmsf-card">
