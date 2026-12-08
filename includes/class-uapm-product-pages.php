@@ -40,19 +40,25 @@ final class UAPM_Product_Pages {
         return preg_match('/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/', $url) ? $url : new WP_Error('uapm_product_repo', 'Некоректне посилання на GitHub.');
     }
 
+    private static function github_api_token() {
+        $github = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        return !empty($github['token']) ? $github['token'] : ($settings['github_token'] ?? '');
+    }
+
     private static function release_data($repository) {
         $cache_key = 'uapm_product_release_' . md5(strtolower($repository));
         $cached = get_transient($cache_key);
         if (is_array($cached)) {
             return $cached;
         }
-        $github_settings = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $github_token = self::github_api_token();
         $release_headers = array(
             'Accept' => 'application/vnd.github+json',
             'User-Agent' => 'UA-Project-Manager-Product-Pages',
             'X-GitHub-Api-Version' => '2022-11-28',
         );
-        if (!empty($github_settings['token'])) $release_headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_settings['token']);
+        if ($github_token) $release_headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_token);
         $response = wp_remote_get('https://api.github.com/repos/' . $repository . '/releases/latest', array(
             'timeout' => 15,
             'redirection' => 2,
@@ -182,9 +188,9 @@ final class UAPM_Product_Pages {
         $cache_key = 'uapm_project_logo_' . md5(strtolower($repository . ':' . $branch));
         $cached = get_transient($cache_key);
         if (is_string($cached) && $cached !== '') return $cached;
-        $github_settings = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $github_token = self::github_api_token();
         $headers = array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Logo');
-        if (!empty($github_settings['token'])) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_settings['token']);
+        if ($github_token) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_token);
         $logo = '';
         foreach (array('marketing-assets/icon.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.svg') as $file) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file . '?ref=' . rawurlencode($branch);
@@ -417,7 +423,7 @@ final class UAPM_Product_Pages {
         $cached = get_transient($cache_key);
         if (is_array($cached)) return $cached;
 
-        $github_settings = class_exists('UAPM_GitHub') ? UAPM_GitHub::get_settings() : array();
+        $github_token = self::github_api_token();
         $headers = array(
             'Accept' => 'application/vnd.github+json',
             'User-Agent' => 'UA-Project-Manager-Screenshots',
