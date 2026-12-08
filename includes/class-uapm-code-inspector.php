@@ -562,7 +562,22 @@ final class UAPM_Code_Inspector {
         // Drive queued work from the polling request as a fallback when WP-Cron is
         // disabled or the host blocks loopback requests. WP-Cron remains a backup.
         if (($state['status'] ?? '') === 'queued') {
-            self::process_ai_marketing_job($user_id, absint($state['project_id'] ?? 0), $job_id);
+            $project_id = absint($state['project_id'] ?? 0);
+            if (function_exists('fastcgi_finish_request')) {
+                // Return the first poll immediately, then continue the job after the
+                // HTTP response is flushed. Subsequent polls can display live progress.
+                nocache_headers();
+                header('Content-Type: application/json; charset=' . get_option('blog_charset'));
+                echo wp_json_encode(array('success' => true, 'data' => $state));
+                fastcgi_finish_request();
+                ignore_user_abort(true);
+                @set_time_limit(180);
+                self::process_ai_marketing_job($user_id, $project_id, $job_id);
+                exit;
+            }
+            // Fallback for hosts without FastCGI response flushing: execute the
+            // queued job from this authenticated poll instead of relying on WP-Cron.
+            self::process_ai_marketing_job($user_id, $project_id, $job_id);
             $state = get_transient('uapm_ai_marketing_job_' . $user_id);
             if (!is_array($state)) wp_send_json_error(array('message' => 'Не вдалося отримати стан AI-аналізу.'), 500);
         }
