@@ -1643,7 +1643,7 @@ add_action('admin_footer', function () {
         return;
     }
 
-    $projects = \\UAPM_Projects::get_all(array('search' => 'Web Finder', 'limit' => 20, 'orderby' => 'name', 'order' => 'ASC'));
+    $projects = \UAPM_Projects::get_all(array('search' => 'Web Finder', 'limit' => 20, 'orderby' => 'name', 'order' => 'ASC'));
     $project = null;
     foreach ((array) $projects as $candidate) {
         if (!empty($candidate->slug) && (stripos((string)($candidate->name ?? ''), 'Web Finder') !== false || stripos((string)$candidate->slug, 'web-finder') !== false)) {
