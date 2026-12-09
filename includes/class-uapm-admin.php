@@ -17,7 +17,6 @@ final class UAPM_Admin {
         add_action('admin_menu', array(__CLASS__, 'hide_legacy_module_menus'), 999);
         add_action('admin_menu', array(__CLASS__, 'organize_module_menus'), 1000);
         add_action('admin_head', array(__CLASS__, 'admin_menu_styles'), 999);
-        add_action('adminmenu', array(__CLASS__, 'admin_menu_accordion_script'), 1001);
         add_action('admin_footer', array(__CLASS__, 'admin_menu_accordion_script'), 1);
         add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue_styles'));
         add_action('admin_post_uapm_save_project_paybox', array(__CLASS__, 'handle_save_project_paybox'));
@@ -76,48 +75,7 @@ final class UAPM_Admin {
         }
 
         echo '<style>
-            /* Only UA Project Manager gets this flyout; keep WordPress menu items untouched. */
-            #adminmenu li#toplevel_page_uapm { position:relative !important; }
-            #adminmenu li#toplevel_page_uapm > ul.wp-submenu {
-                display:block !important;
-                position:absolute !important;
-                top:100% !important;
-                left:0 !important;
-                right:auto !important;
-                min-width:248px !important;
-                width:max-content;
-                max-width:min(340px, calc(100vw - 60px)) !important;
-                max-height:0 !important;
-                margin:0 !important;
-                padding:6px 0 !important;
-                overflow:hidden !important;
-                overflow-x:hidden !important;
-                opacity:0;
-                visibility:hidden;
-                pointer-events:none;
-                transform:translateY(-6px);
-                transform-origin:top left;
-                z-index:100100 !important;
-                transition:max-height .2s ease, opacity .16s ease, transform .16s ease, visibility 0s linear .2s;
-            }
-            #adminmenu li#toplevel_page_uapm.uapm-flyout-open > ul.wp-submenu {
-                max-height:calc(100vh - 110px) !important;
-                overflow-y:auto !important;
-                opacity:1;
-                visibility:visible;
-                pointer-events:auto;
-                transform:translateY(0);
-                transition:max-height .2s ease, opacity .16s ease, transform .16s ease, visibility 0s;
-            }
-            body.folded #adminmenu li#toplevel_page_uapm > ul.wp-submenu {
-                top:0 !important;
-                left:100% !important;
-                transform:translateX(-6px);
-                transform-origin:top left;
-            }
-            body.folded #adminmenu li#toplevel_page_uapm.uapm-flyout-open > ul.wp-submenu {
-                transform:translateX(0);
-            }
+            #toplevel_page_uapm .wp-submenu { padding:6px 0 !important; }
             #toplevel_page_uapm .wp-submenu > li.uapm-menu-heading { margin:4px 0 2px !important; }
             #toplevel_page_uapm .wp-submenu > li > a[href*="page=uapm-hub-"],
             #toplevel_page_uapm .wp-submenu > li.uapm-menu-heading > a {
@@ -187,8 +145,12 @@ final class UAPM_Admin {
                 transform:rotate(90deg);
                 border-left-color:#fff;
             }
-            #toplevel_page_uapm .wp-submenu > li.uapm-menu-child { display:none !important; }
-            #toplevel_page_uapm .wp-submenu > li.uapm-menu-child.uapm-acc-open { display:list-item !important; }
+            #toplevel_page_uapm .wp-submenu.uapm-acc-ready > li.uapm-menu-child:not(.uapm-acc-open) {
+                display:none !important;
+            }
+            #toplevel_page_uapm .wp-submenu.uapm-acc-ready > li.uapm-menu-child.uapm-acc-open {
+                display:list-item !important;
+            }
             #toplevel_page_uapm .wp-submenu > li.uapm-menu-child > a {
                 padding:5px 10px 5px 18px !important;
                 margin-left:9px !important;
@@ -219,6 +181,10 @@ final class UAPM_Admin {
             body.admin-color-light #toplevel_page_uapm .wp-submenu > li.uapm-menu-child > a {
                 border-left-color:rgba(0,0,0,.12);
             }
+            .folded #adminmenu #toplevel_page_uapm .wp-submenu,
+            #adminmenu #toplevel_page_uapm:not(.wp-menu-open) .wp-submenu {
+                min-width:228px !important;
+            }
         </style>';
     }
 
@@ -231,194 +197,156 @@ final class UAPM_Admin {
         $printed = true;
         ?>
         <script>
-        (function () {
-            function initUapmMenu() {
-                var parent = document.getElementById('toplevel_page_uapm');
-                var sub = parent ? parent.querySelector(':scope > ul.wp-submenu') : null;
-                if (!parent || !sub || sub.getAttribute('data-uapm-acc-init') === '1') {
+        (function(){
+            function initUapmAccordion() {
+                var sub = document.querySelector('#toplevel_page_uapm > ul.wp-submenu');
+                if (!sub || sub.getAttribute('data-uapm-acc-init') === '1') {
                     return;
                 }
+                sub.setAttribute('data-uapm-acc-init', '1');
 
-                var groups = Object.create(null);
-                var order = [];
-                var currentKey = '';
-                var nodes = Array.prototype.slice.call(sub.children);
-                var closeTimer = null;
+                var storageKey = 'uapm_admin_open_group';
+                var items = Array.prototype.slice.call(sub.children);
+                var groups = {};
+                var groupOrder = [];
+                var currentHeading = null;
+                var currentGroupKey = null;
+                var activeGroupKey = null;
 
-                function slugFromItem(li) {
-                    var link = li.querySelector('a');
-                    var href = link ? (link.getAttribute('href') || '') : '';
-                    var match = href.match(/[?&]page=([^&#]+)/);
-                    if (!match) return '';
-                    try { return decodeURIComponent(match[1].replace(/\+/g, ' ')); }
-                    catch (err) { return match[1]; }
+                function getPageSlug(li) {
+                    var a = li.querySelector('a');
+                    if (!a) return '';
+                    var href = a.getAttribute('href') || '';
+                    var m = href.match(/[?&]page=([^&#]+)/);
+                    return m ? decodeURIComponent(m[1]) : '';
                 }
 
-                nodes.forEach(function (li) {
-                    if (li.classList.contains('wp-submenu-head')) return;
-                    var slug = slugFromItem(li);
-
-                    if (li.classList.contains('uapm-menu-heading') || slug.indexOf('uapm-hub-') === 0) {
-                        currentKey = slug || li.getAttribute('data-uapm-group') || '';
-                        if (!currentKey) return;
+                items.forEach(function(li) {
+                    if (li.classList.contains('wp-submenu-head')) {
+                        return;
+                    }
+                    var slug = getPageSlug(li);
+                    if (slug.indexOf('uapm-hub-') === 0) {
+                        currentGroupKey = slug;
+                        currentHeading = li;
                         li.classList.add('uapm-menu-heading');
-                        li.setAttribute('data-uapm-group', currentKey);
-                        groups[currentKey] = { heading: li, children: [] };
-                        order.push(currentKey);
+                        li.setAttribute('data-uapm-group', slug);
+                        groups[slug] = { heading: li, children: [], visibleCount: 0 };
+                        groupOrder.push(slug);
 
-                        var link = li.querySelector('a');
-                        if (link) {
-                            var label = (link.textContent || '').trim();
-                            link.setAttribute('href', '#');
-                            link.setAttribute('role', 'button');
-                            link.setAttribute('aria-expanded', 'false');
-                            link.textContent = '';
-
-                            var labelNode = document.createElement('span');
-                            labelNode.className = 'uapm-acc-label';
-                            labelNode.textContent = label;
-
+                        var a = li.querySelector('a');
+                        if (a) {
+                            a.setAttribute('role', 'button');
+                            a.setAttribute('aria-expanded', 'false');
+                            var labelText = a.textContent.trim();
+                            a.textContent = '';
+                            var lbl = document.createElement('span');
+                            lbl.className = 'uapm-acc-label';
+                            lbl.textContent = labelText;
                             var meta = document.createElement('span');
                             meta.className = 'uapm-acc-meta';
-
-                            var count = document.createElement('span');
-                            count.className = 'uapm-acc-count';
-                            count.textContent = '0';
-
-                            var arrow = document.createElement('span');
-                            arrow.className = 'uapm-acc-arrow';
-                            arrow.setAttribute('aria-hidden', 'true');
-
-                            meta.appendChild(count);
-                            meta.appendChild(arrow);
-                            link.appendChild(labelNode);
-                            link.appendChild(meta);
+                            var cnt = document.createElement('span');
+                            cnt.className = 'uapm-acc-count';
+                            cnt.textContent = '0';
+                            var arr = document.createElement('span');
+                            arr.className = 'uapm-acc-arrow';
+                            arr.setAttribute('aria-hidden', 'true');
+                            meta.appendChild(cnt);
+                            meta.appendChild(arr);
+                            a.appendChild(lbl);
+                            a.appendChild(meta);
+                        }
+                        if (li.classList.contains('current') || (a && a.classList.contains('current'))) {
+                            activeGroupKey = slug;
                         }
                         return;
                     }
 
-                    if (!currentKey || slug === 'uapm') return;
+                    if (!currentGroupKey || slug === 'uapm') {
+                        return;
+                    }
+
                     li.classList.add('uapm-menu-child');
-                    li.setAttribute('data-uapm-group', currentKey);
-                    groups[currentKey].children.push(li);
+                    li.setAttribute('data-uapm-group', currentGroupKey);
+                    var isCurrent = li.classList.contains('current') || !!li.querySelector('a.current');
+                    groups[currentGroupKey].visibleCount++;
+                    groups[currentGroupKey].children.push(li);
+                    if (isCurrent) {
+                        activeGroupKey = currentGroupKey;
+                        if (currentHeading) {
+                            currentHeading.classList.add('uapm-acc-has-current');
+                        }
+                    }
                 });
 
-                function openGroup(target) {
-                    order.forEach(function (key) {
-                        var group = groups[key];
-                        var opened = key === target;
-                        group.heading.classList.toggle('uapm-acc-open', opened);
-                        var link = group.heading.querySelector('a');
-                        if (link) link.setAttribute('aria-expanded', opened ? 'true' : 'false');
-                        group.children.forEach(function (child) {
-                            child.classList.toggle('uapm-acc-open', opened);
+                groupOrder.forEach(function(key) {
+                    var badge = groups[key].heading.querySelector('.uapm-acc-count');
+                    if (badge) {
+                        badge.textContent = String(groups[key].visibleCount);
+                    }
+                });
+
+                function setOpenGroup(targetKey, persist) {
+                    groupOrder.forEach(function(key) {
+                        var isOpen = (key === targetKey);
+                        var g = groups[key];
+                        g.heading.classList.toggle('uapm-acc-open', isOpen);
+                        var a = g.heading.querySelector('a');
+                        if (a) {
+                            a.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                        }
+                        g.children.forEach(function(child) {
+                            child.classList.toggle('uapm-acc-open', isOpen);
                         });
                     });
-                }
-
-                function cancelClose() {
-                    if (closeTimer) {
-                        window.clearTimeout(closeTimer);
-                        closeTimer = null;
+                    if (persist) {
+                        try {
+                            window.localStorage.setItem(storageKey, targetKey || '');
+                        } catch (err) {}
                     }
                 }
 
-                function showPanel() {
-                    cancelClose();
-                    if (!parent.classList.contains('uapm-flyout-open')) {
-                        openGroup('');
+                var initialKey = activeGroupKey;
+                if (!initialKey) {
+                    var saved = null;
+                    try {
+                        saved = window.localStorage.getItem(storageKey);
+                    } catch (err) {}
+                    if (saved === null) {
+                        initialKey = groupOrder.length ? groupOrder[0] : '';
+                    } else if (saved && groups[saved]) {
+                        initialKey = saved;
+                    } else {
+                        initialKey = '';
                     }
-                    parent.classList.add('uapm-flyout-open');
-                    var inlineSub = parent.querySelector(':scope > ul.wp-submenu');
-                    if (inlineSub) inlineSub.style.marginTop = '';
+                } else {
+                    try {
+                        window.localStorage.setItem(storageKey, initialKey);
+                    } catch (err) {}
                 }
 
-                function scheduleClose() {
-                    cancelClose();
-                    closeTimer = window.setTimeout(function () {
-                        closeTimer = null;
-                        if (parent.matches(':hover') || sub.matches(':hover')) {
+                setOpenGroup(initialKey, false);
+                sub.classList.add('uapm-acc-ready');
+
+                groupOrder.forEach(function(key) {
+                    var a = groups[key].heading.querySelector('a');
+                    if (!a) return;
+                    a.addEventListener('click', function(e) {
+                        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) {
                             return;
                         }
-                        parent.classList.remove('uapm-flyout-open');
-                        openGroup('');
-                        closeTimer = null;
-                    }, 240);
-                }
-
-                // WordPress hoverIntent is detached only from this one menu item.
-                if (window.jQuery) {
-                    window.jQuery(parent).off('mouseenter.hoverIntent mouseleave.hoverIntent');
-                }
-
-                parent.addEventListener('pointerenter', showPanel);
-                parent.addEventListener('pointerleave', scheduleClose);
-                sub.addEventListener('pointerenter', showPanel);
-                sub.addEventListener('pointerleave', scheduleClose);
-
-                // Mouse fallback for browsers without Pointer Events.
-                if (!window.PointerEvent) {
-                    parent.addEventListener('mouseenter', showPanel);
-                    parent.addEventListener('mouseleave', scheduleClose);
-                }
-
-                order.forEach(function (key) {
-                    var group = groups[key];
-                    var count = group.heading.querySelector('.uapm-acc-count');
-                    if (count) count.textContent = String(group.children.length);
-
-                    var link = group.heading.querySelector('a');
-                    if (!link) return;
-
-                    function toggleGroup(event) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-                        cancelClose();
-                        parent.classList.add('uapm-flyout-open');
-                        isPointerInside = true;
-                        var isOpen = group.heading.classList.contains('uapm-acc-open');
-                        openGroup(isOpen ? '' : key);
-                        if (link.focus) {
-                            link.focus({ preventScroll: true });
-                        }
-                        if (!isOpen && group.heading.scrollIntoView) {
-                            group.heading.scrollIntoView({ block: 'nearest' });
-                        }
-                    }
-
-                    link.addEventListener('pointerdown', toggleGroup, true);
-                    link.addEventListener('mousedown', function (event) {
-                        if (!window.PointerEvent) toggleGroup(event);
-                        else {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-                        }
-                    }, true);
-                    link.addEventListener('click', function (event) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-                    }, true);
-                    link.addEventListener('keydown', function (event) {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                            toggleGroup(event);
-                        }
+                        e.preventDefault();
+                        e.stopPropagation();
+                        var currentlyOpen = groups[key].heading.classList.contains('uapm-acc-open');
+                        setOpenGroup(currentlyOpen ? '' : key, true);
                     });
                 });
-
-                openGroup('');
-                sub.setAttribute('data-uapm-acc-init', '1');
-                sub.classList.add('uapm-acc-ready');
             }
 
+            initUapmAccordion();
             if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', initUapmMenu, { once: true });
-            } else {
-                initUapmMenu();
+                document.addEventListener('DOMContentLoaded', initUapmAccordion);
             }
-            window.addEventListener('load', initUapmMenu, { once: true });
         })();
         </script>
         <?php
