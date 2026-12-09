@@ -1,3 +1,9 @@
+## 1.2.63
+- Automatically resume Web Finder contact campaigns after hourly, daily, or interval rate limits.
+- Persist campaign sent/failed counts before pausing at a rate limit.
+- Send Finder site emails one recipient at a time to protect recipient privacy and apply limits per message.
+- Remove the mail-failure callback on all rate-limit and send paths.
+
 ## 1.2.62
 - Retry project saves through admin-post.php if the admin-ajax.php request returns HTTP 404; both paths return JSON for AJAX saves.
 - Detect AJAX saves using WordPress's AJAX context and an explicit request flag, not only the X-Requested-With header.
