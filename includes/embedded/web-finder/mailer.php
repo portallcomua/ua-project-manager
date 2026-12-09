@@ -46,7 +46,7 @@ function cmsf_render($str, $site, $html = false) {
  */
 function cmsf_mail_headers($is_html) {
     if (class_exists('\\UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_headers'))) {
-        return \\UAPM_Settings::mail_headers($is_html);
+        return \UAPM_Settings::mail_headers($is_html);
     }
 
     $settings = cmsf_settings();
@@ -114,7 +114,7 @@ function cmsf_rate_limit_stats() {
 
 function cmsf_rate_limit_check() {
     if (class_exists('\\UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_check'))) {
-        $global_limit = \\UAPM_Settings::mail_rate_limit_check();
+        $global_limit = \UAPM_Settings::mail_rate_limit_check();
         if (is_wp_error($global_limit)) return $global_limit;
     }
     $st = cmsf_rate_limit_stats();
@@ -136,7 +136,7 @@ function cmsf_rate_limit_record($count = 1) {
         'day_count' => $st['day_count'] + max(1, (int)$count),
     ], false);
     if (class_exists('\\UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_record'))) {
-        \\UAPM_Settings::mail_rate_limit_record($count);
+        \UAPM_Settings::mail_rate_limit_record($count);
     }
 }
 
