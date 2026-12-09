@@ -272,7 +272,6 @@ final class UAPM_Admin {
                             link.setAttribute('href', '#');
                             link.setAttribute('role', 'button');
                             link.setAttribute('aria-expanded', 'false');
-                            link.setAttribute('aria-controls', 'uapm-group-' + currentKey);
                             link.textContent = '';
 
                             var labelNode = document.createElement('span');
@@ -430,6 +429,17 @@ final class UAPM_Admin {
 
         if (empty($submenu['uapm']) || !is_array($submenu['uapm'])) {
             return;
+        }
+
+        // Match the parent-menu fallback for ordinary administrator accounts.
+        // Only normalize the plugin's project capability; keep stricter custom capabilities intact.
+        if (!current_user_can('uapm_manage_projects') && current_user_can('manage_options')) {
+            foreach ($submenu['uapm'] as &$menu_item) {
+                if (isset($menu_item[1]) && $menu_item[1] === 'uapm_manage_projects') {
+                    $menu_item[1] = 'manage_options';
+                }
+            }
+            unset($menu_item);
         }
 
         $by_slug = array();
