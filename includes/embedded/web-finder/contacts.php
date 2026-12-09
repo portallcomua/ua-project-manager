@@ -533,7 +533,7 @@ function cmsfc_create_batch_list($domains, $name, $max_pages, $max_depth, $proje
     }
 
     if (!$valid) {
-        return new \\WP_Error('bad_domains', 'Не знайдено жодного коректного домену.');
+        return new \WP_Error('bad_domains', 'Не знайдено жодного коректного домену.');
     }
 
     $name = sanitize_text_field($name);
@@ -575,7 +575,7 @@ function cmsfc_create_batch_list($domains, $name, $max_pages, $max_depth, $proje
 
     if (!$wpdb->insert_id) {
         $db_err = $wpdb->last_error ? ' (' . $wpdb->last_error . ')' : '';
-        return new \\WP_Error('db_error', 'Не вдалося створити єдиний список контактів.' . $db_err);
+        return new \WP_Error('db_error', 'Не вдалося створити єдиний список контактів.' . $db_err);
     }
 
     return array(
