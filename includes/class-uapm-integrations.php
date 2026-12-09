@@ -149,6 +149,19 @@ final class UAPM_Integrations {
             );
 
             if ($exists) {
+                // Keep the legacy Web Finder integration pointed at its canonical repository.
+                if ($item['integration_key'] === 'cms-web-finder') {
+                    $wpdb->update(
+                        self::table(),
+                        array(
+                            'github_url' => 'https://github.com/portallcomua/UA-Web-Finder',
+                            'main_file' => 'cms-web-finder.php',
+                        ),
+                        array('integration_key' => 'cms-web-finder'),
+                        array('%s', '%s'),
+                        array('%s')
+                    );
+                }
                 continue;
             }
 
