@@ -11,6 +11,8 @@ class UPB_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_action( 'admin_post_uapm_upb_save_service', array( __CLASS__, 'save_service' ) );
+		// The inline editor saves through admin-ajax.php; retain admin-post for regular form submissions.
+		add_action( 'wp_ajax_uapm_upb_save_service', array( __CLASS__, 'save_service' ) );
 		add_action( 'admin_post_uapm_upb_delete_service', array( __CLASS__, 'delete_service' ) );
 		add_action( 'admin_post_uapm_upb_save_settings', array( __CLASS__, 'save_settings' ) );
 		add_action( 'admin_post_uapm_upb_sync_freemius', array( __CLASS__, 'sync_freemius' ) );
