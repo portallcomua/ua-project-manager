@@ -1226,12 +1226,44 @@ add_action('wp_ajax_uapm_cmsfc_campaign_step', function () {
         if (function_exists(__NAMESPACE__ . '\\cmsf_rate_limit_check')) {
             $limit_check = cmsf_rate_limit_check();
             if (is_wp_error($limit_check)) {
+                $code = $limit_check->get_error_code();
+                $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : [];
+                $usage = get_option('uapm_mail_rate_usage', []);
+                if (!is_array($usage)) $usage = [];
+                $delay = 60;
+                if ($code === 'uapm_mail_day_limit' || $code === 'rate_limit_day') {
+                    $delay = max(60, strtotime('tomorrow', current_time('timestamp')) - current_time('timestamp'));
+                } elseif ($code === 'uapm_mail_hour_limit' || $code === 'rate_limit_hour') {
+                    $delay = max(60, 3600 - ((int) wp_date('i') * 60 + (int) wp_date('s')));
+                } elseif ($code === 'uapm_mail_interval') {
+                    $interval = min(3600, max(10, absint($settings['mail_interval_seconds'] ?? 60)));
+                    $last_sent = absint($usage['last_sent'] ?? 0);
+                    $delay = max(10, $interval - max(0, time() - $last_sent));
+                }
+
+                $pending = (int) $wpdb->get_var($wpdb->prepare(
+                    "SELECT COUNT(*) FROM " . cmsfc_table('recipients') . " WHERE campaign_id=%d AND status='queued'",
+                    $campaign_id
+                ));
                 $wpdb->update(
                     cmsfc_table('campaigns'),
-                    ['status' => 'paused', 'updated_at' => current_time('mysql')],
+                    [
+                        'sent' => (int) $campaign['sent'],
+                        'failed' => (int) $campaign['failed'],
+                        'status' => 'paused',
+                        'updated_at' => current_time('mysql')
+                    ],
                     ['id' => $campaign_id]
                 );
-                wp_send_json_error($limit_check->get_error_message());
+                wp_send_json_success([
+                    'sent' => (int) $campaign['sent'],
+                    'failed' => (int) $campaign['failed'],
+                    'pending' => $pending,
+                    'done' => false,
+                    'paused' => true,
+                    'retry_after' => min(86400, max(10, $delay)),
+                    'message' => $limit_check->get_error_message()
+                ]);
             }
         }
         $headers = cmsf_mail_headers(!empty($template['is_html']));
