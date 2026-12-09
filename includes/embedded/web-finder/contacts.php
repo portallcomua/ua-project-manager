@@ -712,6 +712,36 @@ add_action('wp_ajax_uapm_cmsfc_start', function () {
     }
 });
 
+add_action('wp_ajax_uapm_cmsfc_start_batch', function () {
+    cmsfc_ajax_guard();
+    try {
+        $raw = (string) wp_unslash($_POST['domains'] ?? '');
+        $parts = preg_split('/[\\s,;]+/', $raw, -1, PREG_SPLIT_NO_EMPTY);
+        $domains = array();
+        foreach ((array) $parts as $part) {
+            $part = trim((string) $part);
+            if ($part !== '') $domains[$part] = $part;
+        }
+        if (!$domains) wp_send_json_error('Вкажіть хоча б один домен.');
+        if (count($domains) > 50) wp_send_json_error('За один запуск можна додати не більше 50 доменів.');
+        $name = sanitize_text_field(wp_unslash($_POST['name'] ?? ''));
+        $max_pages = (int) ($_POST['max_pages'] ?? 100);
+        $max_depth = (int) ($_POST['max_depth'] ?? 3);
+        $project_ids = array_values(array_filter(array_map('absint', (array) wp_unslash($_POST['project_ids'] ?? array()))));
+        $list_ids = array();
+        $invalid = array();
+        foreach ($domains as $domain) {
+            $id = cmsfc_create_list($domain, $name !== '' ? $name . ' — ' . sanitize_text_field($domain) : '', $max_pages, $max_depth, $project_ids);
+            if (is_wp_error($id)) { $invalid[] = sanitize_text_field($domain); continue; }
+            $list_ids[] = (int) $id;
+        }
+        if (!$list_ids) wp_send_json_error('Не вдалося створити списки. Перевірте домени.');
+        wp_send_json_success(array('list_ids'=>$list_ids,'created'=>count($list_ids),'invalid'=>$invalid));
+    } catch (\\Throwable $e) {
+        wp_send_json_error('Помилка створення списків: ' . $e->getMessage());
+    }
+});
+
 add_action('wp_ajax_uapm_cmsfc_step', function () {
     cmsfc_ajax_guard();
     try {
@@ -1391,8 +1421,9 @@ function cmsfc_admin_page() {
             <div class="cmsfc-grid">
 
                 <label>
-                    Домен сайту
-                    <input type="text" id="cmsfc-domain" placeholder="example.com.ua">
+                    Домени сайтів (по одному в рядок, через кому або крапку з комою)
+                    <textarea id="cmsfc-domain" rows="6" placeholder="example.com.ua&#10;https://site2.com&#10;site3.ua"></textarea>
+                    <small>До 50 доменів за один запуск. Для кожного сайту буде створено окремий список; сканування виконується послідовно.</small>
                 </label>
 
                 <label>
