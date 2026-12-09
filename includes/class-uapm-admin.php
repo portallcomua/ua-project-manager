@@ -735,12 +735,13 @@ final class UAPM_Admin {
     public static function register_menu() {
         // Гарантуємо наявність батьківського меню для адміністраторів,
         // навіть якщо кастомна capability була відсутня до оновлення плагіна.
-        $menu_capability = current_user_can('uapm_manage_projects') ? 'uapm_manage_projects' : 'manage_options';
+        $project_capability = current_user_can('uapm_manage_projects') ? 'uapm_manage_projects' : 'manage_options';
+        $settings_capability = current_user_can('uapm_manage_settings') ? 'uapm_manage_settings' : 'manage_options';
 
         add_menu_page(
             'UA Project Manager',
             'UA Project Manager',
-            $menu_capability,
+            $project_capability,
             'uapm',
             array(__CLASS__, 'render_dashboard'),
             'dashicons-screenoptions',
@@ -751,7 +752,7 @@ final class UAPM_Admin {
             'uapm',
             self::t('Головна сторінка', 'Home'),
             self::t('Головна', 'Home'),
-            $menu_capability,
+            $project_capability,
             'uapm',
             array(__CLASS__, 'render_dashboard')
         );
@@ -760,7 +761,7 @@ final class UAPM_Admin {
             'uapm',
             self::t('Проєкти', 'Projects'),
             self::t('Проєкти', 'Projects'),
-            'uapm_manage_projects',
+            $project_capability,
             'uapm-projects',
             array(__CLASS__, 'render_projects')
         );
@@ -769,7 +770,7 @@ final class UAPM_Admin {
             'uapm',
             self::t('Звіт про проєкти', 'Projects Report'),
             self::t('Звіт про проєкти', 'Projects Report'),
-            'uapm_manage_projects',
+            $project_capability,
             'uapm-project-report',
             array(__CLASS__, 'render_project_report')
         );
@@ -781,7 +782,7 @@ final class UAPM_Admin {
             'uapm',
             self::t('Імпорт даних', 'Import Data'),
             self::t('Імпорт даних', 'Import Data'),
-            'uapm_manage_settings',
+            $settings_capability,
             'uapm-import',
             array('UAPM_Import', 'render_page')
         );
@@ -791,15 +792,15 @@ final class UAPM_Admin {
                 'uapm',
                 self::t('Експорт проєктів CSV', 'Export Projects CSV'),
                 self::t('Експорт проєктів CSV', 'Export Projects CSV'),
-                'uapm_manage_settings',
+                $settings_capability,
                 'uapm-export',
                 array('UAPM_Export', 'render_page')
             );
         }
 
-        add_submenu_page('uapm', self::t('Замовники', 'Customers'), self::t('Замовники', 'Customers'), 'uapm_manage_projects', 'uapm-customers', array('UAPM_Customers', 'render_page'));
+        add_submenu_page('uapm', self::t('Замовники', 'Customers'), self::t('Замовники', 'Customers'), $project_capability, 'uapm-customers', array('UAPM_Customers', 'render_page'));
         // License verification remains available to plugins through the API; legacy admin screen is hidden.
-        add_submenu_page('uapm', self::t('Звіти та аналітика', 'Reports & Analytics'), self::t('Звіти системи', 'System Reports'), 'uapm_manage_settings', 'uapm-reports', array('UAPM_Reports', 'render_page'));
+        add_submenu_page('uapm', self::t('Звіти та аналітика', 'Reports & Analytics'), self::t('Звіти системи', 'System Reports'), $settings_capability, 'uapm-reports', array('UAPM_Reports', 'render_page'));
     }
 
     public static function enqueue_styles($hook) {
