@@ -70,7 +70,6 @@ final class UAPM_Admin {
     }
 
     /** Акордеон-оформлення лівого меню адміністратора без втрати сумісності зі сторінками. */
-    /** Акордеон-оформлення лівого меню адміністратора без втрати сумісності зі сторінками. */
     public static function admin_menu_styles() {
         if (!is_admin()) {
             return;
@@ -223,7 +222,7 @@ final class UAPM_Admin {
         </style>';
     }
 
-        /** Ініціалізація акордеона і flyout лише для меню UA Project Manager. */
+    /** Ініціалізація акордеона і flyout лише для меню UA Project Manager. */
     public static function admin_menu_accordion_script() {
         static $printed = false;
         if ($printed || !is_admin()) {
@@ -245,7 +244,6 @@ final class UAPM_Admin {
                 var currentKey = '';
                 var nodes = Array.prototype.slice.call(sub.children);
                 var closeTimer = null;
-                var isPointerInside = false;
 
                 function slugFromItem(li) {
                     var link = li.querySelector('a');
@@ -332,7 +330,6 @@ final class UAPM_Admin {
                         openGroup('');
                     }
                     parent.classList.add('uapm-flyout-open');
-                    isPointerInside = true;
                     var inlineSub = parent.querySelector(':scope > ul.wp-submenu');
                     if (inlineSub) inlineSub.style.marginTop = '';
                 }
@@ -340,12 +337,12 @@ final class UAPM_Admin {
                 function scheduleClose() {
                     cancelClose();
                     closeTimer = window.setTimeout(function () {
-                        if (parent.matches(':hover') || sub.matches(':hover') || parent.contains(document.activeElement)) {
+                        closeTimer = null;
+                        if (parent.matches(':hover') || sub.matches(':hover')) {
                             return;
                         }
                         parent.classList.remove('uapm-flyout-open');
                         openGroup('');
-                        isPointerInside = false;
                         closeTimer = null;
                     }, 240);
                 }
@@ -383,9 +380,8 @@ final class UAPM_Admin {
                         isPointerInside = true;
                         var isOpen = group.heading.classList.contains('uapm-acc-open');
                         openGroup(isOpen ? '' : key);
-                        if (sub.focus) {
-                            sub.setAttribute('tabindex', '-1');
-                            sub.focus({ preventScroll: true });
+                        if (link.focus) {
+                            link.focus({ preventScroll: true });
                         }
                         if (!isOpen && group.heading.scrollIntoView) {
                             group.heading.scrollIntoView({ block: 'nearest' });
@@ -429,7 +425,7 @@ final class UAPM_Admin {
         <?php
     }
 
-        public static function organize_module_menus() {
+    public static function organize_module_menus() {
         global $submenu;
 
         if (empty($submenu['uapm']) || !is_array($submenu['uapm'])) {
