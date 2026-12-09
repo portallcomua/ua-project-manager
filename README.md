@@ -1,3 +1,8 @@
+## 1.2.75
+- Add top and bottom bulk GitHub AI marketing analysis actions to the projects list, with visible queue progress and a link to detailed analysis.
+- Add a dedicated mailing reports page showing saved list name, audience type (sites or email contacts), recipient count, sent and failed totals, status, and send completion date.
+- Keep existing mailing recipient sources, campaign history, and queued delivery behavior.
+
 ## 1.2.63
 - Automatically resume Web Finder contact campaigns after hourly, daily, or interval rate limits.
 - Persist campaign sent/failed counts before pausing at a rate limit.
