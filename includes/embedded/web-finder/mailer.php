@@ -45,8 +45,8 @@ function cmsf_render($str, $site, $html = false) {
  * SMTP-передавання залишається на чинному механізмі PHPMailer.
  */
 function cmsf_mail_headers($is_html) {
-    if (class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_headers'))) {
-        return UAPM_Settings::mail_headers($is_html);
+    if (class_exists('\\UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_headers'))) {
+        return \\UAPM_Settings::mail_headers($is_html);
     }
 
     $settings = cmsf_settings();
@@ -96,7 +96,7 @@ function cmsf_rate_limit_stats() {
     $s = cmsf_settings();
     $hour_key = wp_date('Y-m-d-H');
     $day_key = wp_date('Y-m-d');
-    $usage = class_exists('UAPM_Settings')
+    $usage = class_exists('\\UAPM_Settings')
         ? get_option('uapm_mail_rate_usage', [])
         : get_option('cmsf_mail_rate_usage', []);
     if (!is_array($usage)) $usage = [];
@@ -113,8 +113,8 @@ function cmsf_rate_limit_stats() {
 }
 
 function cmsf_rate_limit_check() {
-    if (class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_check'))) {
-        $global_limit = UAPM_Settings::mail_rate_limit_check();
+    if (class_exists('\\UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_check'))) {
+        $global_limit = \\UAPM_Settings::mail_rate_limit_check();
         if (is_wp_error($global_limit)) return $global_limit;
     }
     $st = cmsf_rate_limit_stats();
@@ -135,8 +135,8 @@ function cmsf_rate_limit_record($count = 1) {
         'day_key' => $st['day_key'],
         'day_count' => $st['day_count'] + max(1, (int)$count),
     ], false);
-    if (class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_record'))) {
-        UAPM_Settings::mail_rate_limit_record($count);
+    if (class_exists('\\UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_record'))) {
+        \\UAPM_Settings::mail_rate_limit_record($count);
     }
 }
 
