@@ -17,7 +17,6 @@ final class UAPM_Admin {
         add_action('admin_menu', array(__CLASS__, 'hide_legacy_module_menus'), 999);
         add_action('admin_menu', array(__CLASS__, 'organize_module_menus'), 1000);
         add_action('admin_head', array(__CLASS__, 'admin_menu_styles'), 999);
-        add_action('adminmenu', array(__CLASS__, 'admin_menu_accordion_script'));
         add_action('admin_footer', array(__CLASS__, 'admin_menu_accordion_script'));
         add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue_styles'));
         add_action('admin_post_uapm_save_project_paybox', array(__CLASS__, 'handle_save_project_paybox'));
