@@ -186,7 +186,7 @@ function cmsf_settings() {
     }
     // UPM owns the single sender identity and global pacing for every mailing module.
     if (class_exists('\\UAPM_Settings')) {
-        $global = \\UAPM_Settings::get_all();
+        $global = \UAPM_Settings::get_all();
         $merged['from_email'] = sanitize_email($global['mail_from_email'] ?? 'support@uaserver.pp.ua');
         $merged['from_name'] = sanitize_text_field($global['mail_from_name'] ?? 'UAServer');
         $merged['reply_to'] = sanitize_email($global['mail_reply_to'] ?? $merged['from_email']);
