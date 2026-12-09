@@ -679,10 +679,9 @@
 
                 message(
                     'cmsfc-counters',
-                    'Сайт ' + (scanBatchCompleted + 1) + ' із ' + scanBatchTotal +
-                    ' · Перевірено сторінок: ' + (scanBatchPages + data.pages) +
-                    ' · Знайдено email: ' + (scanBatchEmails + data.emails) +
-                    ' · У черзі на сайті: ' + data.remaining
+                    'Єдиний список · Перевірено сторінок: ' + data.pages +
+                    ' · Унікальних email: ' + data.emails +
+                    ' · Сторінок у черзі: ' + data.remaining
                 );
 
                 await loadLists();
