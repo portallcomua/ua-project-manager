@@ -65,6 +65,11 @@
         let totalPages = 1;
 
         let scanRunning = false;
+        let scanQueue = [];
+        let scanBatchTotal = 0;
+        let scanBatchCompleted = 0;
+        let scanBatchPages = 0;
+        let scanBatchEmails = 0;
         let campaignRunning = false;
         let campaignId = 0;
 
@@ -572,14 +577,14 @@
                     return;
                 }
 
-                const domain =
+                const domainsText =
                     $('cmsfc-domain').value.trim();
 
-                if (!domain) {
+                if (!domainsText) {
 
                     message(
                         'cmsfc-status',
-                        'Вкажіть домен сайту.'
+                        'Вкажіть хоча б один домен.'
                     );
 
                     return;
@@ -597,38 +602,33 @@
                 try {
 
                     const data = await request(
-                        'uapm_cmsfc_start',
+                        'uapm_cmsfc_start_batch',
                         {
-                            domain: domain,
+                            domains: domainsText,
                             name: $('cmsfc-name').value.trim(),
-                            max_pages:
-                                $('cmsfc-max-pages').value,
-                            max_depth:
-                                $('cmsfc-max-depth').value,
+                            max_pages: $('cmsfc-max-pages').value,
+                            max_depth: $('cmsfc-max-depth').value,
                             project_ids: Array.from($('cmsfc-projects').selectedOptions).map(function (o) { return o.value; })
                         }
                     );
 
-                    currentListId = Number(data.list_id);
+                    scanQueue = Array.isArray(data.list_ids) ? data.list_ids.map(Number) : [];
+                    scanBatchTotal = scanQueue.length;
+                    scanBatchCompleted = 0;
+                    scanBatchPages = 0;
+                    scanBatchEmails = 0;
+                    currentListId = Number(scanQueue.shift() || 0);
 
-                    if (!currentListId) {
-                        throw new Error(
-                            'Сервер не повернув ID списку.'
-                        );
-                    }
+                    if (!currentListId) throw new Error('Сервер не повернув списки для сканування.');
 
                     currentPage = 1;
-
                     await loadLists();
+                    $('cmsfc-view-list').value = String(currentListId);
 
-                    $('cmsfc-view-list').value =
-                        String(currentListId);
-
-                    message(
-                        'cmsfc-status',
-                        'Сканування розпочато.'
-                    );
-
+                    const invalidText = data.invalid && data.invalid.length
+                        ? ' Не додано некоректних доменів: ' + data.invalid.join(', ') + '.'
+                        : '';
+                    message('cmsfc-status', 'Створено списків: ' + scanBatchTotal + '. Починаю послідовне сканування.' + invalidText);
                     await scanStep();
 
                 } catch (error) {
@@ -663,17 +663,11 @@
                     $('cmsfc-max-pages').value || 100
                 );
 
-                const percent = maxPages > 0
-                    ? Math.min(
-                        100,
-                        data.pages / maxPages * 100
-                    )
-                    : 0;
-
-                progress(
-                    'cmsfc-progress-fill',
-                    data.done ? 100 : percent
-                );
+                const percent = maxPages > 0 ? Math.min(100, data.pages / maxPages * 100) : 0;
+                const overallPercent = scanBatchTotal > 0
+                    ? ((scanBatchCompleted + (data.done ? 1 : percent / 100)) / scanBatchTotal) * 100
+                    : percent;
+                progress('cmsfc-progress-fill', overallPercent);
 
                 message(
                     'cmsfc-status',
@@ -684,12 +678,10 @@
 
                 message(
                     'cmsfc-counters',
-                    'Перевірено сторінок: ' +
-                    data.pages +
-                    ' · Знайдено email: ' +
-                    data.emails +
-                    ' · У черзі: ' +
-                    data.remaining
+                    'Сайт ' + (scanBatchCompleted + 1) + ' із ' + scanBatchTotal +
+                    ' · Перевірено сторінок: ' + (scanBatchPages + data.pages) +
+                    ' · Знайдено email: ' + (scanBatchEmails + data.emails) +
+                    ' · У черзі на сайті: ' + data.remaining
                 );
 
                 await loadLists();
@@ -700,14 +692,24 @@
                 await loadContacts();
 
                 if (data.done) {
+                    scanBatchCompleted++;
+                    scanBatchPages += Number(data.pages || 0);
+                    scanBatchEmails += Number(data.emails || 0);
+
+                    if (scanQueue.length) {
+                        currentListId = Number(scanQueue.shift());
+                        currentPage = 1;
+                        await loadLists();
+                        $('cmsfc-view-list').value = String(currentListId);
+                        message('cmsfc-status', 'Завершено сайтів: ' + scanBatchCompleted + ' із ' + scanBatchTotal + '. Перехід до наступного домену...');
+                        await scanStep();
+                        return;
+                    }
 
                     scanRunning = false;
-
-                    message(
-                        'cmsfc-status',
-                        'Сканування завершено.'
-                    );
-
+                    progress('cmsfc-progress-fill', 100);
+                    message('cmsfc-status', 'Усі домени оброблено.');
+                    message('cmsfc-counters', 'Завершено сайтів: ' + scanBatchCompleted + ' · Перевірено сторінок: ' + scanBatchPages + ' · Знайдено email: ' + scanBatchEmails);
                     return;
                 }
 
