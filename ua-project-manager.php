@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.2.71');
+    define('UAPM_VERSION', '1.2.71'); // Admin submenu capability fallback and grouped menu registration.
 }
 
 if (!defined('UAPM_DB_VERSION')) {
