@@ -1227,7 +1227,7 @@ add_action('wp_ajax_uapm_cmsfc_campaign_step', function () {
             $limit_check = cmsf_rate_limit_check();
             if (is_wp_error($limit_check)) {
                 $code = $limit_check->get_error_code();
-                $settings = class_exists('\\UAPM_Settings') ? \\UAPM_Settings::get_all() : [];
+                $settings = class_exists('\\UAPM_Settings') ? \UAPM_Settings::get_all() : [];
                 $usage = get_option('uapm_mail_rate_usage', []);
                 if (!is_array($usage)) $usage = [];
                 $delay = 60;
@@ -1364,7 +1364,7 @@ add_action('admin_enqueue_scripts', function ($hook) {
         'exportNonce' => wp_create_nonce('uapm_cmsfc_export'),
         'projects' => class_exists('UAPM_Projects') ? array_map(function($p){ return array('id'=>(int)$p->id,'name'=>$p->name); }, \UAPM_Projects::get_all(array('status'=>'active','limit'=>200,'orderby'=>'name','order'=>'ASC'))) : array(),
         'locale' => cmsf_is_english_locale() ? 'en' : 'uk',
-        'mailInterval' => class_exists('\\UAPM_Settings') ? max(10, absint(\\UAPM_Settings::get('mail_interval_seconds', 60))) : 60,
+        'mailInterval' => class_exists('\\UAPM_Settings') ? max(10, absint(\UAPM_Settings::get('mail_interval_seconds', 60))) : 60,
         'translations' => cmsf_is_english_locale() ? cmsf_i18n_dictionary() : []
     ]);
 });
