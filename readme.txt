@@ -1,5 +1,9 @@
 === UA Project Manager ===
 
+= 1.2.70 =
+* Rework only the UA Project Manager admin flyout: animate its panel, remove hoverIntent interference on that item, preserve accordion groups, and prevent the closed panel from covering other WordPress menu items.
+* Apply consistent administrator capability fallback to category headings and mark child menu entries before rendering.
+
 === UA Project Manager ===
 
 = 1.2.60 =
@@ -38,7 +42,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.60
+Stable tag: 1.2.70
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
