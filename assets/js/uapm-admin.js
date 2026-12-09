@@ -409,7 +409,7 @@
         if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
         var data = new FormData(form);
         if (isProject || isPaybox) data.append('uapm_ajax', '1');
-        var requestUrl = isProject
+        var requestUrl = (isProject || isPaybox)
             ? (window.uapmAdminConfig && window.uapmAdminConfig.ajaxUrl ? window.uapmAdminConfig.ajaxUrl : (window.ajaxurl || ''))
             : form.action;
         if (!requestUrl) {
@@ -422,7 +422,7 @@
         fetch(requestUrl, requestOptions).then(function(response){
             // Some hosts return 404 for admin-ajax.php while admin-post.php remains available.
             // The same authenticated handler supports both endpoints and returns JSON for this request.
-            if (isProject && response.status === 404 && form.action && form.action !== requestUrl) {
+            if ((isProject || isPaybox) && response.status === 404 && form.action && form.action !== requestUrl) {
                 actualRequestUrl = form.action;
                 return fetch(form.action, requestOptions);
             }
