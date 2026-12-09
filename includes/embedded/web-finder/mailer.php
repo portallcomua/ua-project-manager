@@ -149,142 +149,94 @@ function cmsf_send_site($site_id, $template_id) {
     global $wpdb, $cmsf_mail_error;
 
     $sites_table = cmsf_t('sites');
-
-    // Завантажуємо сайт зі списку.
     $site = $wpdb->get_row(
-        $wpdb->prepare(
-            "SELECT * FROM $sites_table WHERE id = %d",
-            $site_id
-        ),
+        $wpdb->prepare("SELECT * FROM $sites_table WHERE id = %d", $site_id),
         ARRAY_A
     );
+    if (!$site) return ['ok' => false, 'skipped' => true, 'error' => 'Сайт не знайдено'];
 
-    if (!$site) {
-        return [
-            'ok'      => false,
-            'skipped' => true,
-            'error'   => 'Сайт не знайдено'
-        ];
-    }
-
-    // Завантажуємо шаблон листа.
     $template = cmsf_template_get($template_id);
+    if (!$template) return ['ok' => false, 'skipped' => true, 'error' => 'Шаблон не знайдено'];
 
-    if (!$template) {
-        return [
-            'ok'      => false,
-            'skipped' => true,
-            'error'   => 'Шаблон не знайдено'
-        ];
-    }
-
-    // Підтримуємо одну або кілька адрес через кому/крапку з комою.
-    $raw = trim((string)($site['email'] ?? ''));
-    if ($raw === '') $raw = trim((string)($site['emails'] ?? ''));
-    $parts = preg_split('/[,;\\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY);
+    $raw = trim((string) ($site['email'] ?? ''));
+    if ($raw === '') $raw = trim((string) ($site['emails'] ?? ''));
+    $parts = preg_split('/[,;\\\\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY);
     $recipients = [];
     foreach ($parts as $part) {
         $email = strtolower(sanitize_email($part));
         if (!is_email($email)) continue;
-        if (function_exists(__NAMESPACE__ . '\\cmsf_contact_is_blocked') && cmsf_contact_is_blocked($email)) continue;
+        if (function_exists(__NAMESPACE__ . '\\\\cmsf_contact_is_blocked') && cmsf_contact_is_blocked($email)) continue;
         $recipients[$email] = $email;
     }
     $recipients = array_values($recipients);
-    if (!$recipients) {
-        return ['ok' => false, 'skipped' => true, 'error' => 'Немає коректних email поза блеклистом'];
-    }
+    if (!$recipients) return ['ok' => false, 'skipped' => true, 'error' => 'Немає коректних email поза блеклистом'];
 
-    // Підготовлюємо тему та текст листа.
     $is_html = !empty($template['is_html']);
+    $subject = preg_replace('/[\\\\r\\\\n]+/', ' ', cmsf_render($template['subject'], $site));
+    $body = cmsf_mail_body(cmsf_render($template['body'], $site, $is_html), $is_html);
+    $sent = 0;
+    $failed = 0;
+    $errors = [];
 
-    $subject = preg_replace(
-        '/[\r\n]+/',
-        ' ',
-        cmsf_render($template['subject'], $site)
-    );
-
-    $body = cmsf_mail_body(
-        cmsf_render($template['body'], $site, $is_html),
-        $is_html
-    );
-
-    // Фіксуємо помилку PHPMailer, якщо WordPress повідомить про неї.
-    $cmsf_mail_error = '';
-
-    $mail_error_callback = function ($error) {
-        global $cmsf_mail_error;
-
-        if (is_wp_error($error)) {
-            $cmsf_mail_error = $error->get_error_message();
+    foreach ($recipients as $email) {
+        if (function_exists(__NAMESPACE__ . '\\\\cmsf_contact_is_blocked') && cmsf_contact_is_blocked($email)) {
+            $failed++;
+            continue;
         }
-    };
+        $limit_check = cmsf_rate_limit_check();
+        if (is_wp_error($limit_check)) {
+            $errors[] = $limit_check->get_error_message();
+            break;
+        }
 
-    add_action('wp_mail_failed', $mail_error_callback);
+        $cmsf_mail_error = '';
+        $mail_error_callback = function ($error) use (&$cmsf_mail_error) {
+            if (is_wp_error($error)) $cmsf_mail_error = $error->get_error_message();
+        };
+        add_action('wp_mail_failed', $mail_error_callback);
+        try {
+            // Send separately so recipients cannot see each other's addresses.
+            $ok = (bool) wp_mail($email, $subject, $body, cmsf_mail_headers($is_html));
+        } finally {
+            remove_action('wp_mail_failed', $mail_error_callback);
+        }
 
-    $limit_check = cmsf_rate_limit_check();
-    if (is_wp_error($limit_check)) {
-        return [
-            'ok'      => false,
-            'skipped' => true,
-            'error'   => $limit_check->get_error_message(),
-        ];
+        if ($ok) {
+            $sent++;
+            cmsf_rate_limit_record(1);
+        } else {
+            $failed++;
+            $errors[] = mb_substr($cmsf_mail_error ?: 'wp_mail повернув false. Перевірте SMTP.', 0, 250);
+        }
     }
-
-    // Відправляємо лист через стандартний механізм WordPress і чинний SMTP.
-    $ok = (bool)wp_mail(
-        $recipients,
-        $subject,
-        $body,
-        cmsf_mail_headers($is_html)
-    );
-
-    remove_action('wp_mail_failed', $mail_error_callback);
-
-    if ($ok) {
-        cmsf_rate_limit_record(1);
-    }
-
-    // Формуємо результат відправлення.
-    $error = $ok
-        ? ''
-        : mb_substr(
-            $cmsf_mail_error ?: 'wp_mail повернув false. Перевірте SMTP.',
-            0,
-            250
-        );
 
     $now = cmsf_now();
-
-    // Оновлюємо статус сайту.
+    $all_ok = $sent === count($recipients);
+    $error = $errors ? implode('; ', array_unique($errors)) : '';
+    if ($sent > 0 && $failed > 0 && $error === '') $error = 'Частину адрес пропущено або не вдалося надіслати.';
     $wpdb->update(
         $sites_table,
         [
-            'sent_at'      => $now,
-            'send_ok'      => $ok ? 1 : 0,
-            'send_error'   => $error,
-            'send_count'   => (int)$site['send_count'] + 1,
-            'last_template'=> $template_id,
+            'sent_at' => $now,
+            'send_ok' => $all_ok ? 1 : 0,
+            'send_error' => mb_substr($error, 0, 250),
+            'send_count' => (int) $site['send_count'] + 1,
+            'last_template' => $template_id,
         ],
         ['id' => $site_id]
     );
-
-    // Зберігаємо результат у журналі.
     $wpdb->insert(
         cmsf_t('log'),
         [
-            'site_id'     => $site_id,
-            'list_id'     => (int)$site['list_id'],
+            'site_id' => $site_id,
+            'list_id' => (int) $site['list_id'],
             'template_id' => $template_id,
-            'email'       => implode(', ', $recipients),
-            'sent_at'     => $now,
-            'ok'          => $ok ? 1 : 0,
-            'error'       => $error,
+            'email' => implode(', ', $recipients),
+            'sent_at' => $now,
+            'ok' => $all_ok ? 1 : 0,
+            'error' => mb_substr($error, 0, 250),
         ]
     );
 
-    return [
-        'ok'      => $ok,
-        'error'   => $error,
-        'sent_at' => $now
-    ];
+    return ['ok' => $all_ok, 'sent' => $sent, 'failed' => $failed, 'error' => $error, 'sent_at' => $now];
 }
