@@ -1415,6 +1415,18 @@
                     ' · У черзі: ' + pending
                 );
 
+                if (data.paused) {
+                    const retryAfter = Math.max(10, Number(data.retry_after || 60));
+                    const minutes = Math.max(1, Math.ceil(retryAfter / 60));
+                    message(
+                        'cmsfc-campaign-status',
+                        'Досягнуто ліміт відправлення. Кампанія призупинена; автоматичне продовження приблизно через ' + minutes + ' хв. ' +
+                        (data.message || '')
+                    );
+                    campaignTimer = window.setTimeout(campaignStep, retryAfter * 1000);
+                    return;
+                }
+
                 if (data.done) {
 
                     campaignRunning = false;
