@@ -408,7 +408,7 @@
         var button = form.querySelector('[type="submit"]');
         if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = 'Збереження…'; }
         var data = new FormData(form);
-        if (isProject) data.append('uapm_ajax', '1');
+        if (isProject || isPaybox) data.append('uapm_ajax', '1');
         var requestUrl = isProject
             ? (window.uapmAdminConfig && window.uapmAdminConfig.ajaxUrl ? window.uapmAdminConfig.ajaxUrl : (window.ajaxurl || ''))
             : form.action;
@@ -428,6 +428,19 @@
             }
             return response;
         }).then(function(response){
+                if (isPaybox) {
+                    return response.text().then(function(raw){
+                        var payload = null;
+                        try { payload = JSON.parse(raw); } catch(parseError) {}
+                        if (!response.ok || !payload || !payload.success) {
+                            var message = payload && payload.data && payload.data.message
+                                ? payload.data.message
+                                : 'Сервер не підтвердив збереження Pay Box (HTTP ' + response.status + ').';
+                            throw new Error(message);
+                        }
+                        return payload;
+                    });
+                }
                 if (isProject) {
                     return response.text().then(function(raw){
                         var payload = null;
