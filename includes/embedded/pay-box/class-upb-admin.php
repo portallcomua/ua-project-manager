@@ -678,6 +678,10 @@ class UPB_Admin {
 		}
 
 		if ( '' === $data['name'] || ( ! $freemius_ready && ! $privat_ready ) ) {
+			$message = 'Заповніть назву послуги та налаштуйте Freemius або Приват Конверт. Білий список можна зберігати разом із чинними налаштуваннями послуги.';
+			if ( ! empty( $_POST['uapm_ajax'] ) ) {
+				wp_send_json_error( array( 'message' => $message ), 422 );
+			}
 			wp_safe_redirect( self::url( 'uapm-paybox-services', $id ? array( 'action' => 'edit', 'id' => $id, 'upb_notice' => 'err_required' ) : array( 'action' => 'add', 'upb_notice' => 'err_required' ) ) );
 			exit;
 		}
@@ -687,13 +691,24 @@ class UPB_Admin {
 		}
 		$saved_id = UPB_Services::save( $id, $data );
 		$saved    = UPB_Services::get( $saved_id );
+		$verified = is_array( $saved )
+			&& (string) ( $saved['name'] ?? '' ) === (string) $data['name']
+			&& (string) ( $saved['whitelist_emails'] ?? '' ) === (string) $data['whitelist_emails']
+			&& (string) ( $saved['whitelist_domains'] ?? '' ) === (string) $data['whitelist_domains'];
 
-		if ( ! is_array( $saved ) ) {
+		if ( ! $verified ) {
+			$message = 'WordPress не підтвердив збереження послуги та білого списку в базі даних.';
+			if ( ! empty( $_POST['uapm_ajax'] ) ) {
+				wp_send_json_error( array( 'message' => $message ), 500 );
+			}
 			wp_safe_redirect( self::url( 'uapm-paybox-services', array( 'action' => 'edit', 'id' => $saved_id, 'upb_notice' => 'save_failed' ) ) );
 			exit;
 		}
 
 		do_action( 'uapm_paybox_service_saved', $saved_id, $saved );
+		if ( ! empty( $_POST['uapm_ajax'] ) ) {
+			wp_send_json_success( array( 'message' => 'Послугу та білий список збережено.' ) );
+		}
 		wp_safe_redirect( self::url( 'uapm-paybox-services', array( 'action' => 'edit', 'id' => $saved_id, 'upb_notice' => 'saved' ) ) );
 		exit;
 	}
