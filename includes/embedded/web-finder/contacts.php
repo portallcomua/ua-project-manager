@@ -737,7 +737,7 @@ add_action('wp_ajax_uapm_cmsfc_start_batch', function () {
         }
         if (!$list_ids) wp_send_json_error('Не вдалося створити списки. Перевірте домени.');
         wp_send_json_success(array('list_ids'=>$list_ids,'created'=>count($list_ids),'invalid'=>$invalid));
-    } catch (\\Throwable $e) {
+    } catch (\Throwable $e) {
         wp_send_json_error('Помилка створення списків: ' . $e->getMessage());
     }
 });
@@ -1622,3 +1622,44 @@ function cmsfc_admin_page() {
 
     <?php
 }
+
+
+/**
+ * Render project-managed links and advertising at the bottom of Web Finder admin pages.
+ */
+add_action('admin_footer', function () {
+    $page = sanitize_key(wp_unslash($_GET['page'] ?? ''));
+    if (!in_array($page, array(
+        'uapm-finder-search',
+        'uapm-finder-import',
+        'uapm-finder-lists',
+        'uapm-finder-contacts',
+        'uapm-finder-templates',
+        'uapm-finder-settings'
+    ), true)) {
+        return;
+    }
+    if (!class_exists('\\UAPM_Projects') || !class_exists('\\UAPM_Advertising')) {
+        return;
+    }
+
+    $projects = \\UAPM_Projects::get_all(array('search' => 'Web Finder', 'limit' => 20, 'orderby' => 'name', 'order' => 'ASC'));
+    $project = null;
+    foreach ((array) $projects as $candidate) {
+        if (!empty($candidate->slug) && (stripos((string)($candidate->name ?? ''), 'Web Finder') !== false || stripos((string)$candidate->slug, 'web-finder') !== false)) {
+            $project = $candidate;
+            break;
+        }
+    }
+    if (!$project) return;
+
+    $slug = sanitize_title($project->slug);
+    $display = do_shortcode('[uapm_project_display project="' . esc_attr($slug) . '"]');
+    $ad = do_shortcode('[uapm_ad project="' . esc_attr($slug) . '"]');
+    $html = trim($display . $ad);
+    if ($html === '') return;
+
+    echo '<div class="wrap" style="margin:18px 20px 24px 0;padding:14px 18px;background:#fff;border:1px solid #dcdcde;border-radius:6px">';
+    echo wp_kses_post($html);
+    echo '</div>';
+}, 99);
