@@ -663,7 +663,8 @@
                     $('cmsfc-max-pages').value || 100
                 );
 
-                const percent = maxPages > 0 ? Math.min(100, data.pages / maxPages * 100) : 0;
+                const pageLimit = Number(data.max_pages || maxPages);
+                const percent = pageLimit > 0 ? Math.min(100, data.pages / pageLimit * 100) : 0;
                 const overallPercent = scanBatchTotal > 0
                     ? ((scanBatchCompleted + (data.done ? 1 : percent / 100)) / scanBatchTotal) * 100
                     : percent;
