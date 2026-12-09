@@ -1086,7 +1086,27 @@ JS;
         echo ' <button class="button">' . esc_html(self::t('Знайти', 'Find')) . '</button>';
         echo '</form>';
 
+        $bulk_state = get_option('uapm_ai_bulk_marketing_state', array());
+        if (is_array($bulk_state) && !empty($bulk_state['status'])) {
+            $bulk_done = absint($bulk_state['done'] ?? 0);
+            $bulk_total = absint($bulk_state['total'] ?? 0);
+            echo '<div class="notice notice-info inline"><p><strong>Масовий AI-аналіз GitHub:</strong> ' . esc_html($bulk_state['status']) . ' · ' . $bulk_done . ' / ' . $bulk_total . '.</p>';
+            if (!empty($bulk_state['errors'])) echo '<p>Помилок: ' . count($bulk_state['errors']) . '.</p>';
+            echo '<p><a href="' . esc_url(admin_url('admin.php?page=uapm-code-inspector')) . '">Детальний звіт аналізу</a></p></div>';
+        }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:12px 0">';
+        echo '<input type="hidden" name="action" value="uapm_generate_all_project_marketing">';
+        wp_nonce_field('uapm_generate_all_project_marketing');
+        submit_button('Проаналізувати всі проєкти', 'secondary', 'submit', false);
+        echo '</form>';
+
         self::render_projects_table($projects, true, $orderby, $order);
+
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:12px 0">';
+        echo '<input type="hidden" name="action" value="uapm_generate_all_project_marketing">';
+        wp_nonce_field('uapm_generate_all_project_marketing');
+        submit_button('Проаналізувати всі проєкти', 'secondary', 'submit', false);
+        echo '</form>';
 
         self::footer();
     }
