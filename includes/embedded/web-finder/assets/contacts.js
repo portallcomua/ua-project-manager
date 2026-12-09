@@ -767,6 +767,7 @@
                 if (command === 'stop') {
 
                     scanRunning = false;
+                    scanQueue = [];
 
                     window.clearTimeout(scanTimer);
 
