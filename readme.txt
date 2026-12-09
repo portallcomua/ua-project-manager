@@ -45,7 +45,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.71
+Stable tag: 1.2.72
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -74,6 +74,11 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.2.72 =
+* Restore the stable WordPress admin submenu behavior and accordion initialization.
+* Preserve current modules and the 1.2.71 submenu capability fallback.
+
 
 = 1.2.52 =
 * Fix project form validation: mark all invalid fields, focus the first error and move to the next after correction.
