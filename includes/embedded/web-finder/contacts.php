@@ -610,7 +610,8 @@ function cmsfc_scan_step($list_id) {
             'status' => $list['status'],
             'pages' => (int)$list['pages_done'],
             'emails' => (int)$list['emails_found'],
-            'remaining' => 0
+            'remaining' => 0,
+            'max_pages' => (int)$list['max_pages']
         ];
     }
 
@@ -741,7 +742,8 @@ function cmsfc_scan_step($list_id) {
         'status' => $done ? 'done' : 'running',
         'pages' => (int)$list['pages_done'],
         'emails' => $emails_count,
-        'remaining' => count($queue)
+        'remaining' => count($queue),
+        'max_pages' => (int)$list['max_pages']
     ];
 }
 
