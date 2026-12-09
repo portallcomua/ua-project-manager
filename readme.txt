@@ -1,5 +1,8 @@
 === UA Project Manager ===
 
+= 1.2.74 =
+* Fix Pay Box inline editor saves by registering an authenticated admin-ajax.php handler and routing the AJAX form to it, with admin-post.php fallback.
+
 = 1.2.73 =
 * Fix Pay Box service and whitelist saving through an explicit authenticated JSON response; verify whitelist email/domain values after database persistence and show actionable validation errors.
 
