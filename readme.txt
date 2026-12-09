@@ -1,5 +1,8 @@
 === UA Project Manager ===
 
+= 1.2.73 =
+* Fix Pay Box service and whitelist saving through an explicit authenticated JSON response; verify whitelist email/domain values after database persistence and show actionable validation errors.
+
 = 1.2.71 =
 * Register the built-in submenu pages with administrator capability fallbacks so groups are not discarded when custom project/settings capabilities are missing.
 
