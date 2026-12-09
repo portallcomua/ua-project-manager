@@ -36,6 +36,14 @@ class UAPM_Mailings {
             'uapm-mailings',
             array(__CLASS__, 'render_page')
         );
+        add_submenu_page(
+            'uapm',
+            'Звіти розсилок',
+            'Звіти розсилок',
+            'uapm_manage_projects',
+            'uapm-mailing-reports',
+            array(__CLASS__, 'render_reports')
+        );
     }
 
     private static function table_name() {
@@ -576,6 +584,7 @@ class UAPM_Mailings {
         submit_button('Зберегти чернетку');
         echo '</form>';
 
+        echo '<p><a class="button button-secondary" href="' . esc_url(admin_url('admin.php?page=uapm-mailing-reports')) . '">📊 Окрема сторінка звітів розсилок</a></p>';
         echo '<h2>Історія розсилок</h2>';
         echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Надіслано</th><th>Помилки</th><th>Дія</th></tr></thead><tbody>';
 
@@ -613,5 +622,70 @@ class UAPM_Mailings {
         echo '<script>(function(){var tpls=' . wp_json_encode($saved_templates) . ';var sel=document.getElementById("uapm-mailing-template");var btn=document.getElementById("uapm-apply-mailing-template");function applyTpl(){if(!sel||!sel.value||!tpls[sel.value])return;var t=tpls[sel.value];var n=document.getElementById("uapm-mailing-name");var s=document.getElementById("uapm-mailing-subject");var m=document.getElementById("uapm-mailing-message");if(n&&!n.value)n.value=t.name||"";if(s)s.value=t.subject||"";if(m)m.value=t.body||"";}if(btn)btn.addEventListener("click",applyTpl);if(sel)sel.addEventListener("change",applyTpl);function ins(html){var m=document.getElementById("uapm-mailing-message");if(!m)return;var st=m.selectionStart||m.value.length,en=m.selectionEnd||m.value.length;m.value=m.value.slice(0,st)+html+m.value.slice(en);}var mb=document.getElementById("uapm-mailing-media");if(mb)mb.addEventListener("click",function(){if(!window.wp||!wp.media){alert("Медіатека недоступна.");return;}var f=wp.media({title:"Зображення для розсилки",button:{text:"Вставити"},multiple:false,library:{type:"image"}});f.on("select",function(){var a=f.state().get("selection").first().toJSON();ins("<img src=\""+a.url+"\" alt=\""+(a.alt||"")+"\" style=\"max-width:100%;height:auto;\" />");});f.open();});var ub=document.getElementById("uapm-mailing-img-url");if(ub)ub.addEventListener("click",function(){var u=prompt("URL зображення (https://...):","https://");if(u&&/^https?:\/\//i.test(u.trim()))ins("<img src=\""+u.trim()+"\" alt=\"\" style=\"max-width:100%;height:auto;\" />");});})();</script>';
         echo '<script>(function(){var projectTemplates=' . wp_json_encode($project_template_ids) . ';var projectSelect=document.getElementById("uapm-mailing-project");var templateSelect=document.getElementById("uapm-mailing-template");function applyProjectTemplate(){if(!projectSelect||!templateSelect)return;var id=Number(projectTemplates[projectSelect.value]||0);if(!id)return;var key="cmsf:"+id;var found=Array.prototype.some.call(templateSelect.options,function(option){return option.value===key;});if(found){templateSelect.value=key;templateSelect.dispatchEvent(new Event("change",{bubbles:true}));}}if(projectSelect){projectSelect.addEventListener("change",applyProjectTemplate);applyProjectTemplate();}})();</script>';
         echo '</div>';
+    }
+
+    /**
+     * Resolve the saved recipient source into a readable list name and audience type.
+     */
+    private static function describe_recipient_source($source) {
+        global $wpdb;
+        $source = (string) $source;
+        if (strpos($source, 'cmsf_sites_list:') === 0) {
+            $id = absint(substr($source, strlen('cmsf_sites_list:')));
+            $table = $wpdb->prefix . 'cmsf_lists';
+            $name = '';
+            if ($id && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table) {
+                $name = (string) $wpdb->get_var($wpdb->prepare("SELECT name FROM {$table} WHERE id=%d", $id));
+            }
+            return array('type' => 'Сайти', 'name' => $name ?: ('Список сайтів #' . $id));
+        }
+        if (strpos($source, 'cmsfc_list:') === 0) {
+            $id = absint(substr($source, strlen('cmsfc_list:')));
+            $table = $wpdb->prefix . 'cmsfc_lists';
+            $name = '';
+            if ($id && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table) {
+                $name = (string) $wpdb->get_var($wpdb->prepare("SELECT name FROM {$table} WHERE id=%d", $id));
+            }
+            return array('type' => 'Email-контакти', 'name' => $name ?: ('Список email #' . $id));
+        }
+        $labels = array(
+            'customers' => array('Клієнти', 'Клієнти з розсилковою згодою'),
+            'paybox_pro' => array('Покупці PRO', 'Активні покупці PRO (Pay Box)'),
+            'click_counter' => array('Email-підписники', 'Підписники кнопок завантаження'),
+        );
+        $label = $labels[$source] ?? array('Email-контакти', $source ?: 'Невідоме джерело');
+        return array('type' => $label[0], 'name' => $label[1]);
+    }
+
+    public static function render_reports() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+        $mailings = self::get_all(200);
+        echo '<div class="wrap"><h1>Звіти розсилок</h1>';
+        echo '<p>Історія кампаній із типом бази, кількістю отримувачів і фактичними результатами відправлення.</p>';
+        echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-mailings')) . '">← Повернутися до розсилок</a></p>';
+        echo '<div class="uapm-table-wrap"><table class="widefat striped"><thead><tr>';
+        echo '<th>Розсилка</th><th>Список / база</th><th>Тип</th><th>Кількість отримувачів</th><th>Надіслано</th><th>Помилки</th><th>Статус</th><th>Дата відправлення</th>';
+        echo '</tr></thead><tbody>';
+        if ($mailings) {
+            foreach ($mailings as $mailing) {
+                $source = self::describe_recipient_source($mailing->target_filter ?? 'customers');
+                $date = !empty($mailing->sent_at) ? $mailing->sent_at : '—';
+                echo '<tr>';
+                echo '<td><strong>' . esc_html($mailing->name) . '</strong><br><small>' . esc_html($mailing->subject) . '</small></td>';
+                echo '<td>' . esc_html($source['name']) . '</td>';
+                echo '<td>' . esc_html($source['type']) . '</td>';
+                echo '<td>' . number_format_i18n(absint($mailing->recipient_count)) . '</td>';
+                echo '<td>' . number_format_i18n(absint($mailing->sent_count)) . '</td>';
+                echo '<td>' . number_format_i18n(absint($mailing->failed_count)) . '</td>';
+                echo '<td>' . esc_html($mailing->status) . '</td>';
+                echo '<td>' . esc_html($date) . '</td>';
+                echo '</tr>';
+            }
+        } else {
+            echo '<tr><td colspan="8">Розсилок поки немає.</td></tr>';
+        }
+        echo '</tbody></table></div></div>';
     }
 }
