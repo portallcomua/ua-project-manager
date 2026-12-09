@@ -612,14 +612,14 @@
                         }
                     );
 
-                    scanQueue = Array.isArray(data.list_ids) ? data.list_ids.map(Number) : [];
-                    scanBatchTotal = scanQueue.length;
+                    scanQueue = [];
+                    scanBatchTotal = 1;
                     scanBatchCompleted = 0;
                     scanBatchPages = 0;
                     scanBatchEmails = 0;
-                    currentListId = Number(scanQueue.shift() || 0);
+                    currentListId = Number(data.list_id || 0);
 
-                    if (!currentListId) throw new Error('Сервер не повернув списки для сканування.');
+                    if (!currentListId) throw new Error('Сервер не повернув єдиний список для сканування.');
 
                     currentPage = 1;
                     await loadLists();
@@ -628,7 +628,7 @@
                     const invalidText = data.invalid && data.invalid.length
                         ? ' Не додано некоректних доменів: ' + data.invalid.join(', ') + '.'
                         : '';
-                    message('cmsfc-status', 'Створено списків: ' + scanBatchTotal + '. Починаю послідовне сканування.' + invalidText);
+                    message('cmsfc-status', 'Створено ОДИН список «' + ($('cmsfc-name').value.trim() || ('Збір email — ' + Number(data.domains_count || 0) + ' сайтів')) + '» для ' + Number(data.domains_count || 0) + ' сайтів. Усі знайдені адреси потраплять до нього.' + invalidText);
                     await scanStep();
 
                 } catch (error) {
@@ -696,20 +696,10 @@
                     scanBatchPages += Number(data.pages || 0);
                     scanBatchEmails += Number(data.emails || 0);
 
-                    if (scanQueue.length) {
-                        currentListId = Number(scanQueue.shift());
-                        currentPage = 1;
-                        await loadLists();
-                        $('cmsfc-view-list').value = String(currentListId);
-                        message('cmsfc-status', 'Завершено сайтів: ' + scanBatchCompleted + ' із ' + scanBatchTotal + '. Перехід до наступного домену...');
-                        await scanStep();
-                        return;
-                    }
-
                     scanRunning = false;
                     progress('cmsfc-progress-fill', 100);
-                    message('cmsfc-status', 'Усі домени оброблено.');
-                    message('cmsfc-counters', 'Завершено сайтів: ' + scanBatchCompleted + ' · Перевірено сторінок: ' + scanBatchPages + ' · Знайдено email: ' + scanBatchEmails);
+                    message('cmsfc-status', 'Збір завершено. Усі знайдені адреси збережено в одному списку.');
+                    message('cmsfc-counters', 'Обробка пакета завершена · Перевірено сторінок: ' + scanBatchPages + ' · Унікальних email у списку: ' + scanBatchEmails);
                     return;
                 }
 
