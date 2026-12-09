@@ -6,11 +6,11 @@ if (!defined('ABSPATH')) {
 }
 
 // Keep the legacy public constants available to older add-ons.
-if (!defined('CMSF_VERSION')) define('CMSF_VERSION', '2.6.3');
+if (!defined('CMSF_VERSION')) define('CMSF_VERSION', '2.6.4');
 if (!defined('CMSF_DIR')) define('CMSF_DIR', __DIR__ . '/');
 if (!defined('CMSF_URL')) define('CMSF_URL', \UAPM_URL . 'includes/embedded/web-finder/');
 
-define(__NAMESPACE__ . '\\CMSF_VERSION', '2.6.3');
+define(__NAMESPACE__ . '\\CMSF_VERSION', '2.6.4');
 define(__NAMESPACE__ . '\\CMSF_DIR', __DIR__ . '/');
 define(__NAMESPACE__ . '\\CMSF_URL', \UAPM_URL . 'includes/embedded/web-finder/');
 
