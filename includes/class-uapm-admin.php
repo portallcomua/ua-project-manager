@@ -17,7 +17,8 @@ final class UAPM_Admin {
         add_action('admin_menu', array(__CLASS__, 'hide_legacy_module_menus'), 999);
         add_action('admin_menu', array(__CLASS__, 'organize_module_menus'), 1000);
         add_action('admin_head', array(__CLASS__, 'admin_menu_styles'), 999);
-        add_action('admin_footer', array(__CLASS__, 'admin_menu_accordion_script'));
+        add_action('adminmenu', array(__CLASS__, 'admin_menu_accordion_script'), 1001);
+        add_action('admin_footer', array(__CLASS__, 'admin_menu_accordion_script'), 1);
         add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue_styles'));
         add_action('admin_post_uapm_save_project_paybox', array(__CLASS__, 'handle_save_project_paybox'));
         add_action('admin_post_uapm_save_report_row', array(__CLASS__, 'handle_save_report_row'));
@@ -62,11 +63,13 @@ final class UAPM_Admin {
             $menus['uapm-hub-referrals'] = 'Реферальна система';
         }
 
+        $menu_capability = current_user_can('uapm_manage_projects') ? 'uapm_manage_projects' : 'manage_options';
         foreach ($menus as $slug => $label) {
-            add_submenu_page('uapm', $label, $label, 'uapm_manage_projects', $slug, array(__CLASS__, 'render_hub'));
+            add_submenu_page('uapm', $label, $label, $menu_capability, $slug, array(__CLASS__, 'render_hub'));
         }
     }
 
+    /** Акордеон-оформлення лівого меню адміністратора без втрати сумісності зі сторінками. */
     /** Акордеон-оформлення лівого меню адміністратора без втрати сумісності зі сторінками. */
     public static function admin_menu_styles() {
         if (!is_admin()) {
@@ -74,31 +77,48 @@ final class UAPM_Admin {
         }
 
         echo '<style>
-            /* UA Project Manager: open its category panel below the parent menu item. */
+            /* Only UA Project Manager gets this flyout; keep WordPress menu items untouched. */
             #adminmenu li#toplevel_page_uapm { position:relative !important; }
             #adminmenu li#toplevel_page_uapm > ul.wp-submenu {
+                display:block !important;
                 position:absolute !important;
                 top:100% !important;
                 left:0 !important;
                 right:auto !important;
                 min-width:248px !important;
-                max-width: min(320px, calc(100vw - 60px)) !important;
+                width:max-content;
+                max-width:min(340px, calc(100vw - 60px)) !important;
+                max-height:0 !important;
+                margin:0 !important;
+                padding:6px 0 !important;
+                overflow:hidden !important;
+                overflow-x:hidden !important;
+                opacity:0;
+                visibility:hidden;
+                pointer-events:none;
+                transform:translateY(-6px);
+                transform-origin:top left;
+                z-index:100100 !important;
+                transition:max-height .2s ease, opacity .16s ease, transform .16s ease, visibility 0s linear .2s;
+            }
+            #adminmenu li#toplevel_page_uapm.uapm-flyout-open > ul.wp-submenu {
                 max-height:calc(100vh - 110px) !important;
                 overflow-y:auto !important;
-                overflow-x:hidden !important;
-                z-index:100100 !important;
-                margin:0 !important;
-                display:none !important;
-                visibility:hidden !important;
+                opacity:1;
+                visibility:visible;
+                pointer-events:auto;
+                transform:translateY(0);
+                transition:max-height .2s ease, opacity .16s ease, transform .16s ease, visibility 0s;
             }
-            #adminmenu li#toplevel_page_uapm:hover > ul.wp-submenu,
-            #adminmenu li#toplevel_page_uapm:focus-within > ul.wp-submenu,
-            #adminmenu li#toplevel_page_uapm.wp-menu-open > ul.wp-submenu {
-                display:block !important;
-                visibility:visible !important;
+            body.folded #adminmenu li#toplevel_page_uapm > ul.wp-submenu {
+                top:0 !important;
+                left:100% !important;
+                transform:translateX(-6px);
+                transform-origin:top left;
             }
-            #toplevel_page_uapm .wp-submenu { padding:6px 0 !important; }
-            #toplevel_page_uapm .wp-submenu { padding:6px 0 !important; }
+            body.folded #adminmenu li#toplevel_page_uapm.uapm-flyout-open > ul.wp-submenu {
+                transform:translateX(0);
+            }
             #toplevel_page_uapm .wp-submenu > li.uapm-menu-heading { margin:4px 0 2px !important; }
             #toplevel_page_uapm .wp-submenu > li > a[href*="page=uapm-hub-"],
             #toplevel_page_uapm .wp-submenu > li.uapm-menu-heading > a {
@@ -168,12 +188,8 @@ final class UAPM_Admin {
                 transform:rotate(90deg);
                 border-left-color:#fff;
             }
-            #toplevel_page_uapm .wp-submenu.uapm-acc-ready > li.uapm-menu-child:not(.uapm-acc-open) {
-                display:none !important;
-            }
-            #toplevel_page_uapm .wp-submenu.uapm-acc-ready > li.uapm-menu-child.uapm-acc-open {
-                display:list-item !important;
-            }
+            #toplevel_page_uapm .wp-submenu > li.uapm-menu-child { display:none !important; }
+            #toplevel_page_uapm .wp-submenu > li.uapm-menu-child.uapm-acc-open { display:list-item !important; }
             #toplevel_page_uapm .wp-submenu > li.uapm-menu-child > a {
                 padding:5px 10px 5px 18px !important;
                 margin-left:9px !important;
@@ -204,14 +220,10 @@ final class UAPM_Admin {
             body.admin-color-light #toplevel_page_uapm .wp-submenu > li.uapm-menu-child > a {
                 border-left-color:rgba(0,0,0,.12);
             }
-            .folded #adminmenu #toplevel_page_uapm .wp-submenu,
-            #adminmenu #toplevel_page_uapm:not(.wp-menu-open) .wp-submenu {
-                min-width:228px !important;
-            }
         </style>';
     }
 
-    /** Інтерактивне згортання/розгортання секцій лівого меню відразу після рендеру #adminmenu. */
+        /** Ініціалізація акордеона і flyout лише для меню UA Project Manager. */
     public static function admin_menu_accordion_script() {
         static $printed = false;
         if ($printed || !is_admin()) {
@@ -221,10 +233,10 @@ final class UAPM_Admin {
         ?>
         <script>
         (function () {
-            function initUapmAccordion() {
+            function initUapmMenu() {
                 var parent = document.getElementById('toplevel_page_uapm');
                 var sub = parent ? parent.querySelector(':scope > ul.wp-submenu') : null;
-                if (!sub || sub.getAttribute('data-uapm-acc-init') === '1') {
+                if (!parent || !sub || sub.getAttribute('data-uapm-acc-init') === '1') {
                     return;
                 }
 
@@ -232,13 +244,15 @@ final class UAPM_Admin {
                 var order = [];
                 var currentKey = '';
                 var nodes = Array.prototype.slice.call(sub.children);
+                var closeTimer = null;
+                var isPointerInside = false;
 
                 function slugFromItem(li) {
                     var link = li.querySelector('a');
                     var href = link ? (link.getAttribute('href') || '') : '';
                     var match = href.match(/[?&]page=([^&#]+)/);
                     if (!match) return '';
-                    try { return decodeURIComponent(match[1].replace(/\\+/g, ' ')); }
+                    try { return decodeURIComponent(match[1].replace(/\+/g, ' ')); }
                     catch (err) { return match[1]; }
                 }
 
@@ -246,19 +260,21 @@ final class UAPM_Admin {
                     if (li.classList.contains('wp-submenu-head')) return;
                     var slug = slugFromItem(li);
 
-                    if (slug.indexOf('uapm-hub-') === 0) {
-                        currentKey = slug;
+                    if (li.classList.contains('uapm-menu-heading') || slug.indexOf('uapm-hub-') === 0) {
+                        currentKey = slug || li.getAttribute('data-uapm-group') || '';
+                        if (!currentKey) return;
                         li.classList.add('uapm-menu-heading');
-                        li.setAttribute('data-uapm-group', slug);
-                        groups[slug] = { heading: li, children: [] };
-                        order.push(slug);
+                        li.setAttribute('data-uapm-group', currentKey);
+                        groups[currentKey] = { heading: li, children: [] };
+                        order.push(currentKey);
 
                         var link = li.querySelector('a');
                         if (link) {
                             var label = (link.textContent || '').trim();
-                            link.setAttribute('href', '#uapm-' + slug);
+                            link.setAttribute('href', '#');
                             link.setAttribute('role', 'button');
                             link.setAttribute('aria-expanded', 'false');
+                            link.setAttribute('aria-controls', 'uapm-group-' + currentKey);
                             link.textContent = '';
 
                             var labelNode = document.createElement('span');
@@ -303,6 +319,53 @@ final class UAPM_Admin {
                     });
                 }
 
+                function cancelClose() {
+                    if (closeTimer) {
+                        window.clearTimeout(closeTimer);
+                        closeTimer = null;
+                    }
+                }
+
+                function showPanel() {
+                    cancelClose();
+                    if (!parent.classList.contains('uapm-flyout-open')) {
+                        openGroup('');
+                    }
+                    parent.classList.add('uapm-flyout-open');
+                    isPointerInside = true;
+                    var inlineSub = parent.querySelector(':scope > ul.wp-submenu');
+                    if (inlineSub) inlineSub.style.marginTop = '';
+                }
+
+                function scheduleClose() {
+                    cancelClose();
+                    closeTimer = window.setTimeout(function () {
+                        if (parent.matches(':hover') || sub.matches(':hover') || parent.contains(document.activeElement)) {
+                            return;
+                        }
+                        parent.classList.remove('uapm-flyout-open');
+                        openGroup('');
+                        isPointerInside = false;
+                        closeTimer = null;
+                    }, 240);
+                }
+
+                // WordPress hoverIntent is detached only from this one menu item.
+                if (window.jQuery) {
+                    window.jQuery(parent).off('mouseenter.hoverIntent mouseleave.hoverIntent');
+                }
+
+                parent.addEventListener('pointerenter', showPanel);
+                parent.addEventListener('pointerleave', scheduleClose);
+                sub.addEventListener('pointerenter', showPanel);
+                sub.addEventListener('pointerleave', scheduleClose);
+
+                // Mouse fallback for browsers without Pointer Events.
+                if (!window.PointerEvent) {
+                    parent.addEventListener('mouseenter', showPanel);
+                    parent.addEventListener('mouseleave', scheduleClose);
+                }
+
                 order.forEach(function (key) {
                     var group = groups[key];
                     var count = group.heading.querySelector('.uapm-acc-count');
@@ -311,48 +374,62 @@ final class UAPM_Admin {
                     var link = group.heading.querySelector('a');
                     if (!link) return;
 
-                    // Capture the click before WordPress' admin-menu handlers can close the flyout.
+                    function toggleGroup(event) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+                        cancelClose();
+                        parent.classList.add('uapm-flyout-open');
+                        isPointerInside = true;
+                        var isOpen = group.heading.classList.contains('uapm-acc-open');
+                        openGroup(isOpen ? '' : key);
+                        if (sub.focus) {
+                            sub.setAttribute('tabindex', '-1');
+                            sub.focus({ preventScroll: true });
+                        }
+                        if (!isOpen && group.heading.scrollIntoView) {
+                            group.heading.scrollIntoView({ block: 'nearest' });
+                        }
+                    }
+
+                    link.addEventListener('pointerdown', toggleGroup, true);
+                    link.addEventListener('mousedown', function (event) {
+                        if (!window.PointerEvent) toggleGroup(event);
+                        else {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+                        }
+                    }, true);
                     link.addEventListener('click', function (event) {
                         event.preventDefault();
                         event.stopPropagation();
                         if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-                        var isOpen = group.heading.classList.contains('uapm-acc-open');
-                        openGroup(isOpen ? '' : key);
                     }, true);
-
                     link.addEventListener('keydown', function (event) {
                         if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            var isOpen = group.heading.classList.contains('uapm-acc-open');
-                            openGroup(isOpen ? '' : key);
+                            toggleGroup(event);
                         }
                     });
                 });
 
-                // Always start with category names only. No remembered/auto-open section.
                 openGroup('');
-                sub.classList.add('uapm-acc-ready');
                 sub.setAttribute('data-uapm-acc-init', '1');
+                sub.classList.add('uapm-acc-ready');
             }
 
             if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', initUapmAccordion);
+                document.addEventListener('DOMContentLoaded', initUapmMenu, { once: true });
             } else {
-                initUapmAccordion();
+                initUapmMenu();
             }
-            window.addEventListener('load', initUapmAccordion);
+            window.addEventListener('load', initUapmMenu, { once: true });
         })();
         </script>
         <?php
     }
 
-    /**
-     * WordPress має лише один рівень підменю. Відображаємо категорії як
-     * заголовки, а всі реальні сторінки — під ними в правильному порядку.
-     * Сторінки та їхні callbacks не видаляються.
-     */
-    public static function organize_module_menus() {
+        public static function organize_module_menus() {
         global $submenu;
 
         if (empty($submenu['uapm']) || !is_array($submenu['uapm'])) {
@@ -483,6 +560,7 @@ final class UAPM_Admin {
                 }
                 $item = $by_slug[$slug];
                 $item[0] = isset($labels[$slug]) ? $labels[$slug] : wp_strip_all_tags($item[0]);
+                $item[4] = trim((isset($item[4]) ? $item[4] . ' ' : '') . 'uapm-menu-child');
                 $group_items[] = $item;
                 unset($by_slug[$slug]);
             }
@@ -494,6 +572,7 @@ final class UAPM_Admin {
                         continue;
                     }
                     $extra_item[0] = isset($labels[$extra_slug]) ? $labels[$extra_slug] : wp_strip_all_tags($extra_item[0]);
+                    $extra_item[4] = trim((isset($extra_item[4]) ? $extra_item[4] . ' ' : '') . 'uapm-menu-child');
                     $group_items[] = $extra_item;
                     unset($by_slug[$extra_slug]);
                 }
@@ -514,6 +593,7 @@ final class UAPM_Admin {
                 continue;
             }
             $item[0] = isset($labels[$slug]) ? $labels[$slug] : wp_strip_all_tags($item[0]);
+            $item[4] = trim((isset($item[4]) ? $item[4] . ' ' : '') . 'uapm-menu-child');
             $ordered[] = $item;
         }
 
