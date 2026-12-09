@@ -1,3 +1,8 @@
+= 1.2.75 =
+* Add bulk GitHub AI analysis buttons above and below the projects list, with queue progress and a detailed report link.
+* Add a dedicated mailing reports page with list name, audience type, recipient count, sent/failed results, status, and completion date.
+* Preserve existing mailing sources and background sending.
+
 === UA Project Manager ===
 
 = 1.2.74 =
