@@ -417,7 +417,7 @@ final class UAPM_Cloud_Agent {
             'uapm/v1/', 'yoast/v1/', 'rankmath/v1/', 'aioseo/v1/',
         );
         foreach ($prefixes as $prefix) {
-            if ($path === rtrim($prefix, '/') || strpos($path, $prefix) === 0) {
+            if ($path === rtrim($prefix, '/') || strpos($path, rtrim($prefix, '/') . '/') === 0 || (substr($prefix, -1) === '/' && strpos($path, $prefix) === 0)) {
                 return true;
             }
         }
@@ -530,6 +530,9 @@ final class UAPM_Cloud_Agent {
             if (!self::allowed_wp_rest_path($path)) { return new WP_Error('uapm_agent_rest_path_denied','Цей WordPress REST маршрут не входить до дозволеного списку.'); }
             $method = $action === 'wp_rest_get' ? 'GET' : strtoupper(sanitize_key($p['method'] ?? 'POST'));
             if (!in_array($method, array('GET','POST','PUT','PATCH','DELETE'), true)) { return new WP_Error('uapm_agent_rest_method','HTTP-метод не дозволений.'); }
+            if ($action === 'wp_rest_write' && $method === 'DELETE' && strpos($path, 'wp/v2/plugins') === 0) {
+                return new WP_Error('uapm_agent_plugin_delete_blocked','Видалення плагінів через Cloud Agent заблоковано.');
+            }
             $data = $action === 'wp_rest_get' ? (array)($p['query'] ?? array()) : (array)($p['body'] ?? array());
             if ($site) {
                 $query = $method === 'GET' && $data ? '?' . http_build_query($data) : '';
