@@ -766,7 +766,7 @@ final class UAPM_REST_API {
             $check_list_id = absint($item['list_id'] ?? 0);
             $check_template_id = absint($item['template_id'] ?? 0);
             $check_list = $wpdb->get_row($wpdb->prepare("SELECT id FROM {$lists} WHERE id=%d", $check_list_id), ARRAY_A);
-            $check_template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \\UAPM\\WebFinder\\cmsf_template_get($check_template_id) : null;
+            $check_template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \UAPM\WebFinder\cmsf_template_get($check_template_id) : null;
             if (!$check_list || !$check_template) {
                 return new WP_Error('uapm_mailing_invalid', 'Не знайдено список або шаблон для однієї з офлайн-розсилок.', array('status' => 400));
             }
