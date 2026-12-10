@@ -71,7 +71,33 @@ class UPB_SMS {
                 <label><input type="checkbox" name="opt[sms][notifyKonvert]" value="1" <?php checked(!empty($settings['notifyKonvert'])); ?>> Приват Конверт — при створенні заявки на оплату</label>
             </td>
         </tr>
+        <tr>
+            <th scope="row">Telegram-сповіщення про оплати</th>
+            <td>
+                <p class="description">Безкоштовні push-повідомлення у Telegram навіть коли UA Project Manager закритий. Працює для нових заявок Privat Konvert та підтверджених Freemius-подій оплати.</p>
+                <p><label for="upb-tg-token">Токен Telegram-бота</label><br>
+                <input id="upb-tg-token" type="password" name="opt[tg_bot_token]" class="regular-text code" value="" autocomplete="new-password" placeholder="<?php echo esc_attr(self::telegram_token_saved() ? 'Токен збережено — залиште порожнім, щоб не змінювати' : '123456:ABC...'); ?>"></p>
+                <p><label for="upb-tg-chats">Chat ID (1–3, кожен з нового рядка або через кому)</label><br>
+                <textarea id="upb-tg-chats" name="opt[tg_chat_ids]" rows="3" class="regular-text code" placeholder="123456789&#10;-1001234567890"><?php echo esc_textarea(implode("\\n", self::telegram_chat_ids())); ?></textarea></p>
+                <p class="description">Створіть бота через @BotFather, відкрийте його в Telegram і натисніть Start. Для групи додайте бота та вкажіть її числовий Chat ID. Токен зберігається лише на сервері.</p>
+            </td>
+        </tr>
         <?php
+    }
+
+    private static function telegram_token_saved() {
+        return (string) get_option('uapm_tg_bot_token', '') !== '';
+    }
+
+    private static function telegram_chat_ids() {
+        $raw = (string) get_option('uapm_tg_chat_ids', '');
+        $items = preg_split('/[\\r\\n,;]+/', $raw);
+        $ids = array();
+        foreach ((array) $items as $item) {
+            $item = trim($item);
+            if (preg_match('/^-?[0-9]{1,20}$/', $item)) $ids[] = $item;
+        }
+        return array_slice(array_values(array_unique($ids)), 0, 3);
     }
 
     public static function save_from_post($input) {
@@ -105,6 +131,20 @@ class UPB_SMS {
         if ($token !== '') {
             update_option('uapm_sms_api_token', sanitize_text_field($token), false);
         }
+
+        $tg_token = trim((string) ($input['tg_bot_token'] ?? ''));
+        if ($tg_token !== '') {
+            update_option('uapm_tg_bot_token', sanitize_text_field($tg_token), false);
+        }
+        $raw_chats = (string) ($input['tg_chat_ids'] ?? '');
+        $chat_ids = preg_split('/[\\r\\n,;]+/', $raw_chats);
+        $valid_chats = array();
+        foreach ((array) $chat_ids as $chat_id) {
+            $chat_id = trim($chat_id);
+            if (preg_match('/^-?[0-9]{1,20}$/', $chat_id)) $valid_chats[] = $chat_id;
+        }
+        $valid_chats = array_slice(array_values(array_unique($valid_chats)), 0, 3);
+        update_option('uapm_tg_chat_ids', implode("\\n", $valid_chats), false);
     }
 
     public static function on_konvert_payment($payment_id, $data = array()) {
@@ -183,6 +223,37 @@ class UPB_SMS {
                 'sms' => array('text' => $text),
             )),
         ));
+    }
+
+    /** Send free Telegram push alerts independently from the optional SMS gateway. */
+    private static function send_telegram($project_name, $amount, $currency, $method, $target, $dedupe_key = '') {
+        $token = trim((string) get_option('uapm_tg_bot_token', ''));
+        $chats = self::telegram_chat_ids();
+        if ($token === '' || empty($chats)) return;
+
+        if ($dedupe_key !== '') {
+            $transient = 'uapm_tg_' . md5($dedupe_key);
+            if (get_transient($transient)) return;
+            set_transient($transient, 1, 30 * DAY_IN_SECONDS);
+        }
+
+        $text = sprintf(
+            "💳 Нова оплата (%s)\\nПроєкт: %s\\nСума: %s %s\\nАктивація: %s",
+            strtoupper(sanitize_key($method)),
+            sanitize_text_field($project_name),
+            number_format((float) $amount, 2, '.', ''),
+            sanitize_text_field($currency),
+            sanitize_text_field($target)
+        );
+
+        foreach ($chats as $chat_id) {
+            wp_remote_post('https://api.telegram.org/bot' . rawurlencode($token) . '/sendMessage', array(
+                'timeout' => 5,
+                'blocking' => false,
+                'headers' => array('Content-Type' => 'application/x-www-form-urlencoded; charset=utf-8'),
+                'body' => array('chat_id' => $chat_id, 'text' => $text),
+            ));
+        }
     }
 }
 
