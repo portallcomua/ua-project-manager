@@ -44,6 +44,7 @@ final class UAPM_Cloud_Agent {
             status varchar(24) NOT NULL DEFAULT 'pending',
             result longtext NULL,
             error text NULL,
+            approved_by bigint(20) unsigned NOT NULL DEFAULT 0,
             created_at datetime NOT NULL,
             updated_at datetime NOT NULL,
             PRIMARY KEY  (id),
@@ -467,7 +468,7 @@ final class UAPM_Cloud_Agent {
         $row=$wpdb->get_row($wpdb->prepare("SELECT task,status FROM {$table} WHERE id=%d",$id));
         $p=$row ? json_decode($row->task,true) : null;
         if (!$row || $row->status!=='awaiting_approval' || !is_array($p) || !self::write_action(sanitize_key($p['action'] ?? ''))) { wp_die('Завдання не очікує підтвердження або некоректне.',409); }
-        $wpdb->update($table,array('status'=>'pending','updated_at'=>current_time('mysql')),array('id'=>$id),array('%s','%s'),array('%d'));
+        $wpdb->update($table,array('status'=>'pending','approved_by'=>get_current_user_id(),'updated_at'=>current_time('mysql')),array('id'=>$id),array('%s','%d','%s'),array('%d'));
         self::process_queue();
         wp_safe_redirect(add_query_arg('approved','1',admin_url('admin.php?page=uapm-cloud-agent'))); exit;
     }
@@ -492,11 +493,17 @@ final class UAPM_Cloud_Agent {
         global $wpdb; $table=$wpdb->prefix.self::TABLE;
         $wpdb->query("UPDATE {$table} SET status='pending',updated_at='".esc_sql(current_time('mysql'))."' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 15 MINUTE)");
         for ($i=0;$i<3;$i++) {
-            $row=$wpdb->get_row("SELECT id,task,target FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
+            $row=$wpdb->get_row("SELECT id,task,target,approved_by FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
             if (!$row) { break; }
             $claimed=$wpdb->update($table,array('status'=>'processing','updated_at'=>current_time('mysql')),array('id'=>(int)$row->id,'status'=>'pending'),array('%s','%s'),array('%d','%s'));
             if (!$claimed) { continue; }
-            $result=self::execute_task($row->task,$row->target);
+            $previous_user_id = get_current_user_id();
+            if (!empty($row->approved_by)) { wp_set_current_user(absint($row->approved_by)); }
+            try {
+                $result = self::execute_task($row->task, $row->target);
+            } finally {
+                wp_set_current_user($previous_user_id);
+            }
             if (is_wp_error($result)) { $wpdb->update($table,array('status'=>'failed','error'=>$result->get_error_message(),'updated_at'=>current_time('mysql')),array('id'=>(int)$row->id),array('%s','%s','%s'),array('%d')); }
             else { $wpdb->update($table,array('status'=>'completed','result'=>wp_json_encode($result),'error'=>null,'updated_at'=>current_time('mysql')),array('id'=>(int)$row->id),array('%s','%s','%s','%s'),array('%d')); }
         }
