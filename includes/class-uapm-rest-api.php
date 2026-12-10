@@ -642,7 +642,7 @@ final class UAPM_REST_API {
                             $booked_ids = array_merge($booked_ids, array_map('absint', (array) json_decode($booked_json, true)));
                         }
                         foreach ((array) $project_rows as $project_row) {
-                            if (!empty($project_row->id) && (string) ($project_row->status ?? 'active') !== 'archived' && !in_array((int) $project_row->id, $booked_ids, true)) {
+                            if (!empty($project_row->id) && (string) ($project_row->status ?? 'active') === 'active' && !in_array((int) $project_row->id, $booked_ids, true)) {
                                 $project_ids[] = (int) $project_row->id;
                             }
                         }
