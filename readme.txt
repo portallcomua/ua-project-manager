@@ -1,3 +1,10 @@
+= 1.2.80 =
+* Add independent Telegram enable/disable control and fix Chat ID line handling and message formatting.
+* Add native Android push delivery through Firebase Cloud Messaging, with secure device registration and server-side service-account credentials.
+* Add authenticated REST endpoints for Android push-token registration and removal.
+* Preserve the existing SMS gateway settings and payment activation workflows.
+* Keep UA Cloud Agent and all existing Project Manager modules in the same release.
+
 = 1.2.79 =\n* Add free Telegram push alerts for new Privat Konvert payment requests and production Freemius payment events.\n* Add secure server-side bot token and up to three Telegram Chat ID fields to Pay Box settings; never expose credentials to the PWA.\n* Keep Telegram delivery non-blocking and independent from payment creation, Freemius activation, and optional SMS gateways.\n\n= 1.2.79 =
 * Add UA Cloud Agent task queue execution for safe read-only WordPress operations.
 * Add encrypted Application Password connections for other HTTPS WordPress sites.
@@ -73,7 +80,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.79
+Stable tag: 1.2.80
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
