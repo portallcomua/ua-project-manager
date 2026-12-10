@@ -53,6 +53,14 @@ class UPB_Rest {
 				}
 			}
 		}
+		// Fallback to the canonical project/service slug when the legacy map is absent.
+		$service = UPB_Services::get( (int) $service_id );
+		if ( $service && ! empty( $service['slug'] ) && class_exists( '\\UAPM_Projects' ) ) {
+			$project = \\UAPM_Projects::get_by_slug( $service['slug'] );
+			if ( $project && ! empty( $project->id ) ) {
+				return (int) $project->id;
+			}
+		}
 		return 0;
 	}
 
@@ -121,8 +129,13 @@ class UPB_Rest {
 	/** GET status — стан PRO по email або домену. */
 	public static function status( \WP_REST_Request $req ) {
 		$svc    = self::svc_by_param( $req );
-		$email  = sanitize_email( (string) $req->get_param( 'email' ) );
-		$domain = UPB_Freemius::normalize_domain( (string) $req->get_param( 'domain' ) );
+		$email       = sanitize_email( (string) $req->get_param( 'email' ) );
+		// Canonical parameter is "domain"; accept legacy "site" from older clients.
+		$domain_value = (string) $req->get_param( 'domain' );
+		if ( '' === trim( $domain_value ) ) {
+			$domain_value = (string) $req->get_param( 'site' );
+		}
+		$domain = UPB_Freemius::normalize_domain( $domain_value );
 		if ( ! $svc || ( ! is_email( $email ) && '' === $domain ) ) {
 			return new \WP_REST_Response( array( 'state' => 'free', 'premium' => false, 'message' => 'Valid purchaser email or domain is required.' ), 200 );
 		}
@@ -146,7 +159,7 @@ class UPB_Rest {
 	/**
 	 * POST /upb/v1/privat/request
 	 * Перевірка «Чий Крим?» та реєстрація заявки на оплату через Приват Конверт.
-	 * PRO активується ТІЛЬКИ після ручного підтвердження оплати адміністратором.
+	 * PRO активується одразу після переходу до оплати; адміністратор перевіряє надходження та за потреби скасовує доступ.
 	 */
 	public static function privat_request( \WP_REST_Request $req ) {
 		$svc = self::svc_by_param( $req );
@@ -227,6 +240,7 @@ class UPB_Rest {
 				'amount'            => $amount,
 				'currency'          => $currency,
 				'payment_method'    => 'privat_envelope',
+				'activate_immediately' => true,
 			) );
 			if ( ! is_wp_error( $created ) ) {
 				$payment_id = (int) $created;
@@ -249,7 +263,7 @@ class UPB_Rest {
 				'target'      => $target,
 				'comment'     => $payment_comment,
 				'term_label'  => $term_label,
-				'notice'      => 'Заявку створено (очікує оплати). Вкажіть у коментарі до переказу: ' . $payment_comment . '. Після надходження коштів адміністратор підтвердить платіж і PRO активується.',
+				'notice'      => 'PRO активовано одразу. Перейдіть за посиланням Приват Конверт і вкажіть у коментарі: ' . $payment_comment . '. Адміністратор перевірить оплату; якщо кошти не надійдуть, доступ буде скасовано.',
 			),
 			200
 		);
