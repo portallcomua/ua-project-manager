@@ -1,4 +1,7 @@
-= 1.2.75 =
+= 1.2.76 =
+* Add a real Pay Box whitelist test against the public PRO status resolver, including legacy `site` parameter compatibility.
+* Keep `domain` as the canonical parameter while accepting legacy `site` clients.
+* Activate Privat Konvert PRO immediately on redirect while keeping payment pending for administrator verification and revocation.
 * Add bulk GitHub AI analysis buttons above and below the projects list, with queue progress and a detailed report link.
 * Add a dedicated mailing reports page with list name, audience type, recipient count, sent/failed results, status, and completion date.
 * Preserve existing mailing sources and background sending.
