@@ -15,8 +15,12 @@ final class UAPM_Cloud_Agent {
     const REST_NS = 'uapm-cloud-agent/v1';
 
     public static function init() {
-        if (get_option('uapm_cloud_agent_schema') !== '1') {
+        global $wpdb;
+        $table_name = $wpdb->prefix . self::TABLE;
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table_name))) !== $table_name) {
             self::install_schema();
+        }
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table_name))) === $table_name) {
             update_option('uapm_cloud_agent_schema', '1', false);
         }
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 40);
@@ -105,6 +109,18 @@ final class UAPM_Cloud_Agent {
                     <?php submit_button('Створити / перевипустити ключ', 'secondary', 'submit', false); ?>
                 </form>
                 <p><strong>REST endpoint:</strong> <code><?php echo esc_html(rest_url(self::REST_NS . '/tasks')); ?></code></p>
+            </div>
+            <div class="uapm-panel" style="max-width:1000px;padding:20px;margin:18px 0">
+                <h2>Формат запиту до агента</h2>
+                <p>Надсилай POST із заголовком <code>Authorization: Bearer YOUR_KEY</code> та JSON-тілом. Поле <code>target</code> — URL підключеного сайту; без нього працює основний сайт.</p>
+                <pre style="white-space:pre-wrap;background:#f6f7f7;padding:12px">{
+  "target": "https://bookmarket.pp.ua",
+  "task": {
+    "action": "list_posts",
+    "params": { "per_page": 10, "status": "publish" }
+  }
+}</pre>
+                <p><strong>Доступні дії:</strong> <code>site_info</code>, <code>list_posts</code>, <code>list_pages</code>, <code>get_post</code> (параметр <code>id</code>). Запити обмежені читанням. Запис, видалення, публікація, платежі та пошта ще не дозволені.</p>
             </div>
             <div class="uapm-panel" style="max-width:1000px;padding:20px;margin:18px 0">
                 <h2>Підключені сайти</h2>
@@ -233,6 +249,7 @@ final class UAPM_Cloud_Agent {
         $now = current_time('mysql');
         $ok = $wpdb->insert($table, array('task' => $task, 'target' => $target, 'status' => 'pending', 'created_at' => $now, 'updated_at' => $now), array('%s','%s','%s','%s','%s'));
         if (!$ok) { return new WP_Error('uapm_agent_db_error', 'Could not queue task', array('status' => 500)); }
+        wp_schedule_single_event(time() + 5, 'uapm_cloud_agent_process');
         return rest_ensure_response(array('id' => (int) $wpdb->insert_id, 'status' => 'pending'));
     }
 
@@ -268,12 +285,13 @@ final class UAPM_Cloud_Agent {
         if (!function_exists('openssl_encrypt')) {
             return new WP_Error('uapm_agent_crypto', 'На сервері не увімкнено OpenSSL.');
         }
-        $iv = random_bytes(16);
-        $cipher = openssl_encrypt((string) $plain, 'aes-256-cbc', self::encryption_key(), OPENSSL_RAW_DATA, $iv);
-        if ($cipher === false) {
+        $iv = random_bytes(12);
+        $tag = '';
+        $cipher = openssl_encrypt((string) $plain, 'aes-256-gcm', self::encryption_key(), OPENSSL_RAW_DATA, $iv, $tag);
+        if ($cipher === false || strlen($tag) !== 16) {
             return new WP_Error('uapm_agent_crypto', 'Не вдалося зашифрувати пароль.');
         }
-        return base64_encode($iv . $cipher);
+        return base64_encode($iv . $tag . $cipher);
     }
 
     private static function decrypt_secret($encoded) {
@@ -281,10 +299,10 @@ final class UAPM_Cloud_Agent {
             return new WP_Error('uapm_agent_crypto', 'На сервері не увімкнено OpenSSL.');
         }
         $raw = base64_decode((string) $encoded, true);
-        if ($raw === false || strlen($raw) < 17) {
+        if ($raw === false || strlen($raw) < 29) {
             return new WP_Error('uapm_agent_crypto', 'Некоректний зашифрований пароль.');
         }
-        $plain = openssl_decrypt(substr($raw, 16), 'aes-256-cbc', self::encryption_key(), OPENSSL_RAW_DATA, substr($raw, 0, 16));
+        $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', self::encryption_key(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
         return $plain === false ? new WP_Error('uapm_agent_crypto', 'Не вдалося розшифрувати пароль. Перевір salts WordPress.') : $plain;
     }
 
@@ -351,7 +369,7 @@ final class UAPM_Cloud_Agent {
             $limit = min(20, max(1, absint($params['per_page'] ?? 10)));
             $status = sanitize_key($params['status'] ?? 'publish');
             if (!in_array($status, array('publish', 'draft', 'pending', 'private'), true)) { $status = 'publish'; }
-            $path = 'wp/v2/posts?per_page=' . $limit . '&status=' . rawurlencode($status) . '&_fields=id,date,slug,status,link,title';
+            $path = 'wp/v2/posts?context=edit&per_page=' . $limit . '&status=' . rawurlencode($status) . '&_fields=id,date,slug,status,link,title';
             if ($site) {
                 $data = self::remote_request($site, $path);
                 if (is_wp_error($data)) { return $data; }
@@ -368,7 +386,7 @@ final class UAPM_Cloud_Agent {
         if ($action === 'list_pages') {
             $limit = min(20, max(1, absint($params['per_page'] ?? 10)));
             if ($site) {
-                $data = self::remote_request($site, 'wp/v2/pages?per_page=' . $limit . '&_fields=id,date,slug,status,link,title');
+                $data = self::remote_request($site, 'wp/v2/pages?context=edit&per_page=' . $limit . '&_fields=id,date,slug,status,link,title');
                 if (is_wp_error($data)) { return $data; }
             } else {
                 $pages = get_pages(array('number' => $limit, 'post_status' => 'publish'));
