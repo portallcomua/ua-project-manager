@@ -1,14 +1,11 @@
 <?php
-namespace UAPM\\PayBox;
+namespace UAPM\PayBox;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-/**
- * Native Android push notifications via Firebase Cloud Messaging HTTP v1.
- * Device tokens are private and tied to authenticated WordPress administrators.
- */
+/** Native Android push notifications via Firebase Cloud Messaging HTTP v1. */
 class UPB_Push {
     const SETTINGS_OPTION = 'uapm_push_settings';
     const DEVICES_OPTION = 'uapm_fcm_devices';
@@ -27,22 +24,21 @@ class UPB_Push {
 
     public static function render_fields() {
         $settings = self::settings();
-        $enabled = !empty($settings['enabled']);
         $saved = defined('UAPM_FCM_SERVICE_ACCOUNT_JSON') || !empty($settings['service_account_json']);
         $devices = get_option(self::DEVICES_OPTION, array());
         $count = 0;
-        foreach ((array) $devices as $user_devices) {
-            $count += count((array) $user_devices);
-        }
+        foreach ((array) $devices as $user_devices) $count += count((array) $user_devices);
+        $config_error = (string) get_option('uapm_push_config_error', '');
         ?>
         <tr>
             <th scope="row">Push у застосунок UA Project Manager</th>
             <td>
-                <label><input type="checkbox" name="opt[uapm_push_enabled]" value="1" <?php checked($enabled); ?>> Увімкнути push-сповіщення</label>
-                <p class="description">Надсилання на Android-застосунок, навіть коли він закритий. Події: нова заявка Privat Konvert і підтверджена Freemius-оплата. Зареєстрованих пристроїв: <?php echo (int) $count; ?>.</p>
+                <label><input type="checkbox" name="opt[uapm_push_enabled]" value="1" <?php checked(!empty($settings['enabled'])); ?>> Увімкнути push-сповіщення</label>
+                <p class="description">Повідомлення на Android, навіть коли застосунок закритий. Події: нова заявка Privat Konvert і підтверджена Freemius-оплата. Зареєстрованих пристроїв: <?php echo (int) $count; ?>.</p>
+                <?php if ($config_error !== '') : ?><p class="description" style="color:#b32d2e"><?php echo esc_html($config_error); ?></p><?php endif; ?>
                 <p><label for="uapm-fcm-service-account"><strong>Firebase Service Account JSON</strong></label></p>
                 <textarea id="uapm-fcm-service-account" name="opt[uapm_fcm_service_account_json]" rows="5" class="large-text code" autocomplete="off" placeholder="<?php echo esc_attr($saved ? 'Ключ уже збережено на сервері — залиште порожнім, щоб не змінювати.' : 'Вставте вміст service-account.json із Firebase Console.'); ?>"></textarea>
-                <p class="description">Ключ зберігається тільки на сервері WordPress і не передається в застосунок. Можна задати його через константу UAPM_FCM_SERVICE_ACCOUNT_JSON у wp-config.php. Для Android APK окремо потрібен google-services.json у налаштуваннях збірки застосунку.</p>
+                <p class="description">Ключ зберігається тільки на сервері WordPress і не передається в застосунок. Можна задати константу UAPM_FCM_SERVICE_ACCOUNT_JSON у wp-config.php. Для APK окремо потрібен google-services.json у збірці Android.</p>
             </td>
         </tr>
         <?php
@@ -72,9 +68,7 @@ class UPB_Push {
         register_rest_route('uapm/v1', '/push/register', array(
             'methods' => 'POST',
             'callback' => array(__CLASS__, 'register_device'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            },
+            'permission_callback' => function () { return current_user_can('manage_options'); },
             'args' => array(
                 'token' => array('required' => true, 'type' => 'string'),
                 'platform' => array('required' => false, 'type' => 'string'),
@@ -83,9 +77,7 @@ class UPB_Push {
         register_rest_route('uapm/v1', '/push/unregister', array(
             'methods' => 'POST',
             'callback' => array(__CLASS__, 'unregister_device'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            },
+            'permission_callback' => function () { return current_user_can('manage_options'); },
             'args' => array('token' => array('required' => true, 'type' => 'string')),
         ));
     }
@@ -93,11 +85,11 @@ class UPB_Push {
     public static function register_device($request) {
         $token = trim((string) $request->get_param('token'));
         if (strlen($token) < 40 || strlen($token) > 4096) {
-            return new \\WP_Error('uapm_push_invalid_token', 'Некоректний push-токен.', array('status' => 400));
+            return new \WP_Error('uapm_push_invalid_token', 'Некоректний push-токен.', array('status' => 400));
         }
         $user_id = get_current_user_id();
         if (!$user_id || !user_can($user_id, 'manage_options')) {
-            return new \\WP_Error('uapm_push_forbidden', 'Реєстрація доступна лише адміністратору.', array('status' => 403));
+            return new \WP_Error('uapm_push_forbidden', 'Реєстрація доступна лише адміністратору.', array('status' => 403));
         }
         $devices = get_option(self::DEVICES_OPTION, array());
         if (!is_array($devices)) $devices = array();
@@ -129,12 +121,12 @@ class UPB_Push {
     }
 
     public static function on_konvert_payment($payment_id, $data = array()) {
-        if (!class_exists('\\\\UAPM_Payments')) return;
-        $payment = \\UAPM_Payments::get(absint($payment_id));
+        if (!class_exists('UAPM_Payments')) return;
+        $payment = \UAPM_Payments::get(absint($payment_id));
         if (!$payment) return;
         $method = strtolower((string) ($payment->payment_method ?? ''));
         if (strpos($method, 'privat') === false && strpos($method, 'konvert') === false) return;
-        $project = class_exists('\\\\UAPM_Projects') ? \\UAPM_Projects::get((int) $payment->project_id) : null;
+        $project = class_exists('UAPM_Projects') ? \UAPM_Projects::get((int) $payment->project_id) : null;
         $name = $project ? (string) $project->name : 'UA Project Manager';
         $target = (string) ($payment->activation_target ?? $payment->customer_email ?? '');
         self::queue_notification($name, (float) ($payment->amount ?? 0), (string) ($payment->currency ?? 'UAH'), 'Privat Konvert', $target, 'konvert-' . absint($payment_id));
@@ -149,10 +141,7 @@ class UPB_Push {
     }
 
     private static function queue_notification($project, $amount, $currency, $method, $target, $key) {
-        $settings = self::settings();
-        if (empty($settings['enabled'])) return;
-        $credentials = self::service_account();
-        if (!$credentials) return;
+        if (empty(self::settings()['enabled']) || !self::service_account()) return;
         $transient = 'uapm_push_event_' . md5($key);
         if (get_transient($transient)) return;
         set_transient($transient, 1, 30 * DAY_IN_SECONDS);
@@ -202,13 +191,11 @@ class UPB_Push {
         $key = openssl_pkey_get_private($service['private_key']);
         if (!$key || !openssl_sign($unsigned, $signature, $key, OPENSSL_ALGO_SHA256)) return '';
         $jwt = $unsigned . '.' . self::b64url($signature);
-        $response = wp_remote_post($service['token_uri'] ?? 'https://oauth2.googleapis.com/token', array(
+        $token_uri = $service['token_uri'] ?? 'https://oauth2.googleapis.com/token';
+        $response = wp_remote_post($token_uri, array(
             'timeout' => 10,
             'headers' => array('Content-Type' => 'application/x-www-form-urlencoded'),
-            'body' => array(
-                'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-                'assertion' => $jwt,
-            ),
+            'body' => array('grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion' => $jwt),
         ));
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) return '';
         $data = json_decode(wp_remote_retrieve_body($response), true);
@@ -225,36 +212,28 @@ class UPB_Push {
         $devices = get_option(self::DEVICES_OPTION, array());
         if (!is_array($devices)) return;
         $endpoint = 'https://fcm.googleapis.com/v1/projects/' . rawurlencode($service['project_id']) . '/messages:send';
-        foreach ($devices as $user_devices) {
+        foreach ($devices as $uid => $user_devices) {
             foreach ((array) $user_devices as $hash => $device) {
                 $token = (string) ($device['token'] ?? '');
                 if ($token === '') continue;
                 $response = wp_remote_post($endpoint, array(
                     'timeout' => 10,
-                    'headers' => array(
-                        'Authorization' => 'Bearer ' . $access,
-                        'Content-Type' => 'application/json; charset=utf-8',
-                    ),
-                    'body' => wp_json_encode(array(
-                        'message' => array(
-                            'token' => $token,
-                            'notification' => array('title' => $title, 'body' => $body),
-                            'data' => array(
-                                'project' => (string) ($payload['project'] ?? ''),
-                                'method' => (string) ($payload['method'] ?? ''),
-                                'target' => (string) ($payload['target'] ?? ''),
-                            ),
-                            'android' => array('priority' => 'HIGH'),
+                    'headers' => array('Authorization' => 'Bearer ' . $access, 'Content-Type' => 'application/json; charset=utf-8'),
+                    'body' => wp_json_encode(array('message' => array(
+                        'token' => $token,
+                        'notification' => array('title' => $title, 'body' => $body),
+                        'data' => array(
+                            'project' => (string) ($payload['project'] ?? ''),
+                            'method' => (string) ($payload['method'] ?? ''),
+                            'target' => (string) ($payload['target'] ?? ''),
                         ),
-                    )),
+                        'android' => array('priority' => 'HIGH'),
+                    ))),
                 ));
                 if (is_wp_error($response)) continue;
-                $code = wp_remote_retrieve_response_code($response);
-                if ($code === 404 || $code === 410) {
-                    foreach ($devices as $uid => $items) {
-                        if (isset($devices[$uid][$hash])) unset($devices[$uid][$hash]);
-                    }
-                }
+                $response_body = json_decode(wp_remote_retrieve_body($response), true);
+                $error_status = (string) ($response_body['error']['details'][0]['errorCode'] ?? '');
+                if ($error_status === 'UNREGISTERED') unset($devices[$uid][$hash]);
             }
         }
         update_option(self::DEVICES_OPTION, $devices, false);
