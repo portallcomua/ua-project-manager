@@ -224,7 +224,7 @@ final class UAPM_REST_API {
                     'amount' => (string) ($row['amount'] ?? '0'),
                     'received_amount' => (string) ($row['received_amount'] ?? '0'),
                     'currency' => (string) ($row['currency'] ?? 'UAH'),
-                    'payment_status' => (string) ($row['payment_status'] ?? 'pending'),
+                    'payment_status' => in_array((string) ($row['payment_status'] ?? 'pending'), array('pending', 'paid', 'failed', 'refunded'), true) ? (string) $row['payment_status'] : 'pending',
                     'activation_status' => (string) ($row['activation_status'] ?? 'pending'),
                     'updated_at' => (string) ($row['updated_at'] ?? ''),
                 );
@@ -289,8 +289,8 @@ final class UAPM_REST_API {
         $konvert_enabled = false;
         foreach ((array) $paybox_services as $service) {
             $mode = (string) ($service['payment_mode'] ?? 'freemius');
-            if (in_array($mode, array('freemius', 'both'), true)) $freemius_enabled = true;
-            if (!empty($service['privat_konvert_enabled']) || in_array($mode, array('privat', 'both'), true)) $konvert_enabled = true;
+            if (!empty($service['enabled']) && in_array($mode, array('freemius', 'both'), true)) $freemius_enabled = true;
+            if (!empty($service['enabled']) && (!empty($service['privat_konvert_enabled']) || in_array($mode, array('privat', 'both'), true))) $konvert_enabled = true;
         }
 
         $contact_lists = array();
@@ -667,6 +667,7 @@ final class UAPM_REST_API {
             $pb = $payload['paybox_settings'];
             $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
             foreach ($services as $sid => $service) {
+                if (($service['service_type'] ?? 'license') !== 'license') continue;
                 $mode = sanitize_key($service['payment_mode'] ?? 'freemius');
                 $want_fs = !empty($pb['freemius_enabled']);
                 $want_pk = !empty($pb['konvert_enabled']);
