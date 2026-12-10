@@ -976,7 +976,23 @@ final class UAPM_REST_API {
             if (function_exists('\\UAPM\\WebFinder\\cmsf_rate_limit_check')) {
                 $limit = \UAPM\WebFinder\cmsf_rate_limit_check();
                 if (is_wp_error($limit)) {
-                    if (!wp_next_scheduled('uapm_cmsfc_cron_step', array($campaign_id))) wp_schedule_single_event(time() + 60, 'uapm_cmsfc_cron_step', array($campaign_id));
+                    $code = $limit->get_error_code();
+                    $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+                    $usage = get_option('uapm_mail_rate_usage', array());
+                    if (!is_array($usage)) $usage = array();
+                    $delay = 60;
+                    if ($code === 'uapm_mail_day_limit' || $code === 'rate_limit_day') {
+                        $delay = max(60, strtotime('tomorrow', current_time('timestamp')) - current_time('timestamp'));
+                    } elseif ($code === 'uapm_mail_hour_limit' || $code === 'rate_limit_hour') {
+                        $delay = max(60, 3600 - ((int) wp_date('i') * 60 + (int) wp_date('s')));
+                    } elseif ($code === 'uapm_mail_interval') {
+                        $interval = min(3600, max(10, absint($settings['mail_interval_seconds'] ?? 60)));
+                        $last_sent = absint($usage['last_sent'] ?? 0);
+                        $delay = max(10, $interval - max(0, time() - $last_sent));
+                    }
+                    if (!wp_next_scheduled('uapm_cmsfc_cron_step', array($campaign_id))) {
+                        wp_schedule_single_event(time() + min(86400, max(10, $delay)), 'uapm_cmsfc_cron_step', array($campaign_id));
+                    }
                     $wpdb->update($campaign_table, array('sent' => $sent, 'failed' => $failed, 'status' => 'running', 'updated_at' => current_time('mysql')), array('id' => $campaign_id));
                     if (function_exists('spawn_cron')) spawn_cron(time());
                     return;
