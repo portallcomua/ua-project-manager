@@ -158,6 +158,7 @@ class UPB_SMS {
         $project_name = $project ? (string) $project->name : 'UA Project Manager';
         $target = (string) ($payment->activation_target ?? $payment->customer_email ?? '');
         self::send($project_name, (float) ($payment->amount ?? 0), (string) ($payment->currency ?? 'UAH'), 'konvert', $target, 'konvert-payment-' . absint($payment_id));
+        self::send_telegram($project_name, (float) ($payment->amount ?? 0), (string) ($payment->currency ?? 'UAH'), 'konvert', $target, 'konvert-payment-' . absint($payment_id));
     }
 
     public static function on_freemius_payment($service_id, $email, $amount, $currency, $environment, $event, $license_id, $payment_event_id = '') {
@@ -165,6 +166,7 @@ class UPB_SMS {
         $service = UPB_Services::get(absint($service_id));
         $project_name = is_array($service) ? (string) ($service['name'] ?? 'UA Project Manager') : 'UA Project Manager';
         self::send($project_name, (float) $amount, (string) $currency, 'freemius', (string) $email, 'freemius-payment-' . absint($service_id) . '-' . sanitize_key($payment_event_id !== '' ? $payment_event_id : $license_id));
+        self::send_telegram($project_name, (float) $amount, (string) $currency, 'freemius', (string) $email, 'freemius-payment-' . absint($service_id) . '-' . sanitize_key($payment_event_id !== '' ? $payment_event_id : $license_id));
     }
 
     public static function send($project_name, $amount, $currency, $method, $target, $dedupe_key = '') {
