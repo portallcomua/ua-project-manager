@@ -324,6 +324,24 @@ final class UAPM_Cloud_Agent {
         return $out;
     }
 
+    private static function local_post_payload($params) {
+        $source = self::content_payload($params);
+        $map = array(
+            'title' => 'post_title',
+            'content' => 'post_content',
+            'excerpt' => 'post_excerpt',
+            'slug' => 'post_name',
+            'status' => 'post_status',
+        );
+        $payload = array();
+        foreach ($map as $source_key => $target_key) {
+            if (array_key_exists($source_key, $source)) {
+                $payload[$target_key] = $source[$source_key];
+            }
+        }
+        return $payload;
+    }
+
     private static function local_content($type,$op,$p) {
         $post_type=$type==='page' ? 'page' : 'post';
         if ($op==='list') {
@@ -339,13 +357,13 @@ final class UAPM_Cloud_Agent {
             return array('id'=>(int)$post->ID,'title'=>get_the_title($post),'status'=>$post->post_status,'slug'=>$post->post_name,'link'=>get_permalink($post),'content'=>$post->post_content,'excerpt'=>$post->post_excerpt);
         }
         if ($op==='create') {
-            $data=self::content_payload($p); if (empty($data['title'])) { return new WP_Error('uapm_agent_title_required','Потрібен title.'); }
-            $data['post_type']=$post_type; $data['post_status']=$data['status'] ?? 'draft'; unset($data['status']);
+            $data=self::local_post_payload($p); if (empty($data['post_title'])) { return new WP_Error('uapm_agent_title_required','Потрібен title.'); }
+            $data['post_type']=$post_type; $data['post_status']=$data['post_status'] ?? 'draft';
             $id=wp_insert_post($data,true);
         } elseif ($op==='update') {
             if (!$id) { return new WP_Error('uapm_agent_id_required','Потрібен params.id.'); }
             $existing=get_post($id); if (!$existing || $existing->post_type!==$post_type) { return new WP_Error('uapm_agent_content_missing','Матеріал не знайдено.'); }
-            $data=self::content_payload($p); $data['ID']=$id; if (isset($data['status'])) { $data['post_status']=$data['status']; unset($data['status']); }
+            $data=self::local_post_payload($p); $data['ID']=$id;
             $id=wp_update_post($data,true);
         } elseif ($op==='delete') {
             if (!$id) { return new WP_Error('uapm_agent_id_required','Потрібен params.id.'); }
