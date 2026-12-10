@@ -760,6 +760,7 @@ class UPB_Admin {
 					$failures[] = 'Домен: ' . $domain;
 					continue;
 				}
+				++$passed;
 				// Also verify backwards compatibility for legacy clients sending "site".
 				$legacy = new \\WP_REST_Request( 'GET', '/upb/v1/status' );
 				$legacy->set_param( 'service', $svc['slug'] ?? (string) $id );
