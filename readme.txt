@@ -59,7 +59,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.73
+Stable tag: 1.2.76
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -69,12 +69,12 @@ AI analysis can read public GitHub repositories without a personal access token.
 
 == Description ==
 
-UA Project Manager unifies project tracking, task workflows, Pay Box licensing (Freemius + manual card/Privat Konvert confirmation and whitelists), Click Counter download buttons, advertising blocks, email template management, and mobile REST synchronization in one WordPress dashboard.
+UA Project Manager unifies project tracking, task workflows, Pay Box licensing (Freemius + instant Privat Konvert activation with administrator payment verification/revocation and whitelists), Click Counter download buttons, advertising blocks, email template management, and mobile REST synchronization in one WordPress dashboard.
 
 Main capabilities:
 * Project catalog with sortable columns, CSV export/import templates, WordPress.org links, and Project Report.
 * Accordion task manager grouped alphabetically by project, preserving completed task history and full task details.
-* Pay Box licensing services synced 1:1 with projects, Freemius pricing with live NBU USD/UAH exchange rate, manual verification workflow, and whitelist gifting.
+* Pay Box licensing services synced 1:1 with projects, Freemius pricing with live NBU USD/UAH exchange rate, instant Privat Konvert activation followed by administrator payment verification/revocation, and whitelist gifting.
 * Embedded Click Counter download buttons inside Project edit pages.
 * Advertising blocks with live visual previews, project-based advertiser creation, and site tracking.
 * Email template builder with WordPress Media Library and external URL image insertion, plus direct mailing template selection.
