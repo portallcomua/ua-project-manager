@@ -706,23 +706,41 @@ final class UAPM_REST_API {
                 } else {
                     $email = sanitize_email($pay['customer_email'] ?? '');
                     $target = sanitize_text_field($pay['activation_target'] ?? $email);
-                    if ($target !== '') {
-                        $act = sanitize_key($pay['activation_status'] ?? 'pending');
-                        $wpdb->insert($pay_table, array(
+                    $method = sanitize_key($pay['method'] ?? 'other');
+                    $act = sanitize_key($pay['activation_status'] ?? 'pending');
+                    if ($method === 'freemius') {
+                        $conflicts[] = array('source' => 'uapm_payment', 'id' => 0, 'message' => 'Freemius payments must arrive through the signed Freemius webhook.');
+                        continue;
+                    }
+                    if ($target !== '' && class_exists('UAPM_Payments')) {
+                        $activation_type = sanitize_key($pay['activation_type'] ?? (strpos($target, '@') !== false ? 'email' : 'domain'));
+                        $payment_method = ($method === 'konvert') ? 'privat_envelope' : 'manual';
+                        $create_data = array(
                             'project_id' => absint($pay['project_id'] ?? 0),
                             'customer_email' => $email,
                             'activation_target' => $target,
-                            'activation_type' => sanitize_key($pay['activation_type'] ?? (strpos($target, '@') !== false ? 'email' : 'domain')),
+                            'activation_type' => $activation_type,
                             'amount' => (float) ($pay['amount'] ?? 0),
-                            'received_amount' => (float) ($pay['received_amount'] ?? $pay['amount'] ?? 0),
                             'currency' => sanitize_text_field($pay['currency'] ?? 'UAH'),
-                            'payment_status' => $act === 'active' ? 'paid' : 'pending',
-                            'activation_status' => $act,
-                            'payment_method' => 'mobile_sync',
-                            'created_at' => $now,
-                            'updated_at' => $now,
-                        ));
-                        $applied++;
+                            'payment_method' => $payment_method,
+                            'activate_immediately' => ($method === 'konvert' && $act === 'active'),
+                        );
+                        $created_payment = UAPM_Payments::create_request($create_data);
+                        if (is_wp_error($created_payment)) {
+                            $conflicts[] = array('source' => 'uapm_payment', 'id' => 0, 'message' => $created_payment->get_error_message());
+                            continue;
+                        }
+                        $new_payment_id = absint($created_payment);
+                        if ($new_payment_id && $act === 'revoked') {
+                            UAPM_Payments::revoke_payment($new_payment_id);
+                        } elseif ($new_payment_id && $act === 'active' && $method !== 'konvert') {
+                            if (current_user_can('uapm_manage_payments') || current_user_can('manage_options')) {
+                                UAPM_Payments::confirm_payment($new_payment_id, true);
+                            } else {
+                                $conflicts[] = array('source' => 'uapm_payment', 'id' => $new_payment_id, 'message' => 'Немає прав для підтвердження платежу.');
+                            }
+                        }
+                        if ($new_payment_id) $applied++;
                     }
                 }
             }
