@@ -236,7 +236,7 @@ final class UAPM_REST_API {
         if (self::mobile_table_exists($license_table)) {
             $license_rows = $wpdb->get_results("SELECT * FROM {$license_table} ORDER BY id DESC LIMIT 300", ARRAY_A);
             $service_map = get_option('uapm_paybox_project_map', array());
-            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \\UAPM\\PayBox\\UPB_Services::all() : array();
+            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\\PayBox\\UPB_Services::all() : array();
             foreach ((array) $license_rows as $license_row) {
                 $service_id = (int) ($license_row['service_id'] ?? 0);
                 $project_id = 0;
@@ -283,8 +283,8 @@ final class UAPM_REST_API {
             }
         }
 
-        $paybox_services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \\UAPM\\PayBox\\UPB_Services::all() : array();
-        $paybox_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \\UAPM\\PayBox\\UPB_Settings::all() : array();
+        $paybox_services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\\PayBox\\UPB_Services::all() : array();
+        $paybox_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\\PayBox\\UPB_Settings::all() : array();
         $freemius_enabled = false;
         $konvert_enabled = false;
         foreach ((array) $paybox_services as $service) {
@@ -665,7 +665,7 @@ final class UAPM_REST_API {
         // 5. Pay Box defaults: preserve all existing service credentials and update only shared toggles.
         if (isset($payload['paybox_settings']) && is_array($payload['paybox_settings'])) {
             $pb = $payload['paybox_settings'];
-            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \\UAPM\\PayBox\\UPB_Services::all() : array();
+            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\\PayBox\\UPB_Services::all() : array();
             foreach ($services as $sid => $service) {
                 $mode = sanitize_key($service['payment_mode'] ?? 'freemius');
                 $want_fs = !empty($pb['freemius_enabled']);
@@ -678,7 +678,7 @@ final class UAPM_REST_API {
                 $services[$sid] = $service;
             }
             if (class_exists('\\UAPM\\PayBox\\UPB_Services')) update_option('upb_services', $services, false);
-            $pb_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \\UAPM\\PayBox\\UPB_Settings::all() : array();
+            $pb_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\\PayBox\\UPB_Settings::all() : array();
             $pb_options['privat_default_url'] = esc_url_raw($pb['konvert_default_url'] ?? ($pb_options['privat_default_url'] ?? ''));
             $pb_options['privat_default_payee'] = sanitize_text_field($pb['konvert_payee'] ?? ($pb_options['privat_default_payee'] ?? ''));
             $pb_options['default_currency'] = in_array(($pb['default_currency'] ?? 'UAH'), array('UAH', 'USD', 'EUR'), true) ? $pb['default_currency'] : 'UAH';
@@ -772,7 +772,7 @@ final class UAPM_REST_API {
             $list_id = absint($item['list_id'] ?? 0);
             $template_id = absint($item['template_id'] ?? 0);
             $list = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$lists} WHERE id=%d", $list_id), ARRAY_A);
-            $template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \\UAPM\\WebFinder\\cmsf_template_get($template_id) : null;
+            $template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \UAPM\\WebFinder\\cmsf_template_get($template_id) : null;
             if (!$list || !$template) {
                 $errors[0] = 'Список або шаблон не знайдено.';
                 continue;
@@ -802,7 +802,7 @@ final class UAPM_REST_API {
             foreach ((array) $rows as $row) {
                 $email = sanitize_email($row['email'] ?? '');
                 if (!is_email($email)) continue;
-                $token = function_exists('\\UAPM\\WebFinder\\cmsf_contact_make_token') ? \\UAPM\\WebFinder\\cmsf_contact_make_token() : wp_generate_password(32, false, false);
+                $token = function_exists('\\UAPM\\WebFinder\\cmsf_contact_make_token') ? \UAPM\\WebFinder\\cmsf_contact_make_token() : wp_generate_password(32, false, false);
                 $ok = $wpdb->insert($recipients, array(
                     'campaign_id' => $campaign_id,
                     'email' => $email,
@@ -950,7 +950,7 @@ final class UAPM_REST_API {
         $campaign = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$campaign_table} WHERE id=%d", $campaign_id), ARRAY_A);
         if (!$campaign || in_array((string) $campaign['status'], array('done', 'failed', 'cancelled'), true)) return;
         if (!function_exists('\\UAPM\\WebFinder\\cmsf_template_get') || !function_exists('\\UAPM\\WebFinder\\cmsf_render') || !function_exists('\\UAPM\\WebFinder\\cmsf_mail_headers')) return;
-        $template = \\UAPM\\WebFinder\\cmsf_template_get((int) $campaign['template_id']);
+        $template = \UAPM\\WebFinder\\cmsf_template_get((int) $campaign['template_id']);
         if (!$template) {
             $wpdb->update($campaign_table, array('status' => 'failed', 'updated_at' => current_time('mysql')), array('id' => $campaign_id));
             $errors = get_option('uapm_cmsfc_campaign_errors', array());
@@ -969,14 +969,14 @@ final class UAPM_REST_API {
 
         foreach ((array) $batch as $recipient) {
             $email = sanitize_email($recipient['email'] ?? '');
-            if (!is_email($email) || (function_exists('\\UAPM\\WebFinder\\cmsf_contact_is_blocked') && \\UAPM\\WebFinder\\cmsf_contact_is_blocked($email))) {
+            if (!is_email($email) || (function_exists('\\UAPM\\WebFinder\\cmsf_contact_is_blocked') && \UAPM\\WebFinder\\cmsf_contact_is_blocked($email))) {
                 $wpdb->update($recipients_table, array('status' => 'blocked', 'error' => 'Адреса заблокована або некоректна'), array('id' => (int) $recipient['id']));
                 $failed++;
                 continue;
             }
 
             if (function_exists('\\UAPM\\WebFinder\\cmsf_rate_limit_check')) {
-                $limit = \\UAPM\\WebFinder\\cmsf_rate_limit_check();
+                $limit = \UAPM\\WebFinder\\cmsf_rate_limit_check();
                 if (is_wp_error($limit)) {
                     if (!wp_next_scheduled('uapm_cmsfc_cron_step', array($campaign_id))) wp_schedule_single_event(time() + 60, 'uapm_cmsfc_cron_step', array($campaign_id));
                     $wpdb->update($campaign_table, array('sent' => $sent, 'failed' => $failed, 'status' => 'running', 'updated_at' => current_time('mysql')), array('id' => $campaign_id));
@@ -990,10 +990,10 @@ final class UAPM_REST_API {
                 'url' => $source_url, 'domain' => (string) wp_parse_url($source_url, PHP_URL_HOST),
                 'title' => '', 'cms' => '', 'version' => '', 'latest' => '', 'email' => $email,
             );
-            $subject = preg_replace('/[\r\n]+/', ' ', \\UAPM\\WebFinder\\cmsf_render((string) ($template['subject'] ?? ''), $site));
-            $body = \\UAPM\\WebFinder\\cmsf_render((string) ($template['body'] ?? ''), $site, !empty($template['is_html']));
+            $subject = preg_replace('/[\r\n]+/', ' ', \UAPM\\WebFinder\\cmsf_render((string) ($template['subject'] ?? ''), $site));
+            $body = \UAPM\\WebFinder\\cmsf_render((string) ($template['body'] ?? ''), $site, !empty($template['is_html']));
             $token = (string) ($recipient['token'] ?? '');
-            $unsubscribe = function_exists('\\UAPM\\WebFinder\\cmsf_contact_unsubscribe_url') ? \\UAPM\\WebFinder\\cmsf_contact_unsubscribe_url($token) : '';
+            $unsubscribe = function_exists('\\UAPM\\WebFinder\\cmsf_contact_unsubscribe_url') ? \UAPM\\WebFinder\\cmsf_contact_unsubscribe_url($token) : '';
             if ($unsubscribe !== '') {
                 if (!empty($template['is_html'])) {
                     $body .= '<p style="font-size:12px;color:#777;margin-top:25px"><a href="' . esc_url($unsubscribe) . '">Відписатися від розсилки</a></p>';
@@ -1007,9 +1007,9 @@ final class UAPM_REST_API {
                 if (is_wp_error($wp_error)) $GLOBALS['cmsfc_last_mail_error'] = $wp_error->get_error_message();
             };
             add_action('wp_mail_failed', $error_callback);
-            $ok = (bool) wp_mail($email, $subject, $body, \\UAPM\\WebFinder\\cmsf_mail_headers(!empty($template['is_html'])));
+            $ok = (bool) wp_mail($email, $subject, $body, \UAPM\\WebFinder\\cmsf_mail_headers(!empty($template['is_html'])));
             remove_action('wp_mail_failed', $error_callback);
-            if ($ok && function_exists('\\UAPM\\WebFinder\\cmsf_rate_limit_record')) \\UAPM\\WebFinder\\cmsf_rate_limit_record(1);
+            if ($ok && function_exists('\\UAPM\\WebFinder\\cmsf_rate_limit_record')) \UAPM\\WebFinder\\cmsf_rate_limit_record(1);
 
             $wpdb->update($recipients_table, array(
                 'status' => $ok ? 'sent' : 'failed',
