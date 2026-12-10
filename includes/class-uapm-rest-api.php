@@ -341,7 +341,7 @@ final class UAPM_REST_API {
             foreach ((array) $rows as $row) $mailing_campaigns[] = array(
                 'id' => (int) $row['id'], 'name' => (string) $row['name'], 'list_id' => (int) $row['list_id'],
                 'list_name' => (string) ($row['list_name'] ?? ''), 'template_id' => (int) $row['template_id'],
-                'template_name' => (string) ($row['template_name'] ?? ''), 'status' => (string) (($row['status'] ?? '') === 'done' ? 'completed' : ($row['status'] ?? 'queued')),
+                'template_name' => (string) ($row['template_name'] ?? ''), 'status' => (string) (in_array(($row['status'] ?? ''), array('done', 'completed'), true) ? 'completed' : ((($row['status'] ?? '') === 'paused') ? 'running' : ($row['status'] ?? 'queued'))),
                 'total' => (int) ($row['total'] ?? 0), 'sent' => (int) ($row['sent'] ?? 0), 'failed' => (int) ($row['failed'] ?? 0),
                 'error_message' => (string) ($errors[(int) $row['id']] ?? ''), 'created_at' => (string) ($row['created_at'] ?? ''), 'updated_at' => (string) ($row['updated_at'] ?? ''),
             );
@@ -933,6 +933,7 @@ final class UAPM_REST_API {
         foreach ((array) $rows as $row) {
             $status = (string) ($row['status'] ?? 'queued');
             if ($status === 'done') $status = 'completed';
+            if ($status === 'paused') $status = 'running';
             $out[] = array(
                 'id' => (int) $row['id'], 'name' => (string) $row['name'],
                 'list_id' => (int) $row['list_id'], 'list_name' => (string) ($row['list_name'] ?? ''),
