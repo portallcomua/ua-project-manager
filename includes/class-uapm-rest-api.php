@@ -757,6 +757,21 @@ final class UAPM_REST_API {
         if (!is_array($local_map)) $local_map = array();
         $errors = get_option('uapm_cmsfc_campaign_errors', array());
         if (!is_array($errors)) $errors = array();
+
+        // Validate all offline queue entries before creating any server campaigns.
+        foreach ($campaigns as $item) {
+            if (!is_array($item)) continue;
+            $local_id = sanitize_text_field($item['local_id'] ?? '');
+            if ($local_id !== '' && !empty($local_map[$local_id])) continue;
+            $check_list_id = absint($item['list_id'] ?? 0);
+            $check_template_id = absint($item['template_id'] ?? 0);
+            $check_list = $wpdb->get_row($wpdb->prepare("SELECT id FROM {$lists} WHERE id=%d", $check_list_id), ARRAY_A);
+            $check_template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \\UAPM\\WebFinder\\cmsf_template_get($check_template_id) : null;
+            if (!$check_list || !$check_template) {
+                return new WP_Error('uapm_mailing_invalid', 'Не знайдено список або шаблон для однієї з офлайн-розсилок.', array('status' => 400));
+            }
+        }
+
         $result = array();
 
         foreach ($campaigns as $item) {
