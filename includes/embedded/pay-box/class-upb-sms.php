@@ -1,0 +1,195 @@
+<?php
+namespace UAPM\PayBox;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Server-side SMS alerts for newly created payment records.
+ * The API token is stored only on WordPress and is never exposed through REST.
+ */
+class UPB_SMS {
+
+    public static function init() {
+        add_action('uapm_payment_request_created', array(__CLASS__, 'on_konvert_payment'), 10, 2);
+        add_action('uapm_freemius_payment_received', array(__CLASS__, 'on_freemius_payment'), 10, 7);
+    }
+
+    private static function settings() {
+        $settings = get_option('uapm_sms_settings', array());
+        return is_array($settings) ? $settings : array();
+    }
+
+    public static function render_fields() {
+        $settings = wp_parse_args(self::settings(), array(
+            'enabled' => 0, 'provider' => 'turbosms', 'senderName' => '',
+            'phones' => array(), 'notifyFreemius' => 1, 'notifyKonvert' => 1,
+        ));
+        $phones = implode("\n", array_map('sanitize_text_field', (array) $settings['phones']));
+        $token_saved = defined('UAPM_SMS_API_TOKEN') || (string) get_option('uapm_sms_api_token', '') !== '';
+        ?>
+        <tr>
+            <th scope="row">SMS-сповіщення про оплати</th>
+            <td>
+                <label><input type="checkbox" name="opt[sms][enabled]" value="1" <?php checked(!empty($settings['enabled'])); ?>> Увімкнути SMS-сповіщення</label>
+                <p class="description">Надсилати повідомлення про нові платежі Freemius та заявки Приват Конверт на 1–5 номерів.</p>
+            </td>
+        </tr>
+        <tr>
+            <th scope="row"><label for="upb-sms-provider">SMS-шлюз</label></th>
+            <td>
+                <select id="upb-sms-provider" name="opt[sms][provider]">
+                    <option value="turbosms" <?php selected($settings['provider'], 'turbosms'); ?>>TurboSMS</option>
+                    <option value="smsfly" <?php selected($settings['provider'], 'smsfly'); ?>>SMS-Fly</option>
+                </select>
+                <p class="description">API-токен зберігається тільки на сервері WordPress.</p>
+            </td>
+        </tr>
+        <tr>
+            <th scope="row"><label for="upb-sms-token">API-токен</label></th>
+            <td>
+                <input id="upb-sms-token" type="password" name="opt[sms_api_token]" class="regular-text code" value="" autocomplete="new-password" placeholder="<?php echo esc_attr($token_saved ? 'Токен збережено — залиште порожнім, щоб не змінювати' : 'Вставте API-токен SMS-шлюзу'); ?>">
+                <p class="description"><?php echo $token_saved ? 'Токен уже збережений. Поле приховане.' : 'Введіть токен із кабінету TurboSMS або SMS-Fly.'; ?> Можна також задати константу UAPM_SMS_API_TOKEN у wp-config.php.</p>
+            </td>
+        </tr>
+        <tr>
+            <th scope="row"><label for="upb-sms-sender">Ім’я відправника</label></th>
+            <td><input id="upb-sms-sender" type="text" name="opt[sms][senderName]" class="regular-text" value="<?php echo esc_attr($settings['senderName']); ?>" placeholder="InfoMSG"></td>
+        </tr>
+        <tr>
+            <th scope="row"><label for="upb-sms-phones">Номери телефонів (до 5)</label></th>
+            <td>
+                <textarea id="upb-sms-phones" name="opt[sms][phones]" rows="4" class="regular-text" placeholder="380501234567&#10;380671234567"><?php echo esc_textarea($phones); ?></textarea>
+                <p class="description">По одному номеру в рядку. Допускаються +38, пробіли та дефіси.</p>
+            </td>
+        </tr>
+        <tr>
+            <th scope="row">Для яких оплат надсилати</th>
+            <td>
+                <label><input type="checkbox" name="opt[sms][notifyFreemius]" value="1" <?php checked(!empty($settings['notifyFreemius'])); ?>> Freemius — після підтвердженої події оплати</label><br>
+                <label><input type="checkbox" name="opt[sms][notifyKonvert]" value="1" <?php checked(!empty($settings['notifyKonvert'])); ?>> Приват Конверт — при створенні заявки на оплату</label>
+            </td>
+        </tr>
+        <?php
+    }
+
+    public static function save_from_post($input) {
+        $input = is_array($input) ? $input : array();
+        $sms = isset($input['sms']) && is_array($input['sms']) ? $input['sms'] : array();
+        $provider = sanitize_key($sms['provider'] ?? 'turbosms');
+        if (!in_array($provider, array('turbosms', 'smsfly'), true)) $provider = 'turbosms';
+
+        $raw_phones = $sms['phones'] ?? '';
+        if (is_string($raw_phones)) {
+            $raw_phones = preg_split('/[\r\n,;]+/', $raw_phones);
+        }
+        $phones = array();
+        foreach ((array) $raw_phones as $phone) {
+            $phone = preg_replace('/[^0-9]/', '', (string) $phone);
+            if (strlen($phone) === 10 && strpos($phone, '0') === 0) $phone = '38' . $phone;
+            if (strlen($phone) >= 10 && strlen($phone) <= 15) $phones[] = $phone;
+        }
+        $phones = array_slice(array_values(array_unique($phones)), 0, 5);
+
+        update_option('uapm_sms_settings', array(
+            'enabled' => !empty($sms['enabled']) ? 1 : 0,
+            'provider' => $provider,
+            'senderName' => sanitize_text_field($sms['senderName'] ?? ''),
+            'phones' => $phones,
+            'notifyFreemius' => !empty($sms['notifyFreemius']) ? 1 : 0,
+            'notifyKonvert' => !empty($sms['notifyKonvert']) ? 1 : 0,
+        ), false);
+
+        $token = trim((string) ($input['sms_api_token'] ?? ''));
+        if ($token !== '') {
+            update_option('uapm_sms_api_token', sanitize_text_field($token), false);
+        }
+    }
+
+    public static function on_konvert_payment($payment_id, $data = array()) {
+        if (!class_exists('\UAPM_Payments')) return;
+        $payment = \UAPM_Payments::get(absint($payment_id));
+        if (!$payment) return;
+        $method = strtolower((string) ($payment->payment_method ?? ''));
+        if (strpos($method, 'privat') === false && strpos($method, 'konvert') === false) return;
+
+        $project = class_exists('\UAPM_Projects') ? \UAPM_Projects::get((int) $payment->project_id) : null;
+        $project_name = $project ? (string) $project->name : 'UA Project Manager';
+        $target = (string) ($payment->activation_target ?? $payment->customer_email ?? '');
+        self::send($project_name, (float) ($payment->amount ?? 0), (string) ($payment->currency ?? 'UAH'), 'konvert', $target, 'konvert-payment-' . absint($payment_id));
+    }
+
+    public static function on_freemius_payment($service_id, $email, $amount, $currency, $environment, $event, $license_id) {
+        if ($event !== 'payment.created' || $environment === 'sandbox' || (float) $amount <= 0) return;
+        $service = UPB_Services::get(absint($service_id));
+        $project_name = is_array($service) ? (string) ($service['name'] ?? 'UA Project Manager') : 'UA Project Manager';
+        self::send($project_name, (float) $amount, (string) $currency, 'freemius', (string) $email, 'freemius-payment-' . absint($service_id) . '-' . sanitize_key($license_id));
+    }
+
+    public static function send($project_name, $amount, $currency, $method, $target, $dedupe_key = '') {
+        $settings = self::settings();
+        $token = defined('UAPM_SMS_API_TOKEN') ? trim((string) UAPM_SMS_API_TOKEN) : trim((string) get_option('uapm_sms_api_token', ''));
+        if (empty($settings['enabled']) || $token === '' || empty($settings['phones'])) return;
+        if ($method === 'freemius' && empty($settings['notifyFreemius'])) return;
+        if ($method === 'konvert' && empty($settings['notifyKonvert'])) return;
+
+        $phones = array();
+        foreach ((array) $settings['phones'] as $phone) {
+            $phone = preg_replace('/[^0-9]/', '', (string) $phone);
+            if (strlen($phone) === 10 && strpos($phone, '0') === 0) $phone = '38' . $phone;
+            if ($phone !== '') $phones[] = $phone;
+        }
+        $phones = array_slice(array_values(array_unique($phones)), 0, 5);
+        if (!$phones) return;
+
+        if ($dedupe_key !== '') {
+            $transient = 'uapm_sms_' . md5($dedupe_key);
+            if (get_transient($transient)) return;
+            set_transient($transient, 1, 30 * DAY_IN_SECONDS);
+        }
+
+        $text = sprintf('Оплата (%s): %s - %s %s. %s', strtoupper($method), sanitize_text_field($project_name), number_format((float) $amount, 2, '.', ''), sanitize_text_field($currency), sanitize_text_field($target));
+        $provider = sanitize_key($settings['provider'] ?? 'turbosms');
+        $sender = sanitize_text_field($settings['senderName'] ?? '');
+
+        if ($provider === 'smsfly') {
+            foreach ($phones as $phone) {
+                wp_remote_post('https://sms-fly.ua/api/v2/api.php', array(
+                    'timeout' => 5,
+                    'blocking' => false,
+                    'headers' => array('Content-Type' => 'application/json; charset=utf-8'),
+                    'body' => wp_json_encode(array(
+                        'auth' => array('key' => $token),
+                        'action' => 'SENDMESSAGE',
+                        'data' => array(
+                            'recipient' => $phone,
+                            'channels' => array('sms'),
+                            'sms' => array('source' => $sender !== '' ? $sender : '%', 'text' => $text),
+                        ),
+                    )),
+                ));
+            }
+            return;
+        }
+
+        wp_remote_post('https://api.turbosms.ua/message/send.json', array(
+            'timeout' => 5,
+            'blocking' => false,
+            'headers' => array('Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $token),
+            'body' => wp_json_encode(array(
+                'sender' => $sender !== '' ? $sender : 'InfoMSG',
+                'recipients' => $phones,
+                'sms' => array('text' => $text),
+            )),
+        ));
+    }
+}
+
+namespace {
+    if (!function_exists('uapm_send_payment_sms_alert')) {
+        function uapm_send_payment_sms_alert($project_name, $amount, $currency, $method, $target) {
+            \UAPM\PayBox\UPB_SMS::send($project_name, $amount, $currency, $method, $target);
+        }
+    }
+}
