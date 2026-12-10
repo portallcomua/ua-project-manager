@@ -31,6 +31,16 @@ final class UAPM_REST_API {
             $header = (string) $_SERVER['HTTP_AUTHORIZATION'];
         } elseif (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
             $header = (string) $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+        } elseif (function_exists('getallheaders')) {
+            $headers = getallheaders();
+            if (is_array($headers)) {
+                foreach ($headers as $name => $value) {
+                    if (strtolower((string) $name) === 'authorization') {
+                        $header = (string) $value;
+                        break;
+                    }
+                }
+            }
         }
         if (stripos($header, 'Basic ') === 0) {
             $decoded = base64_decode(substr($header, 6), true);
