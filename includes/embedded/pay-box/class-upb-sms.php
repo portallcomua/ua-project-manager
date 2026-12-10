@@ -13,7 +13,7 @@ class UPB_SMS {
 
     public static function init() {
         add_action('uapm_payment_request_created', array(__CLASS__, 'on_konvert_payment'), 10, 2);
-        add_action('uapm_freemius_payment_received', array(__CLASS__, 'on_freemius_payment'), 10, 7);
+        add_action('uapm_freemius_payment_received', array(__CLASS__, 'on_freemius_payment'), 10, 8);
     }
 
     private static function settings() {
@@ -120,11 +120,11 @@ class UPB_SMS {
         self::send($project_name, (float) ($payment->amount ?? 0), (string) ($payment->currency ?? 'UAH'), 'konvert', $target, 'konvert-payment-' . absint($payment_id));
     }
 
-    public static function on_freemius_payment($service_id, $email, $amount, $currency, $environment, $event, $license_id) {
+    public static function on_freemius_payment($service_id, $email, $amount, $currency, $environment, $event, $license_id, $payment_event_id = '') {
         if ($event !== 'payment.created' || $environment === 'sandbox' || (float) $amount <= 0) return;
         $service = UPB_Services::get(absint($service_id));
         $project_name = is_array($service) ? (string) ($service['name'] ?? 'UA Project Manager') : 'UA Project Manager';
-        self::send($project_name, (float) $amount, (string) $currency, 'freemius', (string) $email, 'freemius-payment-' . absint($service_id) . '-' . sanitize_key($license_id));
+        self::send($project_name, (float) $amount, (string) $currency, 'freemius', (string) $email, 'freemius-payment-' . absint($service_id) . '-' . sanitize_key($payment_event_id !== '' ? $payment_event_id : $license_id));
     }
 
     public static function send($project_name, $amount, $currency, $method, $target, $dedupe_key = '') {
