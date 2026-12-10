@@ -152,7 +152,8 @@ class UPB_Push {
             'method' => sanitize_text_field($method),
             'target' => sanitize_text_field($target),
         );
-        wp_schedule_single_event(time() + 5, 'uapm_push_send_queued', array($payload));
+        wp_schedule_single_event(time() + 1, 'uapm_push_send_queued', array($payload));
+        if (function_exists('spawn_cron')) spawn_cron(time() + 1);
     }
 
     public static function send_queued($payload) {
