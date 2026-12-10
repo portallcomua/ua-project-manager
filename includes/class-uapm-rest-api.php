@@ -673,8 +673,6 @@ final class UAPM_REST_API {
                 $service['payment_mode'] = ($want_fs && $want_pk) ? 'both' : ($want_pk ? 'privat' : 'freemius');
                 $service['enabled'] = ($want_fs || $want_pk) ? 1 : 0;
                 $service['privat_konvert_enabled'] = $want_pk ? 1 : 0;
-                if (isset($pb['konvert_default_url'])) $service['privat_konvert_url'] = esc_url_raw($pb['konvert_default_url']);
-                if (isset($pb['konvert_payee'])) $service['privat_konvert_payee'] = sanitize_text_field($pb['konvert_payee']);
                 $services[$sid] = $service;
             }
             if (class_exists('\\UAPM\\PayBox\\UPB_Services')) update_option('upb_services', $services, false);
