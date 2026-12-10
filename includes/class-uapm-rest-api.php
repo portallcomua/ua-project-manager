@@ -984,12 +984,12 @@ final class UAPM_REST_API {
     }
 
     public static function render_mailings_admin_progress() {
-        if (!is_admin() || !current_user_can('uapm_manage_projects') || sanitize_key($_GET['page'] ?? '') !== 'uapm-finder-contacts') return;
+        if (!is_admin() || !current_user_can('uapm_manage_projects') || !in_array(sanitize_key($_GET['page'] ?? ''), array('uapm-finder-contacts', 'uapm-mailings'), true)) return;
         $endpoint = esc_url_raw(rest_url(self::NAMESPACE . '/mailings/progress'));
         $nonce = wp_create_nonce('wp_rest');
         ?>
         <div class="wrap" id="uapm-mobile-mailings-progress" style="margin-top:24px">
-            <h2>Стан розсилок із мобільного додатка</h2>
+            <h2>Стан мобільних email-розсилок</h2>
             <p class="description">Прогрес оновлюється автоматично кожні 5 секунд, поки є активні кампанії.</p>
             <table class="widefat striped">
                 <thead><tr><th>Статус</th><th>Назва розсилки</th><th>Дата запуску</th><th>Список</th><th>Шаблон</th><th>Прогрес</th></tr></thead>
