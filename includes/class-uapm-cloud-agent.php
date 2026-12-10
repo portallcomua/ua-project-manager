@@ -11,14 +11,22 @@ final class UAPM_Cloud_Agent {
     const TABLE = 'uapm_cloud_agent_tasks';
     const REST_NS = 'uapm-cloud-agent/v1';
 
-    private static $read_actions = array('site_info','list_sites','list_posts','list_pages','get_post','get_page','list_plugins');
-    private static $write_actions = array('create_post','update_post','delete_post','create_page','update_page','delete_page','activate_plugin','deactivate_plugin');
+    private static $read_actions = array('site_info','list_sites','list_posts','list_pages','get_post','get_page','list_plugins','wp_rest_get','github_get','mailings_progress','uapm_snapshot');
+    private static $write_actions = array('create_post','update_post','delete_post','create_page','update_page','delete_page','activate_plugin','deactivate_plugin','wp_rest_write','github_write','mailings_launch','uapm_sync');
 
     public static function init() {
         global $wpdb;
         $table = $wpdb->prefix . self::TABLE;
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) { self::install_schema(); }
-        update_option('uapm_cloud_agent_schema', '2', false);
+        update_option('uapm_cloud_agent_schema', '3', false);
+        $agent_settings = self::settings();
+        if (empty($agent_settings['token_user_id'])) {
+            $agent_admins = get_users(array('role' => 'administrator', 'number' => 1, 'fields' => 'ID'));
+            if (!empty($agent_admins[0])) {
+                $agent_settings['token_user_id'] = absint($agent_admins[0]);
+                update_option(self::OPTION, $agent_settings, false);
+            }
+        }
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 40);
         add_action('admin_post_uapm_cloud_agent_generate_token', array(__CLASS__, 'generate_token'));
         add_action('admin_post_uapm_cloud_agent_add_site', array(__CLASS__, 'add_site'));
@@ -81,7 +89,10 @@ final class UAPM_Cloud_Agent {
             'get_post'=>'Перегляд запису #' . $id,'get_page'=>'Перегляд сторінки #' . $id,'list_plugins'=>'Список плагінів',
             'create_post'=>'Створити запис','update_post'=>'Редагувати запис #' . $id,'delete_post'=>'Видалити запис #' . $id,
             'create_page'=>'Створити сторінку','update_page'=>'Редагувати сторінку #' . $id,'delete_page'=>'Видалити сторінку #' . $id,
-            'activate_plugin'=>'Активувати плагін','deactivate_plugin'=>'Деактивувати плагін'
+            'activate_plugin'=>'Активувати плагін','deactivate_plugin'=>'Деактивувати плагін',
+            'wp_rest_get'=>'Читання WordPress REST API','wp_rest_write'=>'Зміна через WordPress REST API',
+            'github_get'=>'Читання GitHub','github_write'=>'Зміна GitHub','mailings_progress'=>'Стан email-кампаній',
+            'mailings_launch'=>'Запуск email-кампаній','uapm_snapshot'=>'Дані UA Project Manager','uapm_sync'=>'Оновлення даних UA Project Manager'
         );
         return $labels[$action] ?? $action;
     }
@@ -179,6 +190,7 @@ final class UAPM_Cloud_Agent {
         $token = bin2hex(random_bytes(32));
         $settings = self::settings();
         $settings['token_hash'] = hash_hmac('sha256',$token,wp_salt('auth'));
+        $settings['token_user_id'] = get_current_user_id();
         update_option(self::OPTION,$settings,false);
         set_transient('uapm_cloud_agent_new_token_' . get_current_user_id(),$token,300);
         wp_safe_redirect(add_query_arg('token_created','1',admin_url('admin.php?page=uapm-cloud-agent'))); exit;
@@ -394,6 +406,77 @@ final class UAPM_Cloud_Agent {
         return array('id'=>absint($data['id'] ?? $id),'type'=>$type,'status'=>sanitize_key($data['status'] ?? ''),'link'=>esc_url_raw($data['link'] ?? ''),'title'=>sanitize_text_field($data['title']['rendered'] ?? $data['title'] ?? ''),'content'=>wp_kses_post($data['content']['rendered'] ?? ''));
     }
 
+    private static function allowed_wp_rest_path($path) {
+        $path = ltrim((string) $path, '/');
+        if ($path === '' || strpos($path, '..') !== false || strpos($path, '://') !== false || strpos($path, '\\\\') !== false) {
+            return false;
+        }
+        $prefixes = array(
+            'wp/v2/posts', 'wp/v2/pages', 'wp/v2/categories', 'wp/v2/tags',
+            'wp/v2/media', 'wp/v2/comments', 'wp/v2/plugins',
+            'uapm/v1/', 'yoast/v1/', 'rankmath/v1/', 'aioseo/v1/',
+        );
+        foreach ($prefixes as $prefix) {
+            if ($path === rtrim($prefix, '/') || strpos($path, $prefix) === 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function local_rest_request($path, $method = 'GET', $data = array()) {
+        if (!class_exists('WP_REST_Request') || !function_exists('rest_do_request')) {
+            return new WP_Error('uapm_agent_rest_unavailable', 'WordPress REST API недоступний.');
+        }
+        $request = new WP_REST_Request(strtoupper($method), '/' . ltrim($path, '/'));
+        if (strtoupper($method) === 'GET') {
+            $request->set_query_params(is_array($data) ? $data : array());
+        } else {
+            $request->set_body_params(is_array($data) ? $data : array());
+        }
+        $response = rest_do_request($request);
+        if (is_wp_error($response)) { return $response; }
+        if (method_exists($response, 'is_error') && $response->is_error()) {
+            $payload = $response->get_data();
+            $message = is_array($payload) && !empty($payload['message']) ? sanitize_text_field($payload['message']) : 'WordPress REST API повернув помилку.';
+            return new WP_Error('uapm_agent_rest_error', $message, array('status' => $response->get_status()));
+        }
+        return is_object($response) && method_exists($response, 'get_data') ? $response->get_data() : $response;
+    }
+
+    private static function github_request($path, $method = 'GET', $body = null) {
+        $path = trim((string) $path);
+        if (!preg_match('#^/repos/portallcomua/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.%+-]+)*(?:\\?[^\\s#]*)?$#', $path) || strpos($path, '..') !== false) {
+            return new WP_Error('uapm_agent_github_path', 'Дозволені лише API-шляхи репозиторіїв portallcomua.');
+        }
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+        $token = sanitize_text_field($settings['github_token'] ?? '');
+        if ($token === '') { return new WP_Error('uapm_agent_github_token', 'У налаштуваннях UA Project Manager не задано GitHub token.'); }
+        $args = array(
+            'method' => strtoupper($method),
+            'timeout' => 25,
+            'redirection' => 0,
+            'headers' => array(
+                'Authorization' => 'Bearer ' . $token,
+                'Accept' => 'application/vnd.github+json',
+                'X-GitHub-Api-Version' => '2022-11-28',
+                'User-Agent' => 'UA-Project-Manager-Cloud-Agent',
+                'Content-Type' => 'application/json',
+            ),
+        );
+        if ($body !== null) { $args['body'] = wp_json_encode($body); }
+        $response = wp_safe_remote_request('https://api.github.com' . $path, $args);
+        if (is_wp_error($response)) { return $response; }
+        $code = (int) wp_remote_retrieve_response_code($response);
+        $raw = wp_remote_retrieve_body($response);
+        $data = $raw !== '' ? json_decode($raw, true) : array();
+        if ($code < 200 || $code >= 300) {
+            $message = is_array($data) && !empty($data['message']) ? sanitize_text_field($data['message']) : 'GitHub HTTP ' . $code;
+            return new WP_Error('uapm_agent_github_http', $message, array('status' => $code));
+        }
+        return is_array($data) ? $data : array();
+    }
+
     private static function local_plugins() {
         if (!function_exists('get_plugins')) { require_once ABSPATH.'wp-admin/includes/plugin.php'; }
         $items=array();
@@ -441,6 +524,44 @@ final class UAPM_Cloud_Agent {
             if ($status==='active') { $r=activate_plugin($plugin,'',false,true); if (is_wp_error($r)) { return $r; } }
             else { deactivate_plugins($plugin,false,false); }
             return array('plugin'=>$plugin,'status'=>$status,'site'=>home_url('/'));
+        }
+        if ($action === 'wp_rest_get' || $action === 'wp_rest_write') {
+            $path = sanitize_text_field($p['path'] ?? '');
+            if (!self::allowed_wp_rest_path($path)) { return new WP_Error('uapm_agent_rest_path_denied','Цей WordPress REST маршрут не входить до дозволеного списку.'); }
+            $method = $action === 'wp_rest_get' ? 'GET' : strtoupper(sanitize_key($p['method'] ?? 'POST'));
+            if (!in_array($method, array('GET','POST','PUT','PATCH','DELETE'), true)) { return new WP_Error('uapm_agent_rest_method','HTTP-метод не дозволений.'); }
+            $data = $action === 'wp_rest_get' ? (array)($p['query'] ?? array()) : (array)($p['body'] ?? array());
+            if ($site) {
+                $query = $method === 'GET' && $data ? '?' . http_build_query($data) : '';
+                return self::remote_request($site, $path . $query, $method, $method === 'GET' ? null : $data);
+            }
+            return self::local_rest_request($path, $method, $data);
+        }
+        if ($action === 'uapm_snapshot' || $action === 'uapm_sync' || $action === 'mailings_progress' || $action === 'mailings_launch') {
+            $routes = array(
+                'uapm_snapshot' => array('uapm/v1/mobile/sync','GET'),
+                'uapm_sync' => array('uapm/v1/mobile/sync','POST'),
+                'mailings_progress' => array('uapm/v1/mailings/progress','GET'),
+                'mailings_launch' => array('uapm/v1/mailings/launch','POST'),
+            );
+            $route = $routes[$action][0]; $method = $routes[$action][1];
+            $body = $action === 'uapm_sync' ? (array)($p['payload'] ?? array()) : (($action === 'mailings_launch') ? array('campaigns' => (array)($p['campaigns'] ?? array())) : null);
+            if ($site) { return self::remote_request($site,$route,$method,$body); }
+            return self::local_rest_request($route,$method,$body ?: array());
+        }
+        if ($action === 'github_get' || $action === 'github_write') {
+            $path = (string)($p['path'] ?? '');
+            $method = $action === 'github_get' ? 'GET' : strtoupper(sanitize_key($p['method'] ?? 'POST'));
+            if (!in_array($method,array('GET','POST','PATCH','PUT','DELETE'),true)) { return new WP_Error('uapm_agent_github_method','HTTP-метод GitHub не дозволений.'); }
+            $path_only = strtok($path,'?');
+            $lower_path = strtolower((string)$path_only);
+            foreach (array('/secrets','/actions/secrets','/hooks','/deploy_keys','/collaborators','/environments','/rulesets') as $blocked) {
+                if (strpos($lower_path,$blocked)!==false) { return new WP_Error('uapm_agent_github_restricted','Цей адміністративний маршрут GitHub заблоковано.'); }
+            }
+            if ($method === 'DELETE' && (preg_match('#^/repos/portallcomua/[^/]+/?$#',$path_only) || preg_match('#^/repos/portallcomua/[^/]+/git/refs/heads/main$#',$path_only))) {
+                return new WP_Error('uapm_agent_github_delete_blocked','Видалення репозиторію або його main-гілки заблоковано.');
+            }
+            return self::github_request($path,$method,$action==='github_get' ? null : ($p['body'] ?? array()));
         }
         return new WP_Error('uapm_agent_action_denied','Дія не дозволена.');
     }
@@ -498,7 +619,9 @@ final class UAPM_Cloud_Agent {
             $claimed=$wpdb->update($table,array('status'=>'processing','updated_at'=>current_time('mysql')),array('id'=>(int)$row->id,'status'=>'pending'),array('%s','%s'),array('%d','%s'));
             if (!$claimed) { continue; }
             $previous_user_id = get_current_user_id();
-            if (!empty($row->approved_by)) { wp_set_current_user(absint($row->approved_by)); }
+            $agent_settings = self::settings();
+            $execution_user_id = !empty($row->approved_by) ? absint($row->approved_by) : absint($agent_settings['token_user_id'] ?? 0);
+            if ($execution_user_id) { wp_set_current_user($execution_user_id); }
             try {
                 $result = self::execute_task($row->task, $row->target);
             } finally {
