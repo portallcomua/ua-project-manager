@@ -17,7 +17,11 @@ final class UAPM_Cloud_Agent {
     public static function init() {
         global $wpdb;
         $table = $wpdb->prefix . self::TABLE;
-        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) { self::install_schema(); }
+        $table_exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table;
+        $schema_version = absint(get_option('uapm_cloud_agent_schema', 0));
+        if (!$table_exists || $schema_version < 3) {
+            self::install_schema();
+        }
         update_option('uapm_cloud_agent_schema', '3', false);
         $agent_settings = self::settings();
         if (empty($agent_settings['token_user_id'])) {
