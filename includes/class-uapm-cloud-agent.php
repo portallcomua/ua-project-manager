@@ -28,6 +28,7 @@ final class UAPM_Cloud_Agent {
         add_action('admin_post_uapm_cloud_agent_generate_token', array(__CLASS__, 'generate_token'));
         add_action('admin_post_uapm_cloud_agent_add_site', array(__CLASS__, 'add_site'));
         add_action('admin_post_uapm_cloud_agent_remove_site', array(__CLASS__, 'remove_site'));
+        add_action('admin_post_uapm_cloud_agent_process_now', array(__CLASS__, 'process_now'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_action('uapm_cloud_agent_process', array(__CLASS__, 'process_queue'));
         add_filter('cron_schedules', array(__CLASS__, 'cron_schedules'));
@@ -100,6 +101,7 @@ final class UAPM_Cloud_Agent {
                 <div class="notice notice-warning"><p><strong>Новий ключ доступу:</strong> <code><?php echo esc_html(get_transient('uapm_cloud_agent_new_token_' . get_current_user_id())); ?></code><br>Скопіюй його зараз. Повторно ключ не показуватиметься.</p></div>
             <?php endif; ?>
             <?php if (!empty($_GET['saved'])) : ?><div class="notice notice-success"><p>Налаштування збережено.</p></div><?php endif; ?>
+            <?php if (!empty($_GET['processed'])) : ?><div class="notice notice-success"><p>Чергу оброблено. Перевір статуси нижче.</p></div><?php endif; ?>
             <div class="uapm-panel" style="max-width:1000px;padding:20px;margin:18px 0">
                 <h2>Захищений доступ</h2>
                 <p>Ключ використовується зовнішнім клієнтом для передавання завдань. У базі зберігається лише його хеш.</p>
@@ -143,6 +145,15 @@ final class UAPM_Cloud_Agent {
                         <button class="button-link-delete" type="submit">Видалити</button>
                     </form></li>
                 <?php endforeach; ?></ul><?php else : ?><p>Поки немає підключених сайтів.</p><?php endif; ?>
+            </div>
+            <div class="uapm-panel" style="max-width:1000px;padding:20px;margin:18px 0">
+                <h2>Керування чергою</h2>
+                <p>WP-Cron обробляє чергу автоматично. Також можна запустити обробку вручну.</p>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <?php wp_nonce_field('uapm_cloud_agent_process_now'); ?>
+                    <input type="hidden" name="action" value="uapm_cloud_agent_process_now">
+                    <?php submit_button('Обробити чергу зараз', 'secondary', 'submit', false); ?>
+                </form>
             </div>
             <div class="uapm-panel" style="max-width:1000px;padding:20px;margin:18px 0">
                 <h2>Останні завдання</h2>
@@ -242,6 +253,7 @@ final class UAPM_Cloud_Agent {
         else { $task = sanitize_textarea_field((string) $raw_task); }
         $target = esc_url_raw((string) $request->get_param('target'));
         if (!$task) { return new WP_Error('uapm_agent_empty_task', 'Task is required', array('status' => 400)); }
+        if (strlen($task) > 12000) { return new WP_Error('uapm_agent_task_too_large', 'Task payload is too large.', array('status' => 413)); }
         $decoded_task = json_decode($task, true);
         if (!is_array($decoded_task) || empty($decoded_task['action'])) { return new WP_Error('uapm_agent_task_format', 'Send task as JSON with an action field.', array('status' => 400)); }
         if ($target && !self::is_registered_target($target)) { return new WP_Error('uapm_agent_unknown_target', 'Target site is not registered', array('status' => 400)); }
@@ -414,11 +426,21 @@ final class UAPM_Cloud_Agent {
         return new WP_Error('uapm_agent_action_denied', 'Ця дія ще не дозволена. Доступні: site_info, list_posts, list_pages, get_post.');
     }
 
+    public static function process_now() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        check_admin_referer('uapm_cloud_agent_process_now');
+        self::process_queue();
+        wp_safe_redirect(add_query_arg('processed', '1', admin_url('admin.php?page=uapm-cloud-agent')));
+        exit;
+    }
+
     public static function process_queue() {
         if (get_transient('uapm_cloud_agent_worker_lock')) { return; }
         set_transient('uapm_cloud_agent_worker_lock', 1, 50);
         global $wpdb;
         $table = $wpdb->prefix . self::TABLE;
+        // Recover tasks left in processing after a PHP timeout or interrupted request.
+        $wpdb->query("UPDATE {$table} SET status = 'pending', updated_at = '" . esc_sql(current_time('mysql')) . "' WHERE status = 'processing' AND updated_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
         for ($i = 0; $i < 3; $i++) {
             $row = $wpdb->get_row("SELECT id, task, target FROM {$table} WHERE status = 'pending' ORDER BY id ASC LIMIT 1");
             if (!$row) { break; }
