@@ -74,6 +74,7 @@ class UPB_SMS {
         <tr>
             <th scope="row">Telegram-сповіщення про оплати</th>
             <td>
+                <label><input type="checkbox" name="opt[tg_enabled]" value="1" <?php checked((bool) get_option('uapm_tg_enabled', 0)); ?>> Увімкнути Telegram</label>
                 <p class="description">Безкоштовні push-повідомлення у Telegram навіть коли UA Project Manager закритий. Працює для нових заявок Privat Konvert та підтверджених Freemius-подій оплати.</p>
                 <p><label for="upb-tg-token">Токен Telegram-бота</label><br>
                 <input id="upb-tg-token" type="password" name="opt[tg_bot_token]" class="regular-text code" value="" autocomplete="new-password" placeholder="<?php echo esc_attr(self::telegram_token_saved() ? 'Токен збережено — залиште порожнім, щоб не змінювати' : '123456:ABC...'); ?>"></p>
@@ -91,7 +92,7 @@ class UPB_SMS {
 
     private static function telegram_chat_ids() {
         $raw = (string) get_option('uapm_tg_chat_ids', '');
-        $items = preg_split('/[\\r\\n,;]+/', $raw);
+        $items = preg_split('/[\r\n,;]+/', $raw);
         $ids = array();
         foreach ((array) $items as $item) {
             $item = trim($item);
@@ -132,19 +133,21 @@ class UPB_SMS {
             update_option('uapm_sms_api_token', sanitize_text_field($token), false);
         }
 
+        update_option('uapm_tg_enabled', !empty($input['tg_enabled']) ? 1 : 0, false);
+
         $tg_token = trim((string) ($input['tg_bot_token'] ?? ''));
         if ($tg_token !== '') {
             update_option('uapm_tg_bot_token', sanitize_text_field($tg_token), false);
         }
         $raw_chats = (string) ($input['tg_chat_ids'] ?? '');
-        $chat_ids = preg_split('/[\\r\\n,;]+/', $raw_chats);
+        $chat_ids = preg_split('/[\r\n,;]+/', $raw_chats);
         $valid_chats = array();
         foreach ((array) $chat_ids as $chat_id) {
             $chat_id = trim($chat_id);
             if (preg_match('/^-?[0-9]{1,20}$/', $chat_id)) $valid_chats[] = $chat_id;
         }
         $valid_chats = array_slice(array_values(array_unique($valid_chats)), 0, 3);
-        update_option('uapm_tg_chat_ids', implode("\\n", $valid_chats), false);
+        update_option('uapm_tg_chat_ids', implode("\n", $valid_chats), false);
     }
 
     public static function on_konvert_payment($payment_id, $data = array()) {
@@ -229,6 +232,7 @@ class UPB_SMS {
 
     /** Send free Telegram push alerts independently from the optional SMS gateway. */
     private static function send_telegram($project_name, $amount, $currency, $method, $target, $dedupe_key = '') {
+        if (!get_option('uapm_tg_enabled', 0)) return;
         $token = trim((string) get_option('uapm_tg_bot_token', ''));
         $chats = self::telegram_chat_ids();
         if ($token === '' || empty($chats)) return;
@@ -240,7 +244,7 @@ class UPB_SMS {
         }
 
         $text = sprintf(
-            "💳 Нова оплата (%s)\\nПроєкт: %s\\nСума: %s %s\\nАктивація: %s",
+            "💳 Нова оплата (%s)\nПроєкт: %s\nСума: %s %s\nАктивація: %s",
             strtoupper(sanitize_key($method)),
             sanitize_text_field($project_name),
             number_format((float) $amount, 2, '.', ''),
