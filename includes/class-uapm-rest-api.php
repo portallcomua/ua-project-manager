@@ -604,11 +604,11 @@ final class UAPM_REST_API {
                         'target_url' => $target_url,
                         'banner_image' => esc_url_raw($ad['banner_image'] ?? ''),
                         'banner_html' => wp_kses_post($ad['banner_html'] ?? ''),
-                        'monthly_price' => (float) ($ad['monthly_price'] ?? 0),
-                        'currency' => sanitize_text_field($ad['currency'] ?? 'UAH'),
-                        'start_date' => !empty($ad['start_date']) ? sanitize_text_field($ad['start_date']) : null,
-                        'end_date' => !empty($ad['end_date']) ? sanitize_text_field($ad['end_date']) : null,
-                        'status' => sanitize_key($ad['status'] ?? 'active'),
+                        'monthly_price' => max(0, (float) ($ad['monthly_price'] ?? 0)),
+                        'currency' => in_array(strtoupper(sanitize_key($ad['currency'] ?? 'UAH')), array('UAH', 'USD'), true) ? strtoupper(sanitize_key($ad['currency'] ?? 'UAH')) : 'UAH',
+                        'start_date' => !empty($ad['start_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $ad['start_date']) ? $ad['start_date'] : current_time('Y-m-d'),
+                        'end_date' => !empty($ad['end_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $ad['end_date']) ? $ad['end_date'] : date('Y-m-d', strtotime('+30 days', current_time('timestamp'))),
+                        'status' => in_array(($ad['status'] ?? 'active'), array('active', 'paused', 'expired'), true) ? $ad['status'] : 'active',
                         'updated_at' => $now,
                     ), array('id' => $bid));
                     $advertiser_id = (int) $wpdb->get_var($wpdb->prepare("SELECT advertiser_id FROM {$ad_blocks} WHERE id=%d", $bid));
