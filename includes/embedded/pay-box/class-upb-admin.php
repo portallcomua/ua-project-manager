@@ -546,7 +546,7 @@ class UPB_Admin {
 						<th><label for="upb-wl-domains">Домени білого списку</label></th>
 						<td><textarea id="upb-wl-domains" name="svc[whitelist_domains]" rows="3" class="regular-text code" placeholder="mysite.com.ua&#10;test.pp.ua"><?php echo esc_textarea( $v['whitelist_domains'] ); ?></textarea><p class="description">По одному домену у рядку.</p>
 						<?php if ( $id ) : ?>
-							<p><a class="button button-secondary" href="<?php echo esc_url( wp_nonce_url( self::url( 'uapm-paybox-services', array( 'action' => 'test_whitelist', 'id' => (int) $id ) ), 'uapm_upb_test_whitelist_' . (int) $id ) ); ?>">Перевірити білий список</a></p>
+							<p><a class="button button-secondary" href="<?php echo esc_url( wp_nonce_url( add_query_arg( array( 'action' => 'uapm_upb_test_whitelist', 'id' => (int) $id ), admin_url( 'admin-post.php' ) ), 'uapm_upb_test_whitelist_' . (int) $id ) ); ?>">Перевірити білий список</a></p>
 							<?php if ( isset( $_GET['whitelist_test'] ) && isset( $_GET['whitelist_test_message'] ) ) : ?>
 								<div style="margin-top:8px;padding:10px 12px;border-left:4px solid <?php echo 'success' === sanitize_key( wp_unslash( $_GET['whitelist_test'] ) ) ? '#00a32a' : '#d63638'; ?>;background:#fff;">
 									<strong style="color:<?php echo 'success' === sanitize_key( wp_unslash( $_GET['whitelist_test'] ) ) ? '#008a20' : '#b32d2e'; ?>;"><?php echo 'success' === sanitize_key( wp_unslash( $_GET['whitelist_test'] ) ) ? 'Працює' : 'Не працює'; ?></strong><br>
@@ -742,31 +742,31 @@ class UPB_Admin {
 			$domains = preg_split( '/[\\r\\n,;\\s]+/', (string) ( $svc['whitelist_domains'] ?? '' ), -1, PREG_SPLIT_NO_EMPTY );
 			foreach ( $emails as $email ) {
 				++$total;
-				$request = new \\WP_REST_Request( 'GET', '/upb/v1/status' );
+				$request = new \WP_REST_Request( 'GET', '/upb/v1/status' );
 				$request->set_param( 'service', $svc['slug'] ?? (string) $id );
 				$request->set_param( 'email', sanitize_email( $email ) );
 				$response = UPB_Rest::status( $request );
-				$data = $response instanceof \\WP_REST_Response ? $response->get_data() : array();
+				$data = $response instanceof \WP_REST_Response ? $response->get_data() : array();
 				if ( ! empty( $data['premium'] ) ) { ++$passed; } else { $failures[] = 'Email: ' . $email; }
 			}
 			foreach ( $domains as $domain ) {
 				++$total;
-				$request = new \\WP_REST_Request( 'GET', '/upb/v1/status' );
+				$request = new \WP_REST_Request( 'GET', '/upb/v1/status' );
 				$request->set_param( 'service', $svc['slug'] ?? (string) $id );
 				$request->set_param( 'domain', $domain );
 				$response = UPB_Rest::status( $request );
-				$data = $response instanceof \\WP_REST_Response ? $response->get_data() : array();
+				$data = $response instanceof \WP_REST_Response ? $response->get_data() : array();
 				if ( empty( $data['premium'] ) ) {
 					$failures[] = 'Домен: ' . $domain;
 					continue;
 				}
 				++$passed;
 				// Also verify backwards compatibility for legacy clients sending "site".
-				$legacy = new \\WP_REST_Request( 'GET', '/upb/v1/status' );
+				$legacy = new \WP_REST_Request( 'GET', '/upb/v1/status' );
 				$legacy->set_param( 'service', $svc['slug'] ?? (string) $id );
 				$legacy->set_param( 'site', $domain );
 				$legacy_response = UPB_Rest::status( $legacy );
-				$legacy_data = $legacy_response instanceof \\WP_REST_Response ? $legacy_response->get_data() : array();
+				$legacy_data = $legacy_response instanceof \WP_REST_Response ? $legacy_response->get_data() : array();
 				if ( ! empty( $legacy_data['premium'] ) ) { ++$passed; } else { $failures[] = 'Старий параметр site: ' . $domain; }
 			}
 		}
