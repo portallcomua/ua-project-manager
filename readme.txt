@@ -1,3 +1,9 @@
+= 1.2.81 =
+* Complete UA Cloud Agent read operations for site information, connected sites, posts, pages and plugin inventory.
+* Add post/page create, edit, delete and plugin activation/deactivation behind administrator approval.
+* Add approval/rejection controls, visible task parameters, results and error journal.
+* Support remote WordPress REST operations through encrypted Application Password connections.
+
 = 1.2.80 =
 * Add independent Telegram enable/disable control and fix Chat ID line handling and message formatting.
 * Add native Android push delivery through Firebase Cloud Messaging, with secure device registration and server-side service-account credentials.

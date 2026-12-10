@@ -1,3 +1,7 @@
+## 1.2.81
+- Complete UA Cloud Agent read operations and approval-gated WordPress content/plugin actions.
+- Add administrator approval/rejection, task details, results, error journal and API documentation.
+
 ## 1.2.75
 - Add top and bottom bulk GitHub AI marketing analysis actions to the projects list, with visible queue progress and a link to detailed analysis.
 - Add a dedicated mailing reports page showing saved list name, audience type (sites or email contacts), recipient count, sent and failed totals, status, and send completion date.
