@@ -29,6 +29,7 @@ final class UAPM_Cloud_Agent {
         add_action('admin_post_uapm_cloud_agent_add_site', array(__CLASS__, 'add_site'));
         add_action('admin_post_uapm_cloud_agent_remove_site', array(__CLASS__, 'remove_site'));
         add_action('admin_post_uapm_cloud_agent_process_now', array(__CLASS__, 'process_now'));
+        add_action('admin_post_uapm_cloud_agent_add_test_task', array(__CLASS__, 'add_test_task'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_action('uapm_cloud_agent_process', array(__CLASS__, 'process_queue'));
         add_filter('cron_schedules', array(__CLASS__, 'cron_schedules'));
@@ -102,6 +103,7 @@ final class UAPM_Cloud_Agent {
             <?php endif; ?>
             <?php if (!empty($_GET['saved'])) : ?><div class="notice notice-success"><p>Налаштування збережено.</p></div><?php endif; ?>
             <?php if (!empty($_GET['processed'])) : ?><div class="notice notice-success"><p>Чергу оброблено. Перевір статуси нижче.</p></div><?php endif; ?>
+            <?php if (!empty($_GET['task_added'])) : ?><div class="notice notice-success"><p>Тестове завдання додано до черги. Натисни «Обробити чергу зараз».</p></div><?php endif; ?>
             <div class="uapm-panel" style="max-width:1000px;padding:20px;margin:18px 0">
                 <h2>Захищений доступ</h2>
                 <p>Ключ використовується зовнішнім клієнтом для передавання завдань. У базі зберігається лише його хеш.</p>
@@ -145,6 +147,23 @@ final class UAPM_Cloud_Agent {
                         <button class="button-link-delete" type="submit">Видалити</button>
                     </form></li>
                 <?php endforeach; ?></ul><?php else : ?><p>Поки немає підключених сайтів.</p><?php endif; ?>
+            </div>
+            <div class="uapm-panel" style="max-width:1000px;padding:20px;margin:18px 0">
+                <h2>Тестове завдання</h2>
+                <p>Створи перевірочний запит site_info. Він лише читає назву й адресу вибраного сайту.</p>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <?php wp_nonce_field('uapm_cloud_agent_add_test_task'); ?>
+                    <input type="hidden" name="action" value="uapm_cloud_agent_add_test_task">
+                    <select name="target_site_id">
+                        <option value="main">Основний сайт (цей WordPress)</option>
+                        <?php foreach ($sites as $site_id => $site) : ?>
+                            <?php if (!empty($site['username']) && !empty($site['app_password'])) : ?>
+                                <option value="<?php echo esc_attr($site_id); ?>"><?php echo esc_html($site['label'] . ' — ' . $site['url']); ?></option>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php submit_button('Створити тестове завдання', 'primary', 'submit', false); ?>
+                </form>
             </div>
             <div class="uapm-panel" style="max-width:1000px;padding:20px;margin:18px 0">
                 <h2>Керування чергою</h2>
@@ -424,6 +443,39 @@ final class UAPM_Cloud_Agent {
         }
 
         return new WP_Error('uapm_agent_action_denied', 'Ця дія ще не дозволена. Доступні: site_info, list_posts, list_pages, get_post.');
+    }
+
+    public static function add_test_task() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        check_admin_referer('uapm_cloud_agent_add_test_task');
+
+        $selected = sanitize_key(wp_unslash($_POST['target_site_id'] ?? 'main'));
+        $target = '';
+        if ($selected !== 'main') {
+            $settings = self::settings();
+            $sites = isset($settings['sites']) && is_array($settings['sites']) ? $settings['sites'] : array();
+            if (!isset($sites[$selected]) || empty($sites[$selected]['username']) || empty($sites[$selected]['app_password'])) {
+                wp_die('Вибраний сайт не підключений або не має облікових даних.', 400);
+            }
+            $target = untrailingslashit($sites[$selected]['url']);
+        }
+
+        global $wpdb;
+        $table = $wpdb->prefix . self::TABLE;
+        $now = current_time('mysql');
+        $task = wp_json_encode(array('action' => 'site_info', 'params' => array()));
+        $ok = $wpdb->insert($table, array(
+            'task' => $task,
+            'target' => $target,
+            'status' => 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ), array('%s', '%s', '%s', '%s', '%s'));
+        if (!$ok) { wp_die('Не вдалося додати тестове завдання до черги.', 500); }
+
+        wp_schedule_single_event(time() + 5, 'uapm_cloud_agent_process');
+        wp_safe_redirect(add_query_arg('task_added', '1', admin_url('admin.php?page=uapm-cloud-agent')));
+        exit;
     }
 
     public static function process_now() {
