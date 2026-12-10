@@ -22,6 +22,7 @@ $files = array(
     'class-upb-rest.php',
     'class-upb-freemius.php',
     'class-upb-sms.php',
+    'sms-functions.php',
     'class-upb-devices.php',
     'functions.php',
     'compat.php',
