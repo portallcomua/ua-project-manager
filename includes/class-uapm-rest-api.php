@@ -236,7 +236,7 @@ final class UAPM_REST_API {
         if (self::mobile_table_exists($license_table)) {
             $license_rows = $wpdb->get_results("SELECT * FROM {$license_table} ORDER BY id DESC LIMIT 300", ARRAY_A);
             $service_map = get_option('uapm_paybox_project_map', array());
-            $services = class_exists('\\UAPM\PayBox\\UPB_Services') ? \UAPM\PayBox\\UPB_Services::all() : array();
+            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
             foreach ((array) $license_rows as $license_row) {
                 $service_id = (int) ($license_row['service_id'] ?? 0);
                 $project_id = 0;
@@ -283,8 +283,8 @@ final class UAPM_REST_API {
             }
         }
 
-        $paybox_services = class_exists('\\UAPM\PayBox\\UPB_Services') ? \UAPM\PayBox\\UPB_Services::all() : array();
-        $paybox_options = class_exists('\\UAPM\PayBox\\UPB_Settings') ? \UAPM\PayBox\\UPB_Settings::all() : array();
+        $paybox_services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
+        $paybox_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::all() : array();
         $freemius_enabled = false;
         $konvert_enabled = false;
         foreach ((array) $paybox_services as $service) {
@@ -665,7 +665,7 @@ final class UAPM_REST_API {
         // 5. Pay Box defaults: preserve all existing service credentials and update only shared toggles.
         if (isset($payload['paybox_settings']) && is_array($payload['paybox_settings'])) {
             $pb = $payload['paybox_settings'];
-            $services = class_exists('\\UAPM\PayBox\\UPB_Services') ? \UAPM\PayBox\\UPB_Services::all() : array();
+            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
             foreach ($services as $sid => $service) {
                 $mode = sanitize_key($service['payment_mode'] ?? 'freemius');
                 $want_fs = !empty($pb['freemius_enabled']);
@@ -677,8 +677,8 @@ final class UAPM_REST_API {
                 if (isset($pb['konvert_payee'])) $service['privat_konvert_payee'] = sanitize_text_field($pb['konvert_payee']);
                 $services[$sid] = $service;
             }
-            if (class_exists('\\UAPM\PayBox\\UPB_Services')) update_option('upb_services', $services, false);
-            $pb_options = class_exists('\\UAPM\PayBox\\UPB_Settings') ? \UAPM\PayBox\\UPB_Settings::all() : array();
+            if (class_exists('\\UAPM\\PayBox\\UPB_Services')) update_option('upb_services', $services, false);
+            $pb_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::all() : array();
             $pb_options['privat_default_url'] = esc_url_raw($pb['konvert_default_url'] ?? ($pb_options['privat_default_url'] ?? ''));
             $pb_options['privat_default_payee'] = sanitize_text_field($pb['konvert_payee'] ?? ($pb_options['privat_default_payee'] ?? ''));
             $pb_options['default_currency'] = in_array(($pb['default_currency'] ?? 'UAH'), array('UAH', 'USD', 'EUR'), true) ? $pb['default_currency'] : 'UAH';
