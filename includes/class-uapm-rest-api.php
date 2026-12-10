@@ -17,8 +17,30 @@ final class UAPM_REST_API {
     public static function init() {
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_filter('rest_pre_serve_request', array(__CLASS__, 'mobile_cors_headers'), 15, 4);
+        add_filter('determine_current_user', array(__CLASS__, 'restore_basic_auth_headers'), 5);
         add_action('uapm_cmsfc_cron_step', array(__CLASS__, 'process_mailing_cron'), 10, 1);
         add_action('admin_footer', array(__CLASS__, 'render_mailings_admin_progress'));
+    }
+
+    public static function restore_basic_auth_headers($user_id) {
+        if ($user_id) return $user_id;
+        if (!empty($_SERVER['PHP_AUTH_USER']) && isset($_SERVER['PHP_AUTH_PW'])) return $user_id;
+
+        $header = '';
+        if (!empty($_SERVER['HTTP_AUTHORIZATION'])) {
+            $header = (string) $_SERVER['HTTP_AUTHORIZATION'];
+        } elseif (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+            $header = (string) $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+        }
+        if (stripos($header, 'Basic ') === 0) {
+            $decoded = base64_decode(substr($header, 6), true);
+            if (false !== $decoded && false !== strpos($decoded, ':')) {
+                list($username, $password) = explode(':', $decoded, 2);
+                $_SERVER['PHP_AUTH_USER'] = $username;
+                $_SERVER['PHP_AUTH_PW'] = $password;
+            }
+        }
+        return $user_id;
     }
 
     public static function mobile_cors_headers($served, $result, $request, $server) {
