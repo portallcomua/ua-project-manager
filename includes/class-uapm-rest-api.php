@@ -959,6 +959,12 @@ final class UAPM_REST_API {
         }
 
         @set_time_limit(60);
+        $stale_before = date('Y-m-d H:i:s', strtotime('-15 minutes', current_time('timestamp')));
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$recipients_table} SET status='queued', sent_at=NULL WHERE campaign_id=%d AND status='sending' AND sent_at < %s",
+            $campaign_id,
+            $stale_before
+        ));
         $batch = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM {$recipients_table} WHERE campaign_id=%d AND status='queued' ORDER BY id ASC LIMIT 20",
             $campaign_id
@@ -1000,6 +1006,9 @@ final class UAPM_REST_API {
                 }
             }
 
+            $claimed = $wpdb->update($recipients_table, array('status' => 'sending', 'sent_at' => current_time('mysql')), array('id' => (int) $recipient['id'], 'status' => 'queued'));
+            if (1 !== (int) $claimed) continue;
+
             $source_url = (string) ($recipient['source_url'] ?? '');
             $site = array(
                 'url' => $source_url, 'domain' => (string) wp_parse_url($source_url, PHP_URL_HOST),
@@ -1035,7 +1044,7 @@ final class UAPM_REST_API {
         }
 
         $pending = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM {$recipients_table} WHERE campaign_id=%d AND status='queued'",
+            "SELECT COUNT(*) FROM {$recipients_table} WHERE campaign_id=%d AND status IN ('queued','sending')",
             $campaign_id
         ));
         $done = $pending < 1;
