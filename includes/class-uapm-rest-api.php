@@ -659,14 +659,22 @@ final class UAPM_REST_API {
                     $currency = strtoupper(sanitize_key($ad['currency'] ?? 'UAH'));
                     if (!in_array($currency, array('UAH', 'USD'), true)) $currency = 'UAH';
 
-                    $wpdb->insert($ad_adv, array(
-                        'name' => $adv_name,
-                        'email' => sanitize_email($ad['advertiser_email'] ?? ''),
-                        'website' => $target_url,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ));
-                    $adv_id = (int) $wpdb->insert_id;
+                    $advertiser_email = sanitize_email($ad['advertiser_email'] ?? '');
+                    $adv_id = $advertiser_email ? (int) $wpdb->get_var($wpdb->prepare("SELECT id FROM {$ad_adv} WHERE email=%s ORDER BY id DESC LIMIT 1", $advertiser_email)) : 0;
+                    $created_advertiser = false;
+                    if (!$adv_id) {
+                        $wpdb->insert($ad_adv, array(
+                            'name' => $adv_name,
+                            'email' => $advertiser_email,
+                            'website' => $target_url,
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ));
+                        $adv_id = (int) $wpdb->insert_id;
+                        $created_advertiser = $adv_id > 0;
+                    } else {
+                        $wpdb->update($ad_adv, array('name' => $adv_name, 'website' => $target_url, 'updated_at' => $now), array('id' => $adv_id));
+                    }
                     if ($adv_id > 0) {
                         $block_inserted = $wpdb->insert($ad_blocks, array(
                             'advertiser_id' => $adv_id,
@@ -684,7 +692,7 @@ final class UAPM_REST_API {
                         ));
                         if ($block_inserted) {
                             $applied++;
-                        } else {
+                        } elseif ($created_advertiser) {
                             $wpdb->delete($ad_adv, array('id' => $adv_id));
                         }
                     }
