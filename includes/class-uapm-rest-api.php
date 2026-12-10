@@ -549,7 +549,16 @@ final class UAPM_REST_API {
                 $existing = $uuid ? $wpdb->get_row($wpdb->prepare("SELECT * FROM {$tasks_table} WHERE task_uuid=%s LIMIT 1", $uuid), ARRAY_A) : null;
                 $priority = sanitize_key($t['priority'] ?? 'normal');
                 if (!in_array($priority, array('low', 'normal', 'high', 'urgent'), true)) $priority = 'normal';
-                $deleted_at = !empty($t['deleted_at']) ? sanitize_text_field($t['deleted_at']) : null;
+                $deleted_at = null;
+                if (!empty($t['deleted_at'])) {
+                    $deleted_ts = strtotime((string) $t['deleted_at']);
+                    $deleted_at = $deleted_ts ? wp_date('Y-m-d H:i:s', $deleted_ts) : current_time('mysql');
+                }
+                $due_date = null;
+                if (!empty($t['due_date'])) {
+                    $due_ts = strtotime((string) $t['due_date']);
+                    $due_date = $due_ts ? wp_date('Y-m-d H:i:s', $due_ts) : null;
+                }
                 $fields = array(
                     'project_id' => absint($t['project_id'] ?? 0),
                     'title' => $title,
@@ -558,7 +567,7 @@ final class UAPM_REST_API {
                     'executor' => sanitize_text_field($t['executor'] ?? ''),
                     'status' => $status,
                     'priority' => $priority,
-                    'due_date' => !empty($t['due_date']) ? sanitize_text_field($t['due_date']) : null,
+                    'due_date' => $due_date,
                     'deleted_at' => $deleted_at,
                     'completed_at' => $status === 'completed' ? $now : null,
                     'updated_at' => $now,
