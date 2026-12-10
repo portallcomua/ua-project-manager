@@ -1,3 +1,10 @@
+= 1.2.77 =
+* Connect the installed companion PWA to WordPress REST sync: projects, tasks, advertising, payments, Pay Box preferences, SMS preferences, contact lists and email templates.
+* Add CORS headers for the companion API and WordPress current-user endpoint.
+* Add REST campaign launch/progress endpoints and WP-Cron background delivery with a live admin progress table.
+* Add server-side TurboSMS and SMS-Fly alerts for verified Freemius payments and new Privat Konvert requests; keep API tokens out of the PWA.
+* Preserve Freemius webhook activation and existing per-service payment credentials.
+
 = 1.2.76 =
 * Add a real Pay Box whitelist test against the public PRO status resolver, including legacy `site` parameter compatibility.
 * Keep `domain` as the canonical parameter while accepting legacy `site` clients.
