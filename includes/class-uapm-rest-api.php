@@ -16,6 +16,26 @@ final class UAPM_REST_API {
 
     public static function init() {
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
+        add_filter('rest_pre_serve_request', array(__CLASS__, 'mobile_cors_headers'), 15, 4);
+        add_action('uapm_cmsfc_cron_step', array(__CLASS__, 'process_mailing_cron'), 10, 1);
+    }
+
+    public static function mobile_cors_headers($served, $result, $request, $server) {
+        if (!($request instanceof WP_REST_Request)) return $served;
+        $route = $request->get_route();
+        if (strpos($route, '/uapm/v1/') === 0 || strpos($route, '/wp/v2/users/me') === 0) {
+            if (!headers_sent()) {
+                header('Access-Control-Allow-Origin: *');
+                header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+                header('Access-Control-Allow-Headers: Authorization, Content-Type, X-WP-Nonce');
+            }
+        }
+        return $served;
+    }
+
+    private static function mobile_table_exists($table) {
+        global $wpdb;
+        return $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table;
     }
 
     public static function register_routes() {
@@ -80,6 +100,17 @@ final class UAPM_REST_API {
 
         // Backward-compatible endpoints used by the installed Android app.
         // Keep /mobile/sync unchanged for newer clients.
+        register_rest_route(self::NAMESPACE, '/mailings/launch', array(
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => array(__CLASS__, 'mailings_launch'),
+            'permission_callback' => array(__CLASS__, 'mobile_permissions'),
+        ));
+        register_rest_route(self::NAMESPACE, '/mailings/progress', array(
+            'methods' => WP_REST_Server::READABLE,
+            'callback' => array(__CLASS__, 'mailings_progress'),
+            'permission_callback' => array(__CLASS__, 'mobile_permissions'),
+        ));
+
         register_rest_route(self::NAMESPACE, '/tasks', array(
             array(
                 'methods' => WP_REST_Server::READABLE,
@@ -119,6 +150,8 @@ final class UAPM_REST_API {
                     'version' => (string) ($p->version ?? '1.0.0'),
                     'website_url' => (string) ($p->website_url ?? ''),
                     'wporg_url' => UAPM_Projects::get_meta((int) $p->id, 'wporg_url', ''),
+                    'price' => (string) UAPM_Projects::get_meta((int) $p->id, 'price', ''),
+                    'support_email' => (string) UAPM_Projects::get_meta((int) $p->id, 'support_email', ''),
                     'updated_at' => (string) ($p->updated_at ?? ''),
                 );
             }
@@ -127,7 +160,7 @@ final class UAPM_REST_API {
         $tasks = array();
         $tasks_table = $wpdb->prefix . 'uapm_tasks';
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($tasks_table))) === $tasks_table) {
-            $rows = $wpdb->get_results("SELECT * FROM {$tasks_table} WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 500", ARRAY_A);
+            $rows = $wpdb->get_results("SELECT * FROM {$tasks_table} ORDER BY updated_at DESC LIMIT 500", ARRAY_A);
             foreach ((array) $rows as $row) {
                 $tasks[] = array(
                     'id' => (int) $row['id'],
@@ -138,7 +171,9 @@ final class UAPM_REST_API {
                     'notes' => (string) ($row['notes'] ?? ''),
                     'executor' => (string) ($row['executor'] ?? ''),
                     'status' => (string) ($row['status'] ?? 'pending'),
+                    'priority' => (string) ($row['priority'] ?? 'normal'),
                     'due_date' => (string) ($row['due_date'] ?? ''),
+                    'deleted_at' => !empty($row['deleted_at']) ? (string) $row['deleted_at'] : null,
                     'completed_at' => (string) ($row['completed_at'] ?? ''),
                     'revision' => (int) ($row['revision'] ?? 1),
                     'updated_at' => (string) ($row['updated_at'] ?? ''),
@@ -177,7 +212,11 @@ final class UAPM_REST_API {
             foreach ((array) $rows as $row) {
                 $payments[] = array(
                     'id' => (int) $row['id'],
+                    'source' => 'uapm_payment',
                     'project_id' => (int) ($row['project_id'] ?? 0),
+                    'project_name' => (class_exists('UAPM_Projects') && UAPM_Projects::get((int) ($row['project_id'] ?? 0))) ? (string) UAPM_Projects::get((int) $row['project_id'])->name : '',
+                    'method' => (strpos(strtolower((string) ($row['payment_method'] ?? '')), 'freemius') !== false) ? 'freemius' : ((strpos(strtolower((string) ($row['payment_method'] ?? '')), 'privat') !== false || strpos(strtolower((string) ($row['payment_method'] ?? '')), 'konvert') !== false) ? 'konvert' : 'other'),
+                    'environment' => (string) ($row['environment'] ?? 'production'),
                     'customer_email' => (string) ($row['customer_email'] ?? ''),
                     'activation_target' => (string) ($row['activation_target'] ?? ''),
                     'activation_type' => (string) ($row['activation_type'] ?? 'domain'),
@@ -187,6 +226,41 @@ final class UAPM_REST_API {
                     'payment_status' => (string) ($row['payment_status'] ?? 'pending'),
                     'activation_status' => (string) ($row['activation_status'] ?? 'pending'),
                     'updated_at' => (string) ($row['updated_at'] ?? ''),
+                );
+            }
+        }
+
+        // Freemius licenses are read-only webhook records; source prevents ID collisions.
+        $license_table = $wpdb->prefix . 'upb_licenses';
+        if (self::mobile_table_exists($license_table)) {
+            $license_rows = $wpdb->get_results("SELECT * FROM {$license_table} ORDER BY id DESC LIMIT 300", ARRAY_A);
+            $service_map = get_option('uapm_paybox_project_map', array());
+            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \\UAPM\\PayBox\\UPB_Services::all() : array();
+            foreach ((array) $license_rows as $license_row) {
+                $service_id = (int) ($license_row['service_id'] ?? 0);
+                $project_id = 0;
+                foreach ((array) $service_map as $mapped_project => $mapped_service) {
+                    if ((int) $mapped_service === $service_id) { $project_id = (int) $mapped_project; break; }
+                }
+                $service = $services[$service_id] ?? array();
+                $license_status = (string) ($license_row['status'] ?? 'active');
+                $amount = (string) ($license_row['payment_amount'] ?? '0');
+                $payments[] = array(
+                    'id' => (int) $license_row['id'],
+                    'source' => 'upb_license',
+                    'project_id' => $project_id,
+                    'project_name' => (string) ($service['name'] ?? ''),
+                    'method' => 'freemius',
+                    'customer_email' => (string) ($license_row['email'] ?? ''),
+                    'activation_target' => (string) ($license_row['email'] ?? ''),
+                    'activation_type' => 'email',
+                    'amount' => $amount,
+                    'received_amount' => $amount,
+                    'currency' => (string) ($license_row['payment_currency'] ?? 'USD'),
+                    'payment_status' => ($license_status === 'active' && (float) $amount > 0) ? 'paid' : (($license_status === 'revoked') ? 'refunded' : 'pending'),
+                    'activation_status' => in_array($license_status, array('active', 'revoked'), true) ? $license_status : 'pending',
+                    'environment' => (string) ($license_row['environment'] ?? 'production'),
+                    'updated_at' => (string) ($license_row['updated_at'] ?? ''),
                 );
             }
         }
@@ -208,6 +282,52 @@ final class UAPM_REST_API {
             }
         }
 
+        $paybox_services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \\UAPM\\PayBox\\UPB_Services::all() : array();
+        $paybox_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \\UAPM\\PayBox\\UPB_Settings::all() : array();
+        $freemius_enabled = false;
+        $konvert_enabled = false;
+        foreach ((array) $paybox_services as $service) {
+            $mode = (string) ($service['payment_mode'] ?? 'freemius');
+            if (in_array($mode, array('freemius', 'both'), true)) $freemius_enabled = true;
+            if (!empty($service['privat_konvert_enabled']) || in_array($mode, array('privat', 'both'), true)) $konvert_enabled = true;
+        }
+
+        $contact_lists = array();
+        $lists_table = $wpdb->prefix . 'cmsfc_lists';
+        if (self::mobile_table_exists($lists_table)) {
+            $list_rows = $wpdb->get_results("SELECT id,name,domain,emails_found,status,updated_at FROM {$lists_table} ORDER BY id DESC LIMIT 300", ARRAY_A);
+            foreach ((array) $list_rows as $row) $contact_lists[] = array(
+                'id' => (int) $row['id'], 'name' => (string) $row['name'], 'domain' => (string) $row['domain'],
+                'emails_found' => (int) $row['emails_found'], 'status' => (string) $row['status'], 'updated_at' => (string) $row['updated_at'],
+            );
+        }
+
+        $mailing_campaigns = array();
+        $campaigns_table = $wpdb->prefix . 'cmsfc_campaigns';
+        $recipients_table = $wpdb->prefix . 'cmsfc_recipients';
+        $templates_table = $wpdb->prefix . 'cmsf_templates';
+        if (self::mobile_table_exists($campaigns_table) && self::mobile_table_exists($recipients_table)) {
+            $template_join = self::mobile_table_exists($templates_table) ? "LEFT JOIN {$templates_table} t ON t.id=c.template_id" : '';
+            $template_name = self::mobile_table_exists($templates_table) ? 't.name' : "''";
+            $rows = $wpdb->get_results("SELECT c.*, l.name AS list_name, {$template_name} AS template_name, (SELECT COUNT(*) FROM {$recipients_table} r WHERE r.campaign_id=c.id) AS total FROM {$campaigns_table} c LEFT JOIN {$lists_table} l ON l.id=c.list_id {$template_join} ORDER BY c.id DESC LIMIT 50", ARRAY_A);
+            $errors = get_option('uapm_cmsfc_campaign_errors', array());
+            foreach ((array) $rows as $row) $mailing_campaigns[] = array(
+                'id' => (int) $row['id'], 'name' => (string) $row['name'], 'list_id' => (int) $row['list_id'],
+                'list_name' => (string) ($row['list_name'] ?? ''), 'template_id' => (int) $row['template_id'],
+                'template_name' => (string) ($row['template_name'] ?? ''), 'status' => (string) (($row['status'] ?? '') === 'done' ? 'completed' : ($row['status'] ?? 'queued')),
+                'total' => (int) ($row['total'] ?? 0), 'sent' => (int) ($row['sent'] ?? 0), 'failed' => (int) ($row['failed'] ?? 0),
+                'error_message' => (string) ($errors[(int) $row['id']] ?? ''), 'created_at' => (string) ($row['created_at'] ?? ''), 'updated_at' => (string) ($row['updated_at'] ?? ''),
+            );
+        }
+
+        $sms = get_option('uapm_sms_settings', array());
+        if (!is_array($sms)) $sms = array();
+        $sms_settings = array(
+            'enabled' => !empty($sms['enabled']), 'provider' => sanitize_key($sms['provider'] ?? 'turbosms'),
+            'senderName' => sanitize_text_field($sms['senderName'] ?? ''), 'phones' => array_slice(array_values(array_filter(array_map('sanitize_text_field', (array) ($sms['phones'] ?? array())))), 0, 5),
+            'notifyFreemius' => !empty($sms['notifyFreemius']), 'notifyKonvert' => !empty($sms['notifyKonvert']),
+        );
+
         return array(
             'success' => true,
             'server_time' => current_time('mysql'),
@@ -215,6 +335,17 @@ final class UAPM_REST_API {
             'tasks' => $tasks,
             'advertising' => $advertising,
             'payments' => $payments,
+            'paybox_settings' => array(
+                'freemius_enabled' => $freemius_enabled,
+                'konvert_enabled' => $konvert_enabled,
+                'konvert_default_url' => (string) ($paybox_options['privat_default_url'] ?? ''),
+                'konvert_payee' => (string) ($paybox_options['privat_default_payee'] ?? ''),
+                'default_currency' => (string) ($paybox_options['default_currency'] ?? 'UAH'),
+                'updated_at' => current_time('mysql'),
+            ),
+            'sms_settings' => $sms_settings,
+            'contact_lists' => $contact_lists,
+            'mailing_campaigns' => $mailing_campaigns,
             'email_templates' => $templates,
         );
     }
@@ -360,12 +491,21 @@ final class UAPM_REST_API {
                     'version' => sanitize_text_field($p['version'] ?? '1.0.0'),
                     'website_url' => esc_url_raw($p['website_url'] ?? ''),
                 );
+                $saved_project_id = 0;
                 if ($pid > 0 && UAPM_Projects::get($pid)) {
-                    UAPM_Projects::update($pid, $data);
-                    $applied++;
+                    $saved = UAPM_Projects::update($pid, $data);
+                    if (!is_wp_error($saved)) $saved_project_id = $pid;
                 } else {
                     $created = UAPM_Projects::create($data + array('author' => 'UAServer'));
-                    if (!is_wp_error($created)) $applied++;
+                    if (!is_wp_error($created)) $saved_project_id = absint($created);
+                }
+                if ($saved_project_id) {
+                    if (method_exists('UAPM_Projects', 'save_meta')) {
+                        UAPM_Projects::save_meta($saved_project_id, 'price', sanitize_text_field($p['price'] ?? ''));
+                        UAPM_Projects::save_meta($saved_project_id, 'support_email', sanitize_email($p['support_email'] ?? ''));
+                        UAPM_Projects::save_meta($saved_project_id, 'wporg_url', esc_url_raw($p['wporg_url'] ?? ''));
+                    }
+                    $applied++;
                 }
             }
         }
@@ -380,6 +520,9 @@ final class UAPM_REST_API {
                 if ($title === '') continue;
                 $status = in_array($t['status'] ?? 'pending', array('pending', 'in_progress', 'completed'), true) ? $t['status'] : 'pending';
                 $existing = $uuid ? $wpdb->get_row($wpdb->prepare("SELECT * FROM {$tasks_table} WHERE task_uuid=%s LIMIT 1", $uuid), ARRAY_A) : null;
+                $priority = sanitize_key($t['priority'] ?? 'normal');
+                if (!in_array($priority, array('low', 'normal', 'high', 'urgent'), true)) $priority = 'normal';
+                $deleted_at = !empty($t['deleted_at']) ? sanitize_text_field($t['deleted_at']) : null;
                 $fields = array(
                     'project_id' => absint($t['project_id'] ?? 0),
                     'title' => $title,
@@ -387,6 +530,9 @@ final class UAPM_REST_API {
                     'notes' => sanitize_textarea_field($t['notes'] ?? ''),
                     'executor' => sanitize_text_field($t['executor'] ?? ''),
                     'status' => $status,
+                    'priority' => $priority,
+                    'due_date' => !empty($t['due_date']) ? sanitize_text_field($t['due_date']) : null,
+                    'deleted_at' => $deleted_at,
                     'completed_at' => $status === 'completed' ? $now : null,
                     'updated_at' => $now,
                 );
@@ -400,8 +546,10 @@ final class UAPM_REST_API {
                     $fields['revision'] = 1;
                     $fields['created_by'] = get_current_user_id();
                     $fields['created_at'] = $now;
+                    $fields['assigned_user_id'] = 0;
+                    $fields['device_id'] = '';
                     $wpdb->insert($tasks_table, $fields);
-                    $applied++;
+                    if ($wpdb->insert_id) $applied++;
                 }
             }
         }
@@ -419,7 +567,11 @@ final class UAPM_REST_API {
                     $wpdb->update($ad_blocks, array(
                         'target_url' => $target_url,
                         'banner_image' => esc_url_raw($ad['banner_image'] ?? ''),
+                        'banner_html' => wp_kses_post($ad['banner_html'] ?? ''),
                         'monthly_price' => (float) ($ad['monthly_price'] ?? 0),
+                        'currency' => sanitize_text_field($ad['currency'] ?? 'UAH'),
+                        'start_date' => !empty($ad['start_date']) ? sanitize_text_field($ad['start_date']) : null,
+                        'end_date' => !empty($ad['end_date']) ? sanitize_text_field($ad['end_date']) : null,
                         'status' => sanitize_key($ad['status'] ?? 'active'),
                         'updated_at' => $now,
                     ), array('id' => $bid));
@@ -438,10 +590,11 @@ final class UAPM_REST_API {
                             'advertiser_id' => $adv_id,
                             'target_url' => $target_url,
                             'banner_image' => esc_url_raw($ad['banner_image'] ?? ''),
+                            'banner_html' => wp_kses_post($ad['banner_html'] ?? ''),
                             'monthly_price' => (float) ($ad['monthly_price'] ?? 0),
                             'currency' => sanitize_text_field($ad['currency'] ?? 'UAH'),
-                            'start_date' => gmdate('Y-m-d'),
-                            'end_date' => gmdate('Y-m-d', strtotime('+30 days')),
+                            'start_date' => !empty($ad['start_date']) ? sanitize_text_field($ad['start_date']) : gmdate('Y-m-d'),
+                            'end_date' => !empty($ad['end_date']) ? sanitize_text_field($ad['end_date']) : gmdate('Y-m-d', strtotime('+30 days')),
                             'status' => sanitize_key($ad['status'] ?? 'active'),
                             'created_at' => $now,
                             'updated_at' => $now,
@@ -458,6 +611,12 @@ final class UAPM_REST_API {
             foreach ($payload['payments'] as $pay) {
                 if (!is_array($pay)) continue;
                 $pay_id = absint($pay['server_id'] ?? $pay['id'] ?? 0);
+                $pay_source = sanitize_key($pay['source'] ?? 'uapm_payment');
+                if ($pay_source === 'upb_license') {
+                    // Freemius license state is controlled only by its signed webhook.
+                    $conflicts[] = array('source' => 'upb_license', 'id' => $pay_id, 'message' => 'Freemius records are read-only in the companion app.');
+                    continue;
+                }
                 if ($pay_id > 0) {
                     $want_act = sanitize_key($pay['activation_status'] ?? '');
                     if ($want_act === 'active' && class_exists('UAPM_Payments')) {
@@ -492,7 +651,49 @@ final class UAPM_REST_API {
             }
         }
 
-        // 5. Email templates
+        // 5. Pay Box defaults: preserve all existing service credentials and update only shared toggles.
+        if (isset($payload['paybox_settings']) && is_array($payload['paybox_settings'])) {
+            $pb = $payload['paybox_settings'];
+            $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \\UAPM\\PayBox\\UPB_Services::all() : array();
+            foreach ($services as $sid => $service) {
+                $mode = sanitize_key($service['payment_mode'] ?? 'freemius');
+                $want_fs = !empty($pb['freemius_enabled']);
+                $want_pk = !empty($pb['konvert_enabled']);
+                $service['payment_mode'] = ($want_fs && $want_pk) ? 'both' : ($want_pk ? 'privat' : 'freemius');
+                $service['privat_konvert_enabled'] = $want_pk ? 1 : 0;
+                if (isset($pb['konvert_default_url'])) $service['privat_konvert_url'] = esc_url_raw($pb['konvert_default_url']);
+                if (isset($pb['konvert_payee'])) $service['privat_konvert_payee'] = sanitize_text_field($pb['konvert_payee']);
+                $services[$sid] = $service;
+            }
+            if (class_exists('\\UAPM\\PayBox\\UPB_Services')) update_option('upb_services', $services, false);
+            $pb_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \\UAPM\\PayBox\\UPB_Settings::all() : array();
+            $pb_options['privat_default_url'] = esc_url_raw($pb['konvert_default_url'] ?? ($pb_options['privat_default_url'] ?? ''));
+            $pb_options['privat_default_payee'] = sanitize_text_field($pb['konvert_payee'] ?? ($pb_options['privat_default_payee'] ?? ''));
+            $pb_options['default_currency'] = in_array(($pb['default_currency'] ?? 'UAH'), array('UAH', 'USD', 'EUR'), true) ? $pb['default_currency'] : 'UAH';
+            update_option('upb_settings', $pb_options, false);
+            $applied++;
+        }
+
+        // 6. SMS preferences only; the private API token is never accepted from or returned to REST.
+        if (isset($payload['sms_settings']) && is_array($payload['sms_settings'])) {
+            $sms = $payload['sms_settings'];
+            $provider = sanitize_key($sms['provider'] ?? 'turbosms');
+            if (!in_array($provider, array('turbosms', 'smsfly'), true)) $provider = 'turbosms';
+            $phones = array_slice(array_values(array_filter(array_map(function($phone) {
+                return preg_replace('/[^0-9]/', '', (string) $phone);
+            }, (array) ($sms['phones'] ?? array())))), 0, 5);
+            update_option('uapm_sms_settings', array(
+                'enabled' => !empty($sms['enabled']) ? 1 : 0,
+                'provider' => $provider,
+                'senderName' => sanitize_text_field($sms['senderName'] ?? ''),
+                'phones' => $phones,
+                'notifyFreemius' => !empty($sms['notifyFreemius']) ? 1 : 0,
+                'notifyKonvert' => !empty($sms['notifyKonvert']) ? 1 : 0,
+            ), false);
+            $applied++;
+        }
+
+        // 7. Email templates
         $tpl_table = $wpdb->prefix . 'cmsf_templates';
         if (!empty($payload['email_templates']) && is_array($payload['email_templates']) && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($tpl_table))) === $tpl_table) {
             foreach ($payload['email_templates'] as $tpl) {
@@ -523,6 +724,230 @@ final class UAPM_REST_API {
         $resp['applied'] = $applied;
         $resp['conflicts'] = $conflicts;
         return rest_ensure_response($resp);
+    }
+
+    public static function mailings_launch($request) {
+        global $wpdb;
+        $payload = $request->get_json_params();
+        $campaigns = isset($payload['campaigns']) && is_array($payload['campaigns']) ? $payload['campaigns'] : array();
+        if (!$campaigns) return new WP_Error('uapm_mailing_empty', 'Немає кампаній для запуску.', array('status' => 400));
+
+        $lists = $wpdb->prefix . 'cmsfc_lists';
+        $contacts = $wpdb->prefix . 'cmsfc_contacts';
+        $blacklist = $wpdb->prefix . 'cmsfc_blacklist';
+        $campaign_table = $wpdb->prefix . 'cmsfc_campaigns';
+        $recipients = $wpdb->prefix . 'cmsfc_recipients';
+        $templates = $wpdb->prefix . 'cmsf_templates';
+        foreach (array($lists, $contacts, $blacklist, $campaign_table, $recipients, $templates) as $table) {
+            if (!self::mobile_table_exists($table)) return new WP_Error('uapm_mailing_tables', 'Таблиці Web Finder для розсилок недоступні.', array('status' => 503));
+        }
+
+        $local_map = get_option('uapm_cmsfc_local_campaign_map', array());
+        if (!is_array($local_map)) $local_map = array();
+        $errors = get_option('uapm_cmsfc_campaign_errors', array());
+        if (!is_array($errors)) $errors = array();
+        $result = array();
+
+        foreach ($campaigns as $item) {
+            if (!is_array($item)) continue;
+            $local_id = sanitize_text_field($item['local_id'] ?? '');
+            if ($local_id !== '' && !empty($local_map[$local_id])) {
+                $existing_id = absint($local_map[$local_id]);
+                $result[] = array('id' => $existing_id, 'local_id' => $local_id);
+                continue;
+            }
+
+            $list_id = absint($item['list_id'] ?? 0);
+            $template_id = absint($item['template_id'] ?? 0);
+            $list = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$lists} WHERE id=%d", $list_id), ARRAY_A);
+            $template = function_exists('cmsf_template_get') ? cmsf_template_get($template_id) : null;
+            if (!$list || !$template) {
+                $errors[0] = 'Список або шаблон не знайдено.';
+                continue;
+            }
+
+            $name = sanitize_text_field($item['name'] ?? '');
+            if ($name === '') $name = sanitize_text_field($list['domain'] . ' — ' . ($template['name'] ?? 'Розсилка'));
+            $now = current_time('mysql');
+            $inserted = $wpdb->insert($campaign_table, array(
+                'list_id' => $list_id,
+                'template_id' => $template_id,
+                'name' => $name,
+                'status' => 'running',
+                'sent' => 0,
+                'failed' => 0,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ));
+            $campaign_id = (int) $wpdb->insert_id;
+            if (!$inserted || !$campaign_id) continue;
+
+            $rows = $wpdb->get_results($wpdb->prepare(
+                "SELECT c.email,c.source_url FROM {$contacts} c LEFT JOIN {$blacklist} b ON b.email=c.email WHERE c.list_id=%d AND b.id IS NULL ORDER BY c.id ASC",
+                $list_id
+            ), ARRAY_A);
+            $added = 0;
+            foreach ((array) $rows as $row) {
+                $email = sanitize_email($row['email'] ?? '');
+                if (!is_email($email)) continue;
+                $token = function_exists('cmsf_contact_make_token') ? cmsf_contact_make_token() : wp_generate_password(32, false, false);
+                $ok = $wpdb->insert($recipients, array(
+                    'campaign_id' => $campaign_id,
+                    'email' => $email,
+                    'token' => $token,
+                    'source_url' => esc_url_raw($row['source_url'] ?? ''),
+                    'status' => 'queued',
+                    'created_at' => $now,
+                ));
+                if ($ok) $added++;
+            }
+
+            if ($added < 1) {
+                $wpdb->update($campaign_table, array('status' => 'failed', 'updated_at' => $now), array('id' => $campaign_id));
+                $errors[$campaign_id] = 'У списку немає активних адрес поза чорним списком.';
+            } else {
+                if ($local_id !== '') $local_map[$local_id] = $campaign_id;
+                if (!wp_next_scheduled('uapm_cmsfc_cron_step', array($campaign_id))) {
+                    wp_schedule_single_event(time() + 3, 'uapm_cmsfc_cron_step', array($campaign_id));
+                }
+            }
+            $result[] = array('id' => $campaign_id, 'local_id' => $local_id);
+        }
+
+        update_option('uapm_cmsfc_local_campaign_map', $local_map, false);
+        update_option('uapm_cmsfc_campaign_errors', $errors, false);
+        if (function_exists('spawn_cron')) spawn_cron(time());
+        return rest_ensure_response(array('success' => true, 'campaigns' => $result, 'message' => 'Кампанії додано до черги.'));
+    }
+
+    public static function mailings_progress($request) {
+        global $wpdb;
+        $campaign_table = $wpdb->prefix . 'cmsfc_campaigns';
+        $lists = $wpdb->prefix . 'cmsfc_lists';
+        $recipients = $wpdb->prefix . 'cmsfc_recipients';
+        $templates = $wpdb->prefix . 'cmsf_templates';
+        if (!self::mobile_table_exists($campaign_table) || !self::mobile_table_exists($recipients)) {
+            return rest_ensure_response(array('success' => true, 'campaigns' => array()));
+        }
+        $has_lists = self::mobile_table_exists($lists);
+        $has_templates = self::mobile_table_exists($templates);
+        $list_join = $has_lists ? "LEFT JOIN {$lists} l ON l.id=c.list_id" : '';
+        $template_join = $has_templates ? "LEFT JOIN {$templates} t ON t.id=c.template_id" : '';
+        $list_name = $has_lists ? 'l.name' : "''";
+        $template_name = $has_templates ? 't.name' : "''";
+        $rows = $wpdb->get_results("SELECT c.*, {$list_name} AS list_name, {$template_name} AS template_name, (SELECT COUNT(*) FROM {$recipients} r WHERE r.campaign_id=c.id) AS total FROM {$campaign_table} c {$list_join} {$template_join} ORDER BY c.id DESC LIMIT 50", ARRAY_A);
+        $errors = get_option('uapm_cmsfc_campaign_errors', array());
+        $out = array();
+        foreach ((array) $rows as $row) {
+            $status = (string) ($row['status'] ?? 'queued');
+            if ($status === 'done') $status = 'completed';
+            $out[] = array(
+                'id' => (int) $row['id'], 'name' => (string) $row['name'],
+                'list_id' => (int) $row['list_id'], 'list_name' => (string) ($row['list_name'] ?? ''),
+                'template_id' => (int) $row['template_id'], 'template_name' => (string) ($row['template_name'] ?? ''),
+                'status' => $status, 'total' => (int) ($row['total'] ?? 0),
+                'sent' => (int) ($row['sent'] ?? 0), 'failed' => (int) ($row['failed'] ?? 0),
+                'error_message' => (string) ($errors[(int) $row['id']] ?? ''),
+                'created_at' => (string) ($row['created_at'] ?? ''), 'updated_at' => (string) ($row['updated_at'] ?? ''),
+            );
+        }
+        return rest_ensure_response(array('success' => true, 'campaigns' => $out));
+    }
+
+    public static function process_mailing_cron($campaign_id) {
+        global $wpdb;
+        $campaign_id = absint($campaign_id);
+        $campaign_table = $wpdb->prefix . 'cmsfc_campaigns';
+        $recipients_table = $wpdb->prefix . 'cmsfc_recipients';
+        if (!$campaign_id || !self::mobile_table_exists($campaign_table) || !self::mobile_table_exists($recipients_table)) return;
+
+        $campaign = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$campaign_table} WHERE id=%d", $campaign_id), ARRAY_A);
+        if (!$campaign || in_array((string) $campaign['status'], array('done', 'failed', 'cancelled'), true)) return;
+        if (!function_exists('cmsf_template_get') || !function_exists('cmsf_render') || !function_exists('cmsf_mail_headers')) return;
+        $template = cmsf_template_get((int) $campaign['template_id']);
+        if (!$template) {
+            $wpdb->update($campaign_table, array('status' => 'failed', 'updated_at' => current_time('mysql')), array('id' => $campaign_id));
+            $errors = get_option('uapm_cmsfc_campaign_errors', array());
+            $errors[$campaign_id] = 'Шаблон розсилки не знайдено.';
+            update_option('uapm_cmsfc_campaign_errors', $errors, false);
+            return;
+        }
+
+        @set_time_limit(60);
+        $batch = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$recipients_table} WHERE campaign_id=%d AND status='queued' ORDER BY id ASC LIMIT 20",
+            $campaign_id
+        ), ARRAY_A);
+        $sent = (int) ($campaign['sent'] ?? 0);
+        $failed = (int) ($campaign['failed'] ?? 0);
+
+        foreach ((array) $batch as $recipient) {
+            $email = sanitize_email($recipient['email'] ?? '');
+            if (!is_email($email) || (function_exists('cmsf_contact_is_blocked') && cmsf_contact_is_blocked($email))) {
+                $wpdb->update($recipients_table, array('status' => 'blocked', 'error' => 'Адреса заблокована або некоректна'), array('id' => (int) $recipient['id']));
+                $failed++;
+                continue;
+            }
+
+            if (function_exists('cmsf_rate_limit_check')) {
+                $limit = cmsf_rate_limit_check();
+                if (is_wp_error($limit)) {
+                    if (!wp_next_scheduled('uapm_cmsfc_cron_step', array($campaign_id))) wp_schedule_single_event(time() + 60, 'uapm_cmsfc_cron_step', array($campaign_id));
+                    $wpdb->update($campaign_table, array('sent' => $sent, 'failed' => $failed, 'status' => 'running', 'updated_at' => current_time('mysql')), array('id' => $campaign_id));
+                    if (function_exists('spawn_cron')) spawn_cron(time());
+                    return;
+                }
+            }
+
+            $source_url = (string) ($recipient['source_url'] ?? '');
+            $site = array(
+                'url' => $source_url, 'domain' => (string) wp_parse_url($source_url, PHP_URL_HOST),
+                'title' => '', 'cms' => '', 'version' => '', 'latest' => '', 'email' => $email,
+            );
+            $subject = preg_replace('/[\r\n]+/', ' ', cmsf_render((string) ($template['subject'] ?? ''), $site));
+            $body = cmsf_render((string) ($template['body'] ?? ''), $site, !empty($template['is_html']));
+            $token = (string) ($recipient['token'] ?? '');
+            $unsubscribe = function_exists('cmsf_contact_unsubscribe_url') ? cmsf_contact_unsubscribe_url($token) : '';
+            if ($unsubscribe !== '') {
+                if (!empty($template['is_html'])) {
+                    $body .= '<p style="font-size:12px;color:#777;margin-top:25px"><a href="' . esc_url($unsubscribe) . '">Відписатися від розсилки</a></p>';
+                } else {
+                    $body .= "\n\nВідписатися від розсилки:\n" . $unsubscribe;
+                }
+            }
+
+            $GLOBALS['cmsfc_last_mail_error'] = '';
+            $error_callback = function($wp_error) {
+                if (is_wp_error($wp_error)) $GLOBALS['cmsfc_last_mail_error'] = $wp_error->get_error_message();
+            };
+            add_action('wp_mail_failed', $error_callback);
+            $ok = (bool) wp_mail($email, $subject, $body, cmsf_mail_headers(!empty($template['is_html'])));
+            remove_action('wp_mail_failed', $error_callback);
+            if ($ok && function_exists('cmsf_rate_limit_record')) cmsf_rate_limit_record(1);
+
+            $wpdb->update($recipients_table, array(
+                'status' => $ok ? 'sent' : 'failed',
+                'error' => $ok ? '' : substr((string) ($GLOBALS['cmsfc_last_mail_error'] ?: 'Помилка wp_mail'), 0, 250),
+                'sent_at' => current_time('mysql'),
+            ), array('id' => (int) $recipient['id']));
+            if ($ok) $sent++; else $failed++;
+        }
+
+        $pending = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$recipients_table} WHERE campaign_id=%d AND status='queued'",
+            $campaign_id
+        ));
+        $done = $pending < 1;
+        $wpdb->update($campaign_table, array(
+            'sent' => $sent, 'failed' => $failed,
+            'status' => $done ? 'done' : 'running',
+            'updated_at' => current_time('mysql'),
+        ), array('id' => $campaign_id));
+
+        if (!$done && !wp_next_scheduled('uapm_cmsfc_cron_step', array($campaign_id))) {
+            wp_schedule_single_event(time() + 20, 'uapm_cmsfc_cron_step', array($campaign_id));
+            if (function_exists('spawn_cron')) spawn_cron(time());
+        }
     }
 
     public static function status() {
