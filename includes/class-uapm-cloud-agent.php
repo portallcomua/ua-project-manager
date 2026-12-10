@@ -432,7 +432,10 @@ final class UAPM_Cloud_Agent {
         if (strtoupper($method) === 'GET') {
             $request->set_query_params(is_array($data) ? $data : array());
         } else {
-            $request->set_body_params(is_array($data) ? $data : array());
+            $body = is_array($data) ? $data : array();
+            $request->set_header('content-type', 'application/json');
+            $request->set_body(wp_json_encode($body));
+            $request->set_body_params($body);
         }
         $response = rest_do_request($request);
         if (is_wp_error($response)) { return $response; }
