@@ -18,6 +18,7 @@ final class UAPM_REST_API {
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_filter('rest_pre_serve_request', array(__CLASS__, 'mobile_cors_headers'), 15, 4);
         add_action('uapm_cmsfc_cron_step', array(__CLASS__, 'process_mailing_cron'), 10, 1);
+        add_action('admin_footer', array(__CLASS__, 'render_mailings_admin_progress'));
     }
 
     public static function mobile_cors_headers($served, $result, $request, $server) {
@@ -579,6 +580,12 @@ final class UAPM_REST_API {
                         'status' => sanitize_key($ad['status'] ?? 'active'),
                         'updated_at' => $now,
                     ), array('id' => $bid));
+                    if (!empty($ad['advertiser_email'])) {
+                        $advertiser_id = (int) $wpdb->get_var($wpdb->prepare("SELECT advertiser_id FROM {$ad_blocks} WHERE id=%d", $bid));
+                        if ($advertiser_id > 0 && self::mobile_table_exists($ad_adv)) {
+                            $wpdb->update($ad_adv, array('email' => sanitize_email($ad['advertiser_email'])), array('id' => $advertiser_id));
+                        }
+                    }
                     $applied++;
                 } elseif ($adv_name !== '') {
                     $wpdb->insert($ad_adv, array(
@@ -664,6 +671,7 @@ final class UAPM_REST_API {
                 $want_fs = !empty($pb['freemius_enabled']);
                 $want_pk = !empty($pb['konvert_enabled']);
                 $service['payment_mode'] = ($want_fs && $want_pk) ? 'both' : ($want_pk ? 'privat' : 'freemius');
+                $service['enabled'] = ($want_fs || $want_pk) ? 1 : 0;
                 $service['privat_konvert_enabled'] = $want_pk ? 1 : 0;
                 if (isset($pb['konvert_default_url'])) $service['privat_konvert_url'] = esc_url_raw($pb['konvert_default_url']);
                 if (isset($pb['konvert_payee'])) $service['privat_konvert_payee'] = sanitize_text_field($pb['konvert_payee']);
@@ -856,6 +864,80 @@ final class UAPM_REST_API {
             );
         }
         return rest_ensure_response(array('success' => true, 'campaigns' => $out));
+    }
+
+    public static function render_mailings_admin_progress() {
+        if (!is_admin() || !current_user_can('uapm_manage_projects') || sanitize_key($_GET['page'] ?? '') !== 'uapm-finder-contacts') return;
+        $endpoint = esc_url_raw(rest_url(self::NAMESPACE . '/mailings/progress'));
+        $nonce = wp_create_nonce('wp_rest');
+        ?>
+        <div class="wrap" id="uapm-mobile-mailings-progress" style="margin-top:24px">
+            <h2>Стан розсилок із мобільного додатка</h2>
+            <p class="description">Прогрес оновлюється автоматично кожні 5 секунд, поки є активні кампанії.</p>
+            <table class="widefat striped">
+                <thead><tr><th>Статус</th><th>Назва розсилки</th><th>Дата запуску</th><th>Список</th><th>Шаблон</th><th>Прогрес</th></tr></thead>
+                <tbody id="uapm-mobile-mailings-rows"><tr><td colspan="6">Завантаження…</td></tr></tbody>
+            </table>
+        </div>
+        <style>
+            #uapm-mobile-mailings-progress .uapm-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:middle}
+            #uapm-mobile-mailings-progress .uapm-dot--running,#uapm-mobile-mailings-progress .uapm-dot--queued{background:#eab308;animation:uapmMailPulse 1.2s infinite}
+            #uapm-mobile-mailings-progress .uapm-dot--completed{background:#16a34a}
+            #uapm-mobile-mailings-progress .uapm-dot--failed{background:#dc2626}
+            @keyframes uapmMailPulse{50%{opacity:.3}}
+            #uapm-mobile-mailings-progress .uapm-progress{height:8px;background:#e5e7eb;border-radius:8px;overflow:hidden;min-width:110px}
+            #uapm-mobile-mailings-progress .uapm-progress span{display:block;height:100%;background:#16a34a}
+        </style>
+        <script>
+        (function(){
+            const box=document.getElementById('uapm-mobile-mailings-progress');
+            if(!box)return;
+            const body=document.getElementById('uapm-mobile-mailings-rows');
+            const url=<?php echo wp_json_encode($endpoint); ?>;
+            const nonce=<?php echo wp_json_encode($nonce); ?>;
+            let timer=null;
+            function cell(tr,value){const td=document.createElement('td');td.textContent=value||'—';tr.appendChild(td);return td;}
+            async function refresh(){
+                try{
+                    const response=await fetch(url,{headers:{'X-WP-Nonce':nonce,'Accept':'application/json'},credentials:'same-origin'});
+                    if(!response.ok)throw new Error('HTTP '+response.status);
+                    const data=await response.json();
+                    const campaigns=Array.isArray(data.campaigns)?data.campaigns:[];
+                    body.replaceChildren();
+                    if(!campaigns.length){const tr=document.createElement('tr');cell(tr,'Кампаній поки немає.');tr.firstChild.colSpan=6;body.appendChild(tr);}
+                    let active=false;
+                    campaigns.forEach(c=>{
+                        const tr=document.createElement('tr');
+                        const status=String(c.status||'queued');
+                        if(status==='running'||status==='queued')active=true;
+                        const statusCell=document.createElement('td');
+                        const dot=document.createElement('span');dot.className='uapm-dot uapm-dot--'+status;statusCell.appendChild(dot);
+                        statusCell.appendChild(document.createTextNode(status==='completed'?'Завершено':status==='failed'?'Помилка':status==='running'?'Виконується':'У черзі'));
+                        tr.appendChild(statusCell);
+                        cell(tr,c.name);
+                        cell(tr,c.created_at);
+                        cell(tr,c.list_name);
+                        cell(tr,c.template_name);
+                        const progress=document.createElement('td');
+                        const total=Math.max(0,Number(c.total||0)),sent=Math.max(0,Number(c.sent||0)),failed=Math.max(0,Number(c.failed||0));
+                        const percent=total?Math.min(100,Math.round((sent+failed)*100/total)):0;
+                        const bar=document.createElement('div');bar.className='uapm-progress';
+                        const fill=document.createElement('span');fill.style.width=percent+'%';bar.appendChild(fill);
+                        progress.appendChild(bar);
+                        const label=document.createElement('small');label.textContent=sent+' / '+total+' надіслано · помилок: '+failed;progress.appendChild(label);
+                        if(c.error_message){const error=document.createElement('div');error.textContent=String(c.error_message);error.style.color='#b91c1c';progress.appendChild(error);}
+                        tr.appendChild(progress);body.appendChild(tr);
+                    });
+                    if(active&&!timer)timer=window.setInterval(refresh,5000);
+                    if(!active&&timer){window.clearInterval(timer);timer=null;}
+                }catch(e){
+                    if(!body.children.length){const tr=document.createElement('tr');cell(tr,'Не вдалося отримати стан розсилок.');tr.firstChild.colSpan=6;body.appendChild(tr);}
+                }
+            }
+            refresh();
+        })();
+        </script>
+        <?php
     }
 
     public static function process_mailing_cron($campaign_id) {
