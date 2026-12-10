@@ -611,14 +611,44 @@ final class UAPM_REST_API {
                         'status' => sanitize_key($ad['status'] ?? 'active'),
                         'updated_at' => $now,
                     ), array('id' => $bid));
-                    if (!empty($ad['advertiser_email'])) {
-                        $advertiser_id = (int) $wpdb->get_var($wpdb->prepare("SELECT advertiser_id FROM {$ad_blocks} WHERE id=%d", $bid));
-                        if ($advertiser_id > 0 && self::mobile_table_exists($ad_adv)) {
-                            $wpdb->update($ad_adv, array('email' => sanitize_email($ad['advertiser_email'])), array('id' => $advertiser_id));
-                        }
+                    $advertiser_id = (int) $wpdb->get_var($wpdb->prepare("SELECT advertiser_id FROM {$ad_blocks} WHERE id=%d", $bid));
+                    if ($advertiser_id > 0 && self::mobile_table_exists($ad_adv)) {
+                        $advertiser_update = array('updated_at' => $now);
+                        if ($adv_name !== '') $advertiser_update['name'] = $adv_name;
+                        if (isset($ad['advertiser_email'])) $advertiser_update['email'] = sanitize_email($ad['advertiser_email']);
+                        if ($target_url !== '') $advertiser_update['website'] = $target_url;
+                        $wpdb->update($ad_adv, $advertiser_update, array('id' => $advertiser_id));
                     }
                     $applied++;
                 } elseif ($adv_name !== '') {
+                    $project_ids = array();
+                    if (!empty($ad['project_ids']) && is_array($ad['project_ids'])) {
+                        $project_ids = array_values(array_unique(array_filter(array_map('absint', $ad['project_ids']))));
+                    } elseif (class_exists('UAPM_Projects')) {
+                        $project_rows = UAPM_Projects::get_all(array('limit' => 500, 'orderby' => 'name', 'order' => 'ASC'));
+                        $booked_rows = $wpdb->get_col("SELECT project_ids FROM {$ad_blocks} WHERE status IN ('active','pending_payment','scheduled') AND end_date >= '" . esc_sql(current_time('Y-m-d')) . "'");
+                        $booked_ids = array();
+                        foreach ((array) $booked_rows as $booked_json) {
+                            $booked_ids = array_merge($booked_ids, array_map('absint', (array) json_decode($booked_json, true)));
+                        }
+                        foreach ((array) $project_rows as $project_row) {
+                            if (!empty($project_row->id) && (string) ($project_row->status ?? 'active') !== 'archived' && !in_array((int) $project_row->id, $booked_ids, true)) {
+                                $project_ids[] = (int) $project_row->id;
+                            }
+                        }
+                    }
+                    $project_ids = array_values(array_unique(array_filter(array_map('absint', $project_ids))));
+                    if (!$project_ids) {
+                        $conflicts[] = array('source' => 'advertising', 'message' => 'Немає вільних проєктів для нового рекламного блоку.');
+                        continue;
+                    }
+
+                    $start_date = !empty($ad['start_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $ad['start_date']) ? $ad['start_date'] : current_time('Y-m-d');
+                    $end_date = !empty($ad['end_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $ad['end_date']) ? $ad['end_date'] : date('Y-m-d', strtotime('+30 days', current_time('timestamp')));
+                    if ($end_date < $start_date) $end_date = date('Y-m-d', strtotime('+30 days', strtotime($start_date)));
+                    $currency = strtoupper(sanitize_key($ad['currency'] ?? 'UAH'));
+                    if (!in_array($currency, array('UAH', 'USD'), true)) $currency = 'UAH';
+
                     $wpdb->insert($ad_adv, array(
                         'name' => $adv_name,
                         'email' => sanitize_email($ad['advertiser_email'] ?? ''),
@@ -628,20 +658,25 @@ final class UAPM_REST_API {
                     ));
                     $adv_id = (int) $wpdb->insert_id;
                     if ($adv_id > 0) {
-                        $wpdb->insert($ad_blocks, array(
+                        $block_inserted = $wpdb->insert($ad_blocks, array(
                             'advertiser_id' => $adv_id,
+                            'project_ids' => wp_json_encode($project_ids),
                             'target_url' => $target_url,
                             'banner_image' => esc_url_raw($ad['banner_image'] ?? ''),
                             'banner_html' => wp_kses_post($ad['banner_html'] ?? ''),
-                            'monthly_price' => (float) ($ad['monthly_price'] ?? 0),
-                            'currency' => sanitize_text_field($ad['currency'] ?? 'UAH'),
-                            'start_date' => !empty($ad['start_date']) ? sanitize_text_field($ad['start_date']) : gmdate('Y-m-d'),
-                            'end_date' => !empty($ad['end_date']) ? sanitize_text_field($ad['end_date']) : gmdate('Y-m-d', strtotime('+30 days')),
-                            'status' => sanitize_key($ad['status'] ?? 'active'),
+                            'monthly_price' => max(0, (float) ($ad['monthly_price'] ?? 0)),
+                            'currency' => $currency,
+                            'start_date' => $start_date,
+                            'end_date' => $end_date,
+                            'status' => in_array(($ad['status'] ?? 'active'), array('active', 'paused', 'expired'), true) ? $ad['status'] : 'active',
                             'created_at' => $now,
                             'updated_at' => $now,
                         ));
-                        $applied++;
+                        if ($block_inserted) {
+                            $applied++;
+                        } else {
+                            $wpdb->delete($ad_adv, array('id' => $adv_id));
+                        }
                     }
                 }
             }
