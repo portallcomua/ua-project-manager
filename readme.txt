@@ -1,8 +1,9 @@
 = 1.2.81 =
 * Complete UA Cloud Agent for connected WordPress sites, UA Project Manager data, supported SEO REST routes, email campaigns and portallcomua GitHub repositories.
-* Add read operations for sites, posts, pages, plugins, project data, campaign progress, SEO REST routes and GitHub repositories.
-* Add approval-gated content changes, plugin activation, WordPress REST writes, UA Project Manager sync, email campaign launch and GitHub writes.
+* Add read operations for sites, posts, pages, plugins, project/task/ad/payment data, contacts, templates, campaign progress, SEO REST routes and GitHub repositories.
+* Add approval-gated content/plugin changes, WordPress REST writes, UAPM project/task/ad/payment/Pay Box/SMS/template sync, mailing launches and GitHub writes.
 * Preserve encrypted Application Password connections and use the existing UA Project Manager GitHub token; no additional provider API setup.
+* Keep Freemius webhook license records read-only and block user/password management, GitHub secrets, arbitrary code and filesystem access.
 * Add administrator approval/rejection, task parameters, results and error journal.
 
 = 1.2.80 =

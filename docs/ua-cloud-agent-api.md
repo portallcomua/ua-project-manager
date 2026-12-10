@@ -6,9 +6,9 @@ UA Cloud Agent is built into UA Project Manager. It provides a protected task qu
 
 Task endpoint: `/wp-json/uapm-cloud-agent/v1/tasks`
 
-Generate the Bearer key in **UA Project Manager → UA Cloud Agent**. Send it as `Authorization: Bearer YOUR_KEY`. Only an HMAC hash is stored. The execution account is the administrator associated with the key; changes additionally record the administrator who approved them.
+Generate the Bearer key in **UA Project Manager → UA Cloud Agent**. Send it as `Authorization: Bearer YOUR_KEY`. Only an HMAC hash is stored. Local actions run under the administrator associated with the key; changes additionally record the administrator who approved them.
 
-For the main site omit `target`. For another site pass its exact registered HTTPS URL. Remote sites require a WordPress username and Application Password, encrypted at rest. The GitHub actions use the existing GitHub token in UA Project Manager settings; no second GitHub key is required.
+For the main site omit `target`. For another site pass its exact registered HTTPS URL. Remote sites require a WordPress username and Application Password, encrypted at rest. GitHub actions use the existing GitHub token in UA Project Manager settings; no second GitHub key is required.
 
 ## Submit and inspect tasks
 
@@ -39,7 +39,7 @@ Read actions enter the queue. Every write action is stored as `awaiting_approval
 - `get_post`, `get_page` — params: `id`.
 - `list_plugins` — installed plugins and active state.
 - `wp_rest_get` — read an allowlisted REST route. Params: `path`, optional `query`.
-- `uapm_snapshot` — read the existing UA Project Manager mobile-sync snapshot, including supported project, task, advertising, payment-status, license, template, contact-list and campaign data.
+- `uapm_snapshot` — read the existing UA Project Manager mobile-sync snapshot, including projects, tasks, advertising, payment records/statuses, read-only Freemius license records, Pay Box/SMS preferences, contact lists, email templates and campaign data.
 - `mailings_progress` — read the status of queued Web Finder email campaigns.
 - `github_get` — GET a GitHub API path under `/repos/portallcomua/{repo}/...`.
 
@@ -51,8 +51,8 @@ Allowed WordPress REST namespaces for `wp_rest_get` / `wp_rest_write`: selected 
 - `update_post`, `update_page` — params: `id`, plus fields to change.
 - `delete_post`, `delete_page` — params: `id`; permanent deletion.
 - `activate_plugin`, `deactivate_plugin` — params: `plugin` (exact plugin basename).
-- `wp_rest_write` — params: `path`, `method` (POST, PUT, PATCH, DELETE), optional `body`; restricted to the allowlisted WordPress/SEO routes above.
-- `uapm_sync` — params: `payload`; applies the supported UA Project Manager mobile-sync fields such as projects, tasks, advertising and email templates.
+- `wp_rest_write` — params: `path`, `method` (POST, PUT, PATCH, DELETE), optional `body`; restricted to allowlisted WordPress/SEO routes. Plugin deletion is blocked.
+- `uapm_sync` — params: `payload`; applies the existing UA Project Manager sync fields: projects, tasks, advertising, payment records, Pay Box defaults, SMS preferences and email templates. Freemius license records remain read-only; private SMS/API credentials are not accepted.
 - `mailings_launch` — params: `campaigns` array matching the existing Web Finder mailing launch API. Campaigns are added to the existing background sending queue only after approval.
 - `github_write` — params: `path`, `method` (POST, PATCH, PUT, DELETE), optional `body`; limited to repositories under `portallcomua`.
 
@@ -66,8 +66,9 @@ GitHub write access uses the existing Project Manager token and is approval-gate
 - Remote WordPress calls use HTTPS and WordPress safe HTTP requests.
 - Credentials and tokens are never returned in task results.
 - Unknown actions and non-allowlisted REST routes are rejected.
-- Writes, deletions, plugin activation changes, mailing launches, UAPM sync writes and GitHub changes cannot run without administrator approval.
-- Arbitrary PHP/shell execution, server/file-system access, WordPress user/password management, plugin installation/deletion, GitHub secrets management and payment/license mutation are not exposed.
+- Content changes, payment/Pay Box updates, mailing launches, UAPM sync writes and GitHub changes cannot run without administrator approval.
+- Freemius webhook license records remain read-only.
+- Arbitrary PHP/shell execution, server/file-system access, WordPress user/password management, plugin installation/deletion, GitHub secrets management and repository/main-branch deletion are not exposed.
 
 ## Examples
 
@@ -83,7 +84,7 @@ Create a draft post:
 }
 ```
 
-Read Yoast/Rank Math/AIOSEO data where the installed plugin exposes a REST route:
+Read an SEO-capable WordPress REST route where the installed plugin exposes it:
 
 ```json
 {

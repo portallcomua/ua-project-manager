@@ -1,6 +1,6 @@
 ## 1.2.81
 - Complete UA Cloud Agent for connected WordPress sites, UA Project Manager data, supported SEO REST routes, email campaigns and portallcomua GitHub repositories.
-- Add approval-gated site/content, plugin, UAPM sync, mailing and GitHub write actions, with task journal and API documentation.
+- Add approval-gated site/content, plugin, UAPM project/task/ad/payment/Pay Box/SMS/template sync, mailing and GitHub write actions, with task journal and API documentation.
 
 ## 1.2.75
 - Add top and bottom bulk GitHub AI marketing analysis actions to the projects list, with visible queue progress and a link to detailed analysis.
