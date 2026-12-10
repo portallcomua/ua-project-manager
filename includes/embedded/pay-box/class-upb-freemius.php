@@ -249,6 +249,11 @@ class UPB_Freemius {
 			$wpdb->insert( $table, $record );
 		}
 
+		// Notify the site owner only for a newly created, paid, production Freemius payment.
+		if ( ! $revoked && ! $is_sandbox && 'payment.created' === $event && $paid_amount > 0 ) {
+			do_action( 'uapm_freemius_payment_received', $service_id, $email, $paid_amount, $paid_currency, $environment, $event, $license_id );
+		}
+
 		// Sandbox purchases never activate live ad renewals or accrue live referral commissions.
 		if ( ! $revoked && ! $is_sandbox ) {
 			if ( class_exists( '\\UAPM_Advertising' ) ) {
