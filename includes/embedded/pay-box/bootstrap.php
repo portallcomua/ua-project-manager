@@ -21,6 +21,7 @@ $files = array(
     'class-upb-frontend.php',
     'class-upb-rest.php',
     'class-upb-freemius.php',
+    'class-upb-sms.php',
     'class-upb-devices.php',
     'functions.php',
     'compat.php',
@@ -170,6 +171,7 @@ add_action('plugins_loaded', function () {
     UPB_Frontend::init();
     UPB_Rest::init();
     UPB_Freemius::init();
+    UPB_SMS::init();
     UPB_Devices::init();
 
     if (is_admin()) {
