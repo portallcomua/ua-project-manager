@@ -11,6 +11,7 @@ class UPB_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_action( 'admin_post_uapm_upb_save_service', array( __CLASS__, 'save_service' ) );
+		add_action( 'admin_post_uapm_upb_test_whitelist', array( __CLASS__, 'test_whitelist' ) );
 		// The inline editor saves through admin-ajax.php; retain admin-post for regular form submissions.
 		add_action( 'wp_ajax_uapm_upb_save_service', array( __CLASS__, 'save_service' ) );
 		add_action( 'admin_post_uapm_upb_delete_service', array( __CLASS__, 'delete_service' ) );
@@ -124,7 +125,7 @@ class UPB_Admin {
 			<?php if ( class_exists( '\\UAPM_Admin' ) ) { \UAPM_Admin::render_breadcrumb( 'Оплати', 'PRO ліцензії та Приват Конверт' ); } ?>
 			<h1>PRO ліцензії (Freemius, Приват Конверт, Подарунок / Білий лист)</h1>
 			<?php self::notice(); ?>
-			<p>Перевірка заявок на оплату через Приват Конверт (PRO активується <strong>тільки після підтвердження оплати</strong>), ручне надання PRO («собі / куму») та перегляд ліцензій Freemius.</p>
+			<p>Перевірка заявок на оплату через Приват Конверт (PRO уже активовано; тут адміністратор лише підтверджує оплату або скасовує доступ), ручне надання PRO («собі / куму») та перегляд ліцензій Freemius.</p>
 
 			<div style="background:#fff;border:1px solid #c3c4c7;border-radius:6px;padding:16px;margin:14px 0;">
 				<h2 style="margin-top:0;">🎁 Подарувати / активувати PRO вручну (1 клік)</h2>
@@ -174,7 +175,7 @@ class UPB_Admin {
 
 			<?php if ( ! empty( $pending_privat ) ) : ?>
 				<div style="background:#fff8e5;border:1px solid #dba617;border-radius:6px;padding:14px 16px;margin:14px 0;">
-					<h2 style="margin-top:0;">⏳ Заявки Приват Конверт, що очікують підтвердження (<?php echo count( $pending_privat ); ?>)</h2>
+					<h2 style="margin-top:0;">⏳ Privat Konvert: доступ активовано, очікується перевірка оплати (<?php echo count( $pending_privat ); ?>)</h2>
 					<table class="widefat striped">
 						<thead><tr><th>ID</th><th>Проєкт ID</th><th>Email / Домен</th><th>Сума</th><th>Дата</th><th>Дія</th></tr></thead>
 						<tbody>
@@ -190,7 +191,7 @@ class UPB_Admin {
 										<input type="hidden" name="action" value="uapm_confirm_payment">
 										<input type="hidden" name="payment_id" value="<?php echo (int) $p->id; ?>">
 										<?php wp_nonce_field( 'uapm_confirm_payment' ); ?>
-										<button type="submit" class="button button-primary button-small">✓ Підтвердити оплату і активувати PRO</button>
+										<button type="submit" class="button button-primary button-small">✓ Підтвердити отримання оплати</button>
 									</form>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block;">
 										<input type="hidden" name="action" value="uapm_revoke_payment">
@@ -469,7 +470,7 @@ class UPB_Admin {
 						<td><textarea id="upb-desc" name="svc[description]" rows="3" class="large-text"><?php echo esc_textarea( $v['description'] ); ?></textarea></td>
 					</tr>
 
-					<tr><th colspan="2"><hr><h2>💳 Оплата через Приват Конверт + перевірка «Чий Крим?»</h2><p class="description">Покупець вводить email/домен, відповідає на запитання «Чий Крим?», переглядає інструкцію і переходить до оплати. Заявка створюється в статусі очікування, PRO активується <strong>тільки після підтвердження оплати адміністратором</strong>.</p></th></tr>
+					<tr><th colspan="2"><hr><h2>💳 Оплата через Приват Конверт + перевірка «Чий Крим?»</h2><p class="description">Покупець вводить email/домен, відповідає на запитання «Чий Крим?» і переходить за вашим посиланням. PRO активується одразу після переходу; заявка залишається в очікуванні перевірки оплати. Якщо кошти не надійшли, адміністратор скасовує доступ.</p></th></tr>
 					<tr>
 						<th>Приват Конверт</th>
 						<td><label><input type="checkbox" name="svc[privat_konvert_enabled]" value="1" <?php checked( ! empty( $v['privat_konvert_enabled'] ) ); ?>> Увімкнути оплату на карту / Приват Конверт</label></td>
@@ -543,7 +544,17 @@ class UPB_Admin {
 					</tr>
 					<tr>
 						<th><label for="upb-wl-domains">Домени білого списку</label></th>
-						<td><textarea id="upb-wl-domains" name="svc[whitelist_domains]" rows="3" class="regular-text code" placeholder="mysite.com.ua&#10;test.pp.ua"><?php echo esc_textarea( $v['whitelist_domains'] ); ?></textarea><p class="description">По одному домену у рядку.</p></td>
+						<td><textarea id="upb-wl-domains" name="svc[whitelist_domains]" rows="3" class="regular-text code" placeholder="mysite.com.ua&#10;test.pp.ua"><?php echo esc_textarea( $v['whitelist_domains'] ); ?></textarea><p class="description">По одному домену у рядку.</p>
+						<?php if ( $id ) : ?>
+							<p><a class="button button-secondary" href="<?php echo esc_url( wp_nonce_url( self::url( 'uapm-paybox-services', array( 'action' => 'test_whitelist', 'id' => (int) $id ) ), 'uapm_upb_test_whitelist_' . (int) $id ) ); ?>">Перевірити білий список</a></p>
+							<?php if ( isset( $_GET['whitelist_test'] ) && isset( $_GET['whitelist_test_message'] ) ) : ?>
+								<div style="margin-top:8px;padding:10px 12px;border-left:4px solid <?php echo 'success' === sanitize_key( wp_unslash( $_GET['whitelist_test'] ) ) ? '#00a32a' : '#d63638'; ?>;background:#fff;">
+									<strong style="color:<?php echo 'success' === sanitize_key( wp_unslash( $_GET['whitelist_test'] ) ) ? '#008a20' : '#b32d2e'; ?>;"><?php echo 'success' === sanitize_key( wp_unslash( $_GET['whitelist_test'] ) ) ? 'Працює' : 'Не працює'; ?></strong><br>
+									<?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['whitelist_test_message'] ) ) ); ?>
+								</div>
+							<?php endif; ?>
+						<?php endif; ?>
+					</td>
 					</tr>
 
 					<tr><th colspan="2"><hr><h2>🔐 Freemius Checkout (міжнародні картки)</h2></th></tr>
@@ -712,6 +723,68 @@ class UPB_Admin {
 			wp_send_json_success( array( 'message' => 'Послугу та білий список збережено.' ) );
 		}
 		wp_safe_redirect( self::url( 'uapm-paybox-services', array( 'action' => 'edit', 'id' => $saved_id, 'upb_notice' => 'saved' ) ) );
+		exit;
+	}
+
+	/**
+	 * Test the saved whitelist against the same public status resolver used by clients.
+	 */
+	public static function test_whitelist() {
+		self::guard();
+		$id = isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0;
+		check_admin_referer( 'uapm_upb_test_whitelist_' . $id );
+		$svc = $id ? UPB_Services::get( $id ) : null;
+		$passed = 0;
+		$total = 0;
+		$failures = array();
+		if ( $svc ) {
+			$emails = preg_split( '/[\\r\\n,;\\s]+/', (string) ( $svc['whitelist_emails'] ?? '' ), -1, PREG_SPLIT_NO_EMPTY );
+			$domains = preg_split( '/[\\r\\n,;\\s]+/', (string) ( $svc['whitelist_domains'] ?? '' ), -1, PREG_SPLIT_NO_EMPTY );
+			foreach ( $emails as $email ) {
+				++$total;
+				$request = new \\WP_REST_Request( 'GET', '/upb/v1/status' );
+				$request->set_param( 'service', $svc['slug'] ?? (string) $id );
+				$request->set_param( 'email', sanitize_email( $email ) );
+				$response = UPB_Rest::status( $request );
+				$data = $response instanceof \\WP_REST_Response ? $response->get_data() : array();
+				if ( ! empty( $data['premium'] ) ) { ++$passed; } else { $failures[] = 'Email: ' . $email; }
+			}
+			foreach ( $domains as $domain ) {
+				++$total;
+				$request = new \\WP_REST_Request( 'GET', '/upb/v1/status' );
+				$request->set_param( 'service', $svc['slug'] ?? (string) $id );
+				$request->set_param( 'domain', $domain );
+				$response = UPB_Rest::status( $request );
+				$data = $response instanceof \\WP_REST_Response ? $response->get_data() : array();
+				if ( empty( $data['premium'] ) ) {
+					$failures[] = 'Домен: ' . $domain;
+					continue;
+				}
+				// Also verify backwards compatibility for legacy clients sending "site".
+				$legacy = new \\WP_REST_Request( 'GET', '/upb/v1/status' );
+				$legacy->set_param( 'service', $svc['slug'] ?? (string) $id );
+				$legacy->set_param( 'site', $domain );
+				$legacy_response = UPB_Rest::status( $legacy );
+				$legacy_data = $legacy_response instanceof \\WP_REST_Response ? $legacy_response->get_data() : array();
+				if ( ! empty( $legacy_data['premium'] ) ) { ++$passed; } else { $failures[] = 'Старий параметр site: ' . $domain; }
+			}
+		}
+		if ( ! $svc ) {
+			$message = 'Послугу не знайдено.';
+		} elseif ( 0 === $total ) {
+			$message = 'У збереженому білому списку немає email або доменів. Спочатку додайте записи та збережіть послугу.';
+		} elseif ( $passed === $total + count( $domains ?? array() ) ) {
+			$message = 'Усі записи білого списку підтверджені через механізм перевірки PRO (' . $passed . ' перевірок).';
+		} else {
+			$message = 'Успішно: ' . $passed . '. Не пройшли: ' . implode( ', ', $failures );
+		}
+		$status = ( $svc && $total > 0 && empty( $failures ) ) ? 'success' : 'failed';
+		wp_safe_redirect( self::url( 'uapm-paybox-services', array(
+			'action' => 'edit',
+			'id' => $id,
+			'whitelist_test' => $status,
+			'whitelist_test_message' => $message,
+		) ) );
 		exit;
 	}
 
