@@ -56,7 +56,7 @@ class UPB_Rest {
 		// Fallback to the canonical project/service slug when the legacy map is absent.
 		$service = UPB_Services::get( (int) $service_id );
 		if ( $service && ! empty( $service['slug'] ) && class_exists( '\\UAPM_Projects' ) ) {
-			$project = \\UAPM_Projects::get_by_slug( $service['slug'] );
+			$project = \UAPM_Projects::get_by_slug( $service['slug'] );
 			if ( $project && ! empty( $project->id ) ) {
 				return (int) $project->id;
 			}
