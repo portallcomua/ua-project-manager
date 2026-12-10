@@ -307,9 +307,13 @@ final class UAPM_REST_API {
         $recipients_table = $wpdb->prefix . 'cmsfc_recipients';
         $templates_table = $wpdb->prefix . 'cmsf_templates';
         if (self::mobile_table_exists($campaigns_table) && self::mobile_table_exists($recipients_table)) {
-            $template_join = self::mobile_table_exists($templates_table) ? "LEFT JOIN {$templates_table} t ON t.id=c.template_id" : '';
-            $template_name = self::mobile_table_exists($templates_table) ? 't.name' : "''";
-            $rows = $wpdb->get_results("SELECT c.*, l.name AS list_name, {$template_name} AS template_name, (SELECT COUNT(*) FROM {$recipients_table} r WHERE r.campaign_id=c.id) AS total FROM {$campaigns_table} c LEFT JOIN {$lists_table} l ON l.id=c.list_id {$template_join} ORDER BY c.id DESC LIMIT 50", ARRAY_A);
+            $has_lists = self::mobile_table_exists($lists_table);
+            $has_templates = self::mobile_table_exists($templates_table);
+            $list_join = $has_lists ? "LEFT JOIN {$lists_table} l ON l.id=c.list_id" : '';
+            $template_join = $has_templates ? "LEFT JOIN {$templates_table} t ON t.id=c.template_id" : '';
+            $list_name = $has_lists ? 'l.name' : "''";
+            $template_name = $has_templates ? 't.name' : "''";
+            $rows = $wpdb->get_results("SELECT c.*, {$list_name} AS list_name, {$template_name} AS template_name, (SELECT COUNT(*) FROM {$recipients_table} r WHERE r.campaign_id=c.id) AS total FROM {$campaigns_table} c {$list_join} {$template_join} ORDER BY c.id DESC LIMIT 50", ARRAY_A);
             $errors = get_option('uapm_cmsfc_campaign_errors', array());
             foreach ((array) $rows as $row) $mailing_campaigns[] = array(
                 'id' => (int) $row['id'], 'name' => (string) $row['name'], 'list_id' => (int) $row['list_id'],
