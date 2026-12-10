@@ -1,13 +1,17 @@
 # UA Cloud Agent API
 
-UA Cloud Agent is included in UA Project Manager. Endpoint: `/wp-json/uapm-cloud-agent/v1/tasks`.
+UA Cloud Agent is built into UA Project Manager. It provides a protected task queue for the main WordPress site, registered WordPress sites, UA Project Manager data, supported SEO REST routes, email campaigns and GitHub repositories owned by `portallcomua`.
 
-## Authentication
-Generate the key in **UA Project Manager → UA Cloud Agent**. Send it as `Authorization: Bearer YOUR_KEY`. Only an HMAC hash is stored.
+## Endpoint and authentication
 
-For the main site omit `target`. For another site pass its exact registered HTTPS URL. Remote sites require a WordPress username and Application Password, encrypted at rest.
+Task endpoint: `/wp-json/uapm-cloud-agent/v1/tasks`
 
-## Submit
+Generate the Bearer key in **UA Project Manager → UA Cloud Agent**. Send it as `Authorization: Bearer YOUR_KEY`. Only an HMAC hash is stored. The execution account is the administrator associated with the key; changes additionally record the administrator who approved them.
+
+For the main site omit `target`. For another site pass its exact registered HTTPS URL. Remote sites require a WordPress username and Application Password, encrypted at rest. The GitHub actions use the existing GitHub token in UA Project Manager settings; no second GitHub key is required.
+
+## Submit and inspect tasks
+
 POST JSON to `/wp-json/uapm-cloud-agent/v1/tasks`:
 
 ```json
@@ -20,28 +24,95 @@ POST JSON to `/wp-json/uapm-cloud-agent/v1/tasks`:
 }
 ```
 
-Read actions enter the queue. Every write action is stored as `awaiting_approval` and cannot run until an administrator approves it in the UA Cloud Agent screen.
-
-## Read actions
-- `site_info` — site details and versions.
-- `list_sites` — registered sites, without credentials.
-- `list_posts`, `list_pages` — params: `per_page` (1–50), `status`.
-- `get_post`, `get_page` — params: `id`.
-- `list_plugins` — installed plugin inventory and active state.
-
-## Approval-gated actions
-- `create_post`, `create_page` — params: `title` (required), optional `content`, `excerpt`, `slug`, `status`.
-- `update_post`, `update_page` — params: `id`, plus fields to change.
-- `delete_post`, `delete_page` — params: `id`; permanent deletion.
-- `activate_plugin`, `deactivate_plugin` — params: `plugin` (exact plugin basename, e.g. `akismet/akismet.php`).
-
-New content defaults to draft. Status is restricted to draft, pending, private, publish, or future. Even a requested publish operation requires approval.
-
-## Read task results
 - GET `/wp-json/uapm-cloud-agent/v1/tasks?limit=20`
 - GET `/wp-json/uapm-cloud-agent/v1/tasks/123`
 
 Statuses: `pending`, `awaiting_approval`, `processing`, `completed`, `failed`, `rejected`.
 
-## Boundaries
-Only registered targets are accepted. Remote calls use WordPress safe HTTP requests. Credentials are never returned. Unknown actions are rejected. No arbitrary PHP/code or filesystem access, user/password management, plugin install/delete, payments, licenses, or email campaign sending is exposed. Remote plugin inventory/control depends on the remote site's WordPress REST plugin controller and the Application Password user's capabilities.
+Read actions enter the queue. Every write action is stored as `awaiting_approval` and cannot execute until an administrator reviews the exact parameters and approves it in the UA Cloud Agent admin screen.
+
+## WordPress read actions
+
+- `site_info` — site name, URL, WordPress/PHP versions and timezone.
+- `list_sites` — registered sites, without credentials.
+- `list_posts`, `list_pages` — params: `per_page` (1–50), `status`.
+- `get_post`, `get_page` — params: `id`.
+- `list_plugins` — installed plugins and active state.
+- `wp_rest_get` — read an allowlisted REST route. Params: `path`, optional `query`.
+- `uapm_snapshot` — read the existing UA Project Manager mobile-sync snapshot, including supported project, task, advertising, payment-status, license, template, contact-list and campaign data.
+- `mailings_progress` — read the status of queued Web Finder email campaigns.
+- `github_get` — GET a GitHub API path under `/repos/portallcomua/{repo}/...`.
+
+Allowed WordPress REST namespaces for `wp_rest_get` / `wp_rest_write`: selected `wp/v2` content, taxonomy, media, comments and plugin routes; `uapm/v1`; and `yoast/v1`, `rankmath/v1`, `aioseo/v1` where the installed plugin exposes them. User and settings routes are not exposed.
+
+## Actions requiring administrator approval
+
+- `create_post`, `create_page` — params: `title` (required), optional `content`, `excerpt`, `slug`, `status`.
+- `update_post`, `update_page` — params: `id`, plus fields to change.
+- `delete_post`, `delete_page` — params: `id`; permanent deletion.
+- `activate_plugin`, `deactivate_plugin` — params: `plugin` (exact plugin basename).
+- `wp_rest_write` — params: `path`, `method` (POST, PUT, PATCH, DELETE), optional `body`; restricted to the allowlisted WordPress/SEO routes above.
+- `uapm_sync` — params: `payload`; applies the supported UA Project Manager mobile-sync fields such as projects, tasks, advertising and email templates.
+- `mailings_launch` — params: `campaigns` array matching the existing Web Finder mailing launch API. Campaigns are added to the existing background sending queue only after approval.
+- `github_write` — params: `path`, `method` (POST, PATCH, PUT, DELETE), optional `body`; limited to repositories under `portallcomua`.
+
+New WordPress content defaults to draft. Status is restricted to draft, pending, private, publish, or future. A publish status still requires administrator approval.
+
+GitHub write access uses the existing Project Manager token and is approval-gated. Access to GitHub secrets, hooks, deploy keys, collaborators, environments and rulesets is blocked. Deleting a repository or the `main` branch is blocked.
+
+## Security boundaries
+
+- Only registered WordPress targets are accepted.
+- Remote WordPress calls use HTTPS and WordPress safe HTTP requests.
+- Credentials and tokens are never returned in task results.
+- Unknown actions and non-allowlisted REST routes are rejected.
+- Writes, deletions, plugin activation changes, mailing launches, UAPM sync writes and GitHub changes cannot run without administrator approval.
+- Arbitrary PHP/shell execution, server/file-system access, WordPress user/password management, plugin installation/deletion, GitHub secrets management and payment/license mutation are not exposed.
+
+## Examples
+
+Create a draft post:
+
+```json
+{
+  "target": "https://bookmarket.pp.ua",
+  "task": {
+    "action": "create_post",
+    "params": { "title": "Нова стаття", "content": "<p>Текст статті.</p>", "status": "draft" }
+  }
+}
+```
+
+Read Yoast/Rank Math/AIOSEO data where the installed plugin exposes a REST route:
+
+```json
+{
+  "target": "https://bookmarket.pp.ua",
+  "task": {
+    "action": "wp_rest_get",
+    "params": { "path": "wp/v2/posts/123", "query": { "context": "edit" } }
+  }
+}
+```
+
+Inspect a repository:
+
+```json
+{
+  "task": {
+    "action": "github_get",
+    "params": { "path": "/repos/portallcomua/ua-project-manager" }
+  }
+}
+```
+
+Launch an existing mailing campaign after approval:
+
+```json
+{
+  "task": {
+    "action": "mailings_launch",
+    "params": { "campaigns": [{ "list_id": 12, "template_id": 4, "name": "Кампанія" }] }
+  }
+}
+```

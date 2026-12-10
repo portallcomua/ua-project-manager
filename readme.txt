@@ -1,8 +1,9 @@
 = 1.2.81 =
-* Complete UA Cloud Agent read operations for site information, connected sites, posts, pages and plugin inventory.
-* Add post/page create, edit, delete and plugin activation/deactivation behind administrator approval.
-* Add approval/rejection controls, visible task parameters, results and error journal.
-* Support remote WordPress REST operations through encrypted Application Password connections.
+* Complete UA Cloud Agent for connected WordPress sites, UA Project Manager data, supported SEO REST routes, email campaigns and portallcomua GitHub repositories.
+* Add read operations for sites, posts, pages, plugins, project data, campaign progress, SEO REST routes and GitHub repositories.
+* Add approval-gated content changes, plugin activation, WordPress REST writes, UA Project Manager sync, email campaign launch and GitHub writes.
+* Preserve encrypted Application Password connections and use the existing UA Project Manager GitHub token; no additional provider API setup.
+* Add administrator approval/rejection, task parameters, results and error journal.
 
 = 1.2.80 =
 * Add independent Telegram enable/disable control and fix Chat ID line handling and message formatting.

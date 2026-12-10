@@ -175,9 +175,9 @@ final class UAPM_Cloud_Agent {
 
         <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
             <h2>Доступні операції</h2>
-            <p><strong>Читання:</strong> site_info, list_sites, list_posts, list_pages, get_post, get_page, list_plugins.</p>
-            <p><strong>Після підтвердження:</strong> create_post, update_post, delete_post, create_page, update_page, delete_page, activate_plugin, deactivate_plugin.</p>
-            <p>Платежі, ліцензії, розсилки, видалення/встановлення плагінів, керування користувачами, довільний PHP і файлові операції не відкриті через API.</p>
+            <p><strong>Читання:</strong> сайти, записи/сторінки, плагіни, дані UA Project Manager, статус email-кампаній, дозволені WordPress/SEO REST-маршрути та GitHub-репозиторії portallcomua.</p>
+            <p><strong>Після підтвердження:</strong> створення/редагування/видалення записів і сторінок; активація/деактивація плагінів; дозволені WordPress REST-зміни; синхронізація проєктів, завдань, реклами й шаблонів; запуск email-кампаній; зміни у GitHub.</p>
+            <p>GitHub використовує вже збережений токен UA Project Manager. Масові розсилки, зміни сайту, проєктів і GitHub завжди потребують підтвердження. Доступ до користувачів, паролів, GitHub secrets, довільного PHP та файлової системи заблокований.</p>
             <p><a href="https://github.com/portallcomua/ua-project-manager/blob/main/docs/ua-cloud-agent-api.md" target="_blank" rel="noopener">Документація API</a></p>
         </div>
         </div>
