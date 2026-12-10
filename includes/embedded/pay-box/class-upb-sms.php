@@ -249,7 +249,7 @@ class UPB_SMS {
         );
 
         foreach ($chats as $chat_id) {
-            wp_remote_post('https://api.telegram.org/bot' . rawurlencode($token) . '/sendMessage', array(
+            wp_remote_post('https://api.telegram.org/bot' . $token . '/sendMessage', array(
                 'timeout' => 5,
                 'blocking' => false,
                 'headers' => array('Content-Type' => 'application/x-www-form-urlencoded; charset=utf-8'),
