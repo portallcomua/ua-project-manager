@@ -1,4 +1,11 @@
-= 1.2.79 =\n* Add free Telegram push alerts for new Privat Konvert payment requests and production Freemius payment events.\n* Add secure server-side bot token and up to three Telegram Chat ID fields to Pay Box settings; never expose credentials to the PWA.\n* Keep Telegram delivery non-blocking and independent from payment creation, Freemius activation, and optional SMS gateways.\n\n= 1.2.77 =
+= 1.2.79 =\n* Add free Telegram push alerts for new Privat Konvert payment requests and production Freemius payment events.\n* Add secure server-side bot token and up to three Telegram Chat ID fields to Pay Box settings; never expose credentials to the PWA.\n* Keep Telegram delivery non-blocking and independent from payment creation, Freemius activation, and optional SMS gateways.\n\n= 1.2.79 =
+* Add UA Cloud Agent task queue execution for safe read-only WordPress operations.
+* Add encrypted Application Password connections for other HTTPS WordPress sites.
+* Add authenticated REST task submission, task results and API request example.
+* Keep write, delete, publish, payment and email actions disabled until explicit approval controls are implemented.
+
+= 1.2.78 =
+* Add UA Cloud Agent foundation: authenticated task gateway, site registry and task log.
 * Connect the installed companion PWA to WordPress REST sync: projects, tasks, advertising, payments, Pay Box preferences, SMS preferences, contact lists and email templates.
 * Add CORS headers for the companion API and WordPress current-user endpoint.
 * Add REST campaign launch/progress endpoints and WP-Cron background delivery with a live admin progress table.
