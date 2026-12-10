@@ -231,6 +231,20 @@ final class UAPM_Payments {
         self::log($project_id, 'payment_request_created', 'Створено платіжний запит #' . $id . '.');
         do_action('uapm_payment_request_created', $id, $data);
 
+        // Privat Konvert follows the agreed instant-activation model: access is
+        // granted when the buyer is redirected, while payment remains pending
+        // for an administrator to verify and revoke if unpaid.
+        if ( ! empty( $data['activate_immediately'] ) ) {
+            $wpdb->update( self::payments_table(), array(
+                'activation_status' => 'active',
+                'updated_at' => current_time( 'mysql' ),
+            ), array( 'id' => $id ) );
+            $payment = self::get( $id );
+            if ( $payment ) {
+                self::sync_paybox_license( $payment, true );
+            }
+        }
+
         return $id;
     }
 
