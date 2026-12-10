@@ -15,6 +15,10 @@ final class UAPM_Cloud_Agent {
     const REST_NS = 'uapm-cloud-agent/v1';
 
     public static function init() {
+        if (get_option('uapm_cloud_agent_schema') !== '1') {
+            self::install_schema();
+            update_option('uapm_cloud_agent_schema', '1', false);
+        }
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 40);
         add_action('admin_post_uapm_cloud_agent_save', array(__CLASS__, 'save_settings'));
         add_action('admin_post_uapm_cloud_agent_generate_token', array(__CLASS__, 'generate_token'));
