@@ -845,6 +845,7 @@ class UPB_Admin {
 						</td>
 					</tr>
 					<?php UPB_SMS::render_fields(); ?>
+					<?php UPB_Push::render_fields(); ?>
 					<tr>
 						<th>Видалення плагіна</th>
 						<td><label><input type="checkbox" name="opt[delete_data]" value="1" <?php checked( ! empty( $o['delete_data'] ) ); ?>> Видалити ВСІ дані при видаленні плагіна</label></td>
@@ -896,6 +897,7 @@ class UPB_Admin {
 			false
 		);
 		UPB_SMS::save_from_post( $in );
+		UPB_Push::save_from_post( $in );
 		wp_safe_redirect( self::url( 'uapm-paybox-settings', array( 'upb_notice' => 'settings' ) ) );
 		exit;
 	}
