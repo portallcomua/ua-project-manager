@@ -477,11 +477,15 @@ final class UAPM_Cloud_Agent_MCP {
         }
         $record = self::bearer_record($request);
         if (!$record) {
-            return self::jsonrpc($id, array(
-                'content'=>array(array('type'=>'text','text'=>'Потрібно підключити обліковий запис адміністратора WordPress до UA Cloud Agent.')),
-                'isError'=>true,
-                '_meta'=>array('mcp/www_authenticate'=>array(self::auth_challenge())),
-            ));
+            return new WP_REST_Response(
+                array('jsonrpc'=>'2.0','id'=>$id,'error'=>array('code'=>-32001,'message'=>'Unauthorized. Connect an administrator account to UA Cloud Agent.')),
+                401,
+                array(
+                    'Content-Type'=>'application/json; charset=utf-8',
+                    'WWW-Authenticate'=>self::auth_challenge(),
+                    'Cache-Control'=>'no-store',
+                )
+            );
         }
         $params = is_array($body['params'] ?? null) ? $body['params'] : array();
         $name = sanitize_key($params['name'] ?? '');
