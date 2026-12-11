@@ -442,6 +442,18 @@ final class UAPM_Cloud_Agent_MCP {
         return $defs;
     }
 
+    /** Restricted tool surface for server-side autonomous AI. */
+    public static function ai_tool_definitions() {
+        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_list_plugins','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_mailings_progress','uapm_task_status','uapm_task_list');
+        return array_values(array_filter(self::tools(), function($tool) use ($allowed) { return in_array($tool['name'], $allowed, true); }));
+    }
+    public static function ai_call_tool($name, $args, $user_id) {
+        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_list_plugins','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_mailings_progress','uapm_task_status','uapm_task_list');
+        if (!in_array($name, $allowed, true)) { return new WP_Error('uapm_ai_tool_denied', 'Інструмент не дозволений для автономного AI.'); }
+        if (!user_can(absint($user_id), 'manage_options')) { return new WP_Error('uapm_ai_user_denied', 'Не знайдено адміністратора для виконання завдання.'); }
+        return self::call_tool($name, is_array($args) ? $args : array(), absint($user_id));
+    }
+
     private static function jsonrpc($id, $result) {
         return new WP_REST_Response(array('jsonrpc'=>'2.0','id'=>$id,'result'=>$result), 200, array('Content-Type'=>'application/json; charset=utf-8','MCP-Protocol-Version'=>'2025-06-18','Cache-Control'=>'no-store'));
     }
