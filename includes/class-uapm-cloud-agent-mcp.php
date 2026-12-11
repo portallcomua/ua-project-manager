@@ -114,7 +114,7 @@ final class UAPM_Cloud_Agent_MCP {
         if (!is_array($parts) || empty($parts['scheme']) || strtolower($parts['scheme']) !== 'https' || empty($parts['host'])) {
             return new WP_Error('uapm_mcp_client', 'OAuth client_id must be an HTTPS Client ID Metadata Document URL.');
         }
-        if (strtolower($parts['host']) !== 'chatgpt.com' || !empty($parts['user']) || !empty($parts['pass']) || !empty($parts['port']) || !empty($parts['query']) || !empty($parts['fragment']) || !preg_match('#^/oauth/(?:[A-Za-z0-9_-]+/)?client\\.json$#', (string) ($parts['path'] ?? ''))) {
+        if (strtolower($parts['host']) !== 'chatgpt.com' || !empty($parts['user']) || !empty($parts['pass']) || !empty($parts['port']) || !empty($parts['query']) || !empty($parts['fragment']) || !preg_match('#^/oauth/(?:[A-Za-z0-9_-]+/)?client[.]json$#', (string) ($parts['path'] ?? ''))) {
             return new WP_Error('uapm_mcp_client', 'Only the official ChatGPT OAuth client metadata host is accepted.');
         }
         $response = wp_safe_remote_get($client_id, array('timeout' => 10, 'redirection' => 0, 'headers' => array('Accept' => 'application/json')));
