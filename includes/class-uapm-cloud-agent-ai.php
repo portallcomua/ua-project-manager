@@ -1,0 +1,342 @@
+<?php
+/**
+ * UA Cloud Agent — autonomous server-side AI task runner.
+ *
+ * @package UA_Project_Manager
+ */
+if (!defined('ABSPATH')) { exit; }
+
+final class UAPM_Cloud_Agent_AI {
+    const OPTION = 'uapm_cloud_agent_ai_settings';
+    const TABLE = 'uapm_cloud_agent_ai_tasks';
+    const MODEL_DEFAULT = 'gpt-4.1-mini';
+
+    public static function init() {
+        add_action('admin_menu', array(__CLASS__, 'admin_menu'), 41);
+        add_action('admin_post_uapm_cloud_agent_ai_save', array(__CLASS__, 'save_settings'));
+        add_action('admin_post_uapm_cloud_agent_ai_submit', array(__CLASS__, 'submit_admin_task'));
+        add_action('rest_api_init', array(__CLASS__, 'register_routes'));
+        add_action('uapm_cloud_agent_queue_tick', array(__CLASS__, 'process_queue'));
+        self::install_schema();
+    }
+
+    private static function table() {
+        global $wpdb;
+        return $wpdb->prefix . self::TABLE;
+    }
+
+    private static function install_schema() {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $table = self::table();
+        dbDelta("CREATE TABLE {$table} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            prompt longtext NOT NULL,
+            site_id varchar(64) NOT NULL DEFAULT 'main',
+            status varchar(24) NOT NULL DEFAULT 'pending',
+            state longtext NULL,
+            result longtext NULL,
+            error text NULL,
+            attempts smallint(5) unsigned NOT NULL DEFAULT 0,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            KEY status_created (status, created_at)
+        ) " . $wpdb->get_charset_collate() . ";");
+    }
+
+    private static function settings() {
+        $s = get_option(self::OPTION, array());
+        return is_array($s) ? $s : array();
+    }
+
+    private static function key_material() {
+        return hash('sha256', wp_salt('auth') . wp_salt('secure_auth') . 'uapm-cloud-agent-ai', true);
+    }
+
+    private static function encrypt_key($plain) {
+        if (!function_exists('openssl_encrypt')) { return new WP_Error('uapm_ai_crypto', 'OpenSSL недоступний на сервері.'); }
+        $iv = random_bytes(12);
+        $tag = '';
+        $cipher = openssl_encrypt((string) $plain, 'aes-256-gcm', self::key_material(), OPENSSL_RAW_DATA, $iv, $tag);
+        if ($cipher === false || strlen($tag) !== 16) { return new WP_Error('uapm_ai_crypto', 'Не вдалося захистити API-ключ.'); }
+        return base64_encode($iv . $tag . $cipher);
+    }
+
+    private static function decrypt_key($encoded) {
+        $raw = base64_decode((string) $encoded, true);
+        if ($raw === false || strlen($raw) < 29) { return new WP_Error('uapm_ai_crypto', 'Збережений API-ключ пошкоджений.'); }
+        $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', self::key_material(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+        return $plain === false ? new WP_Error('uapm_ai_crypto', 'Не вдалося розшифрувати API-ключ. Перевір salts WordPress.') : $plain;
+    }
+
+    public static function admin_menu() {
+        add_submenu_page('uapm', 'UA Cloud Agent AI', 'UA Cloud Agent AI', 'manage_options', 'uapm-cloud-agent-ai', array(__CLASS__, 'render_page'));
+    }
+
+    public static function render_page() {
+        if (!current_user_can('manage_options')) { return; }
+        global $wpdb;
+        $s = self::settings();
+        $configured = !empty($s['api_key']);
+        $tasks = $wpdb->get_results('SELECT id,prompt,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT 30');
+        $sites = class_exists('UAPM_Cloud_Agent') ? UAPM_Cloud_Agent::mcp_sites() : array('sites'=>array());
+        ?>
+        <div class="wrap uapm-wrap">
+            <h1>UA Cloud Agent AI</h1>
+            <p>Серверний AI-виконавець: завдання обробляються на хостингу через Cron і продовжуються між запусками. Відкрита програма ChatGPT або комп’ютер не потрібні.</p>
+            <?php if (!empty($_GET['saved'])) : ?><div class="notice notice-success"><p>Налаштування збережено.</p></div><?php endif; ?>
+            <?php if (!empty($_GET['queued'])) : ?><div class="notice notice-success"><p>Завдання додано до серверної черги.</p></div><?php endif; ?>
+            <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
+                <h2>Підключення AI-провайдера</h2>
+                <p>Потрібен окремий API-ключ OpenAI. Підписка ChatGPT не включає API-виклики; витрати списуються окремо за тарифами API. Ключ зберігається зашифрованим у базі WordPress.</p>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <?php wp_nonce_field('uapm_cloud_agent_ai_save'); ?>
+                    <input type="hidden" name="action" value="uapm_cloud_agent_ai_save">
+                    <p><label for="uapm-ai-key"><strong>OpenAI API key</strong></label><br>
+                    <input id="uapm-ai-key" type="password" name="api_key" class="regular-text" autocomplete="new-password" placeholder="<?php echo $configured ? 'Ключ уже збережено — введи новий лише для заміни' : 'sk-…'; ?>"></p>
+                    <p><label for="uapm-ai-model"><strong>Модель</strong></label><br>
+                    <input id="uapm-ai-model" type="text" name="model" class="regular-text" value="<?php echo esc_attr($s['model'] ?? self::MODEL_DEFAULT); ?>" placeholder="<?php echo esc_attr(self::MODEL_DEFAULT); ?>"></p>
+                    <p><label><input type="checkbox" name="clear_key" value="1"> Видалити збережений API-ключ</label></p>
+                    <p><strong>Стан:</strong> <?php echo $configured ? 'API-ключ збережено' : 'API-ключ ще не додано'; ?></p>
+                    <?php submit_button('Зберегти налаштування', 'primary', 'submit', false); ?>
+                </form>
+            </div>
+            <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
+                <h2>Нове автономне завдання</h2>
+                <?php if (!$configured) : ?><p class="notice notice-warning inline">Спочатку збережи OpenAI API key. Без нього серверний AI не запускатиметься.</p><?php endif; ?>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <?php wp_nonce_field('uapm_cloud_agent_ai_submit'); ?>
+                    <input type="hidden" name="action" value="uapm_cloud_agent_ai_submit">
+                    <p><label for="uapm-ai-site"><strong>Цільовий сайт</strong></label><br><select id="uapm-ai-site" name="site_id">
+                    <?php foreach ((array) ($sites['sites'] ?? array()) as $site) : ?>
+                        <option value="<?php echo esc_attr($site['site_id']); ?>"><?php echo esc_html(($site['label'] ?? '') . ' — ' . ($site['url'] ?? '')); ?></option>
+                    <?php endforeach; ?>
+                    </select></p>
+                    <p><label for="uapm-ai-prompt"><strong>Завдання</strong></label><br><textarea id="uapm-ai-prompt" name="prompt" rows="5" class="large-text" required placeholder="Наприклад: перевір SEO-плагіни та підготуй звіт з рекомендаціями. Нічого не публікуй і не змінюй без підтвердження."></textarea></p>
+                    <?php submit_button('Додати в автономну чергу', 'primary', 'submit', false, array('disabled' => !$configured)); ?>
+                </form>
+            </div>
+            <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
+                <h2>Журнал автономних завдань</h2>
+                <p>Статуси: у черзі, виконується, завершено, помилка. Запити на зміни WordPress створюють окремі записи у звичайній черзі UA Cloud Agent і залишаються на підтвердження адміністратора. Видалення, платіжні дії та запуск розсилок AI-інструментам не надаються.</p>
+                <?php if ($tasks) : ?><table class="widefat striped"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Кроки</th><th>Результат / помилка</th><th>Оновлено</th></tr></thead><tbody>
+                <?php foreach ($tasks as $task) : ?><tr>
+                    <td><?php echo (int) $task->id; ?></td>
+                    <td><?php echo esc_html(wp_trim_words($task->prompt, 24)); ?></td>
+                    <td><?php echo esc_html($task->site_id); ?></td>
+                    <td><?php echo esc_html(self::status_label($task->status)); ?></td>
+                    <td><?php echo (int) $task->attempts; ?></td>
+                    <td><?php if ($task->error) : ?><span style="color:#b32d2e"><?php echo esc_html($task->error); ?></span><?php elseif ($task->result) : ?><details><summary>Переглянути</summary><pre style="white-space:pre-wrap;max-width:600px"><?php echo esc_html($task->result); ?></pre></details><?php else : ?>—<?php endif; ?></td>
+                    <td><?php echo esc_html($task->updated_at); ?></td>
+                </tr><?php endforeach; ?></tbody></table><?php else : ?><p>Завдань поки немає.</p><?php endif; ?>
+            </div>
+        </div>
+        <?php
+    }
+
+    private static function status_label($status) {
+        $labels = array('pending'=>'У черзі','processing'=>'Виконується','completed'=>'Завершено','failed'=>'Помилка');
+        return $labels[$status] ?? $status;
+    }
+
+    public static function save_settings() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        check_admin_referer('uapm_cloud_agent_ai_save');
+        $s = self::settings();
+        if (!empty($_POST['clear_key'])) {
+            unset($s['api_key']);
+        } else {
+            $key = trim((string) wp_unslash($_POST['api_key'] ?? ''));
+            if ($key !== '') {
+                if (strlen($key) > 300 || strpos($key, 'sk-') !== 0) { wp_die('Перевір формат OpenAI API key.', 400); }
+                $encrypted = self::encrypt_key($key);
+                if (is_wp_error($encrypted)) { wp_die(esc_html($encrypted->get_error_message()), 500); }
+                $s['api_key'] = $encrypted;
+            }
+        }
+        $model = sanitize_text_field(wp_unslash($_POST['model'] ?? self::MODEL_DEFAULT));
+        $s['model'] = $model !== '' ? $model : self::MODEL_DEFAULT;
+        update_option(self::OPTION, $s, false);
+        wp_safe_redirect(add_query_arg('saved', '1', admin_url('admin.php?page=uapm-cloud-agent-ai')));
+        exit;
+    }
+
+    private static function insert_task($prompt, $site_id) {
+        global $wpdb;
+        $prompt = sanitize_textarea_field($prompt);
+        $site_id = sanitize_text_field($site_id);
+        if ($prompt === '' || strlen($prompt) > 12000) { return new WP_Error('uapm_ai_prompt', 'Завдання порожнє або перевищує 12 000 символів.'); }
+        $known = false;
+        foreach (UAPM_Cloud_Agent::mcp_sites()['sites'] as $site) {
+            if (hash_equals((string) $site['site_id'], $site_id)) { $known = true; break; }
+        }
+        if (!$known) { return new WP_Error('uapm_ai_site', 'Вибраний сайт не зареєстрований у Cloud Agent.'); }
+        $now = current_time('mysql');
+        $ok = $wpdb->insert(self::table(), array(
+            'prompt'=>$prompt, 'site_id'=>$site_id, 'status'=>'pending',
+            'state'=>wp_json_encode(array('messages'=>array(
+                array('role'=>'system','content'=>'Ти — автономний адміністратор WordPress у складі UA Cloud Agent. Працюй лише з вибраним сайтом site_id, який передається в інструментах. Спочатку збери факти, потім дай конкретний результат. Для змін використовуй тільки доступні інструменти: усі write-операції створюють окреме завдання на підтвердження адміністратора; ніколи не заявляй, що така зміна вже виконана. Не видаляй контент, не запускай розсилки, не змінюй платежі, ліцензії, секрети, користувачів або GitHub. Не вигадуй результати. Якщо бракує даних — прямо вкажи це. Відповідай українською, стисло та структуровано.'),
+                array('role'=>'user','content'=>$prompt)
+            ), 'tool_rounds'=>0)),
+            'created_at'=>$now, 'updated_at'=>$now
+        ), array('%s','%s','%s','%s','%s','%s'));
+        if (!$ok) { return new WP_Error('uapm_ai_db', 'Не вдалося зберегти автономне завдання.'); }
+        wp_schedule_single_event(time() + 5, 'uapm_cloud_agent_process');
+        return (int) $wpdb->insert_id;
+    }
+
+    public static function submit_admin_task() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        check_admin_referer('uapm_cloud_agent_ai_submit');
+        $result = self::insert_task(wp_unslash($_POST['prompt'] ?? ''), wp_unslash($_POST['site_id'] ?? 'main'));
+        if (is_wp_error($result)) { wp_die(esc_html($result->get_error_message()), 400); }
+        wp_safe_redirect(add_query_arg('queued', '1', admin_url('admin.php?page=uapm-cloud-agent-ai')));
+        exit;
+    }
+
+    public static function register_routes() {
+        register_rest_route('uapm-cloud-agent/v1', '/ai/tasks', array(
+            array('methods'=>'POST','callback'=>array(__CLASS__,'rest_create_task'),'permission_callback'=>array('UAPM_Cloud_Agent','rest_auth')),
+            array('methods'=>'GET','callback'=>array(__CLASS__,'rest_list_tasks'),'permission_callback'=>array('UAPM_Cloud_Agent','rest_auth'))
+        ));
+        register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\d+)', array(
+            'methods'=>'GET','callback'=>array(__CLASS__,'rest_get_task'),'permission_callback'=>array('UAPM_Cloud_Agent','rest_auth')
+        ));
+    }
+
+    public static function rest_create_task($request) {
+        $prompt = (string) $request->get_param('prompt');
+        $site_id = sanitize_text_field($request->get_param('site_id') ?: 'main');
+        $id = self::insert_task($prompt, $site_id);
+        if (is_wp_error($id)) { return $id; }
+        return rest_ensure_response(array('id'=>$id,'status'=>'pending','message'=>'Task queued for server-side AI execution.'));
+    }
+
+    public static function rest_list_tasks($request) {
+        global $wpdb;
+        $limit = min(50, max(1, absint($request->get_param('limit') ?: 20)));
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,prompt,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT %d', $limit), ARRAY_A);
+        return rest_ensure_response($rows);
+    }
+
+    public static function rest_get_task($request) {
+        global $wpdb;
+        $row = $wpdb->get_row($wpdb->prepare('SELECT id,prompt,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', absint($request['id'])), ARRAY_A);
+        return $row ? rest_ensure_response($row) : new WP_Error('uapm_ai_not_found', 'Task not found.', array('status'=>404));
+    }
+
+    private static function ai_tools() {
+        if (!class_exists('UAPM_Cloud_Agent_MCP')) { return array(); }
+        return UAPM_Cloud_Agent_MCP::ai_tool_definitions();
+    }
+
+    private static function openai_tools() {
+        $tools = array();
+        foreach (self::ai_tools() as $tool) {
+            $tools[] = array('type'=>'function','function'=>array(
+                'name'=>$tool['name'],
+                'description'=>$tool['description'],
+                'parameters'=>$tool['inputSchema']
+            ));
+        }
+        return $tools;
+    }
+
+    private static function call_model($messages) {
+        $s = self::settings();
+        if (empty($s['api_key'])) { return new WP_Error('uapm_ai_no_key', 'Не налаштовано OpenAI API key у UA Cloud Agent AI.'); }
+        $key = self::decrypt_key($s['api_key']);
+        if (is_wp_error($key)) { return $key; }
+        $body = array(
+            'model'=>sanitize_text_field($s['model'] ?? self::MODEL_DEFAULT),
+            'messages'=>$messages,
+            'tools'=>self::openai_tools(),
+            'tool_choice'=>'auto',
+            'parallel_tool_calls'=>false,
+            'temperature'=>0.2,
+            'max_tokens'=>2200
+        );
+        $response = wp_remote_post('https://api.openai.com/v1/chat/completions', array(
+            'timeout'=>40,
+            'redirection'=>0,
+            'headers'=>array('Authorization'=>'Bearer ' . $key,'Content-Type'=>'application/json','Accept'=>'application/json'),
+            'body'=>wp_json_encode($body)
+        ));
+        if (is_wp_error($response)) { return $response; }
+        $code = (int) wp_remote_retrieve_response_code($response);
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        if ($code < 200 || $code >= 300 || !is_array($data)) {
+            $message = is_array($data) && !empty($data['error']['message']) ? sanitize_text_field($data['error']['message']) : 'OpenAI API HTTP ' . $code;
+            return new WP_Error('uapm_ai_api', $message, array('status'=>$code));
+        }
+        if (empty($data['choices'][0]['message']) || !is_array($data['choices'][0]['message'])) {
+            return new WP_Error('uapm_ai_response', 'OpenAI повернув порожню або некоректну відповідь.');
+        }
+        return $data['choices'][0]['message'];
+    }
+
+    private static function run_tool($name, $arguments, $site_id) {
+        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_list_plugins','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_mailings_progress','uapm_task_status','uapm_task_list');
+        if (!in_array($name, $allowed, true)) { return new WP_Error('uapm_ai_tool_denied', 'Цей AI-інструмент не дозволений на першому етапі.'); }
+        $arguments = is_array($arguments) ? $arguments : array();
+        if ($name !== 'uapm_sites_list' && $name !== 'uapm_task_status' && $name !== 'uapm_task_list') { $arguments['site_id'] = $site_id; }
+        return UAPM_Cloud_Agent_MCP::ai_call_tool($name, $arguments, get_option('uapm_cloud_agent_ai_user', 0) ? absint(get_option('uapm_cloud_agent_ai_user', 0)) : absint(self::settings()['user_id'] ?? 0));
+    }
+
+    public static function process_queue() {
+        if (get_transient('uapm_cloud_agent_ai_worker_lock')) { return; }
+        set_transient('uapm_cloud_agent_ai_worker_lock', 1, 50);
+        global $wpdb;
+        $table = self::table();
+        $wpdb->query("UPDATE {$table} SET status='pending',updated_at='" . esc_sql(current_time('mysql')) . "' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 10 MINUTE)");
+        $row = $wpdb->get_row("SELECT id,prompt,site_id,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
+        if (!$row) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
+        $claimed = $wpdb->update($table, array('status'=>'processing','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id,'status'=>'pending'), array('%s','%s'), array('%d','%s'));
+        if (!$claimed) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
+        $state = json_decode((string)$row->state, true);
+        if (!is_array($state) || empty($state['messages']) || !is_array($state['messages'])) {
+            $wpdb->update($table, array('status'=>'failed','error'=>'Пошкоджений стан діалогу.','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            delete_transient('uapm_cloud_agent_ai_worker_lock');
+            return;
+        }
+        $message = self::call_model($state['messages']);
+        if (is_wp_error($message)) {
+            $attempts = (int)$row->attempts + 1;
+            $retryable = $attempts < 5;
+            $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$message->get_error_message(),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            delete_transient('uapm_cloud_agent_ai_worker_lock');
+            return;
+        }
+        $state['messages'][] = $message;
+        if (!empty($message['tool_calls']) && is_array($message['tool_calls'])) {
+            $state['tool_rounds'] = absint($state['tool_rounds'] ?? 0) + 1;
+            if ($state['tool_rounds'] > 12) {
+                $wpdb->update($table, array('status'=>'failed','error'=>'Досягнуто ліміт 12 циклів інструментів для одного завдання.','state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                delete_transient('uapm_cloud_agent_ai_worker_lock');
+                return;
+            }
+            $calls = array_slice($message['tool_calls'], 0, 3);
+            foreach ($calls as $call) {
+                $call_id = sanitize_text_field($call['id'] ?? '');
+                $name = sanitize_key($call['function']['name'] ?? '');
+                $args = json_decode((string)($call['function']['arguments'] ?? '{}'), true);
+                if (!is_array($args)) { $args = array(); }
+                $result = self::run_tool($name, $args, (string)$row->site_id);
+                if (is_wp_error($result)) {
+                    $output = array('error'=>$result->get_error_message());
+                } else {
+                    $output = $result;
+                }
+                $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode($output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            }
+            $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'attempts'=>0,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+        } else {
+            $answer = sanitize_textarea_field((string)($message['content'] ?? ''));
+            if ($answer === '') { $answer = 'AI не повернув текстового результату.'; }
+            $wpdb->update($table, array('status'=>'completed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+        }
+        delete_transient('uapm_cloud_agent_ai_worker_lock');
+    }
+}
+UAPM_Cloud_Agent_AI::init();
