@@ -25,3 +25,5 @@ jobs:
       - name: Lint all PHP files
         run: |
           find . -path './.git' -prune -o -name '*.php' -type f -print0 | xargs -0 -n1 php -l
+      - name: Run UA Cloud Agent MCP protocol tests
+        run: php tests/test-uapm-cloud-agent-mcp.php
