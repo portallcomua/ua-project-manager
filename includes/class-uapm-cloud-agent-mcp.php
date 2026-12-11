@@ -251,6 +251,7 @@ final class UAPM_Cloud_Agent_MCP {
             $key = self::token_key('refresh:' . $refresh);
             $record = $refresh ? get_transient($key) : false;
             delete_transient($key);
+            self::forget_token_key($key);
             if (!is_array($record) || $record['client_id'] !== $client_id || $record['resource'] !== $resource || !user_can((int) $record['user_id'], 'manage_options')) {
                 return self::oauth_error('invalid_grant', 'Refresh token is invalid or expired.');
             }
@@ -384,7 +385,7 @@ final class UAPM_Cloud_Agent_MCP {
         }
         if ($method === 'initialize') {
             return self::jsonrpc($id, array(
-                'protocolVersion' => '2025-03-26',
+                'protocolVersion' => '2025-06-18',
                 'capabilities' => array('tools'=>array('listChanged'=>false)),
                 'serverInfo' => array('name'=>'ua-project-manager-cloud-agent','title'=>'UA Cloud Agent','version'=>UAPM_VERSION),
                 'instructions' => 'Use uapm_sites_list first. Select a site_id for every WordPress operation. Read current content before editing. All write operations are queued for administrator approval in UA Project Manager → UA Cloud Agent. Never claim a change is complete until task status is completed.',
