@@ -1,3 +1,9 @@
+= 1.2.84 =
+* Make UA Cloud Agent MCP OAuth compatible with Codex in the ChatGPT desktop app, including official Codex CIMD documents and ephemeral localhost callback ports.
+* Return the standard HTTP 401 WWW-Authenticate resource-metadata challenge for unauthenticated MCP tool calls.
+* Add regression tests for Codex stable/callback-specific metadata URLs, loopback callback validation and OAuth challenges.
+* Document the Free-compatible Codex desktop connection workflow; preserve administrator approval for all write operations.
+
 = 1.2.83 =
 * Add a remote MCP server for ChatGPT with OAuth 2.1 Authorization Code + PKCE.
 * Expose read and approval-gated write tools for connected WordPress sites, UA Project Manager, mailings and portallcomua GitHub repositories.
@@ -98,7 +104,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.83
+Stable tag: 1.2.84
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
