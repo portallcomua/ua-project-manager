@@ -148,7 +148,8 @@ final class UAPM_Cloud_Agent {
             <p><strong>Відкликати доступ:</strong> ця дія завершує всі активні MCP-сеанси ChatGPT.</p>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><?php wp_nonce_field('uapm_mcp_revoke_all'); ?><input type="hidden" name="action" value="uapm_mcp_revoke_all"><button type="submit" class="button button-secondary" onclick="return confirm('Відкликати всі підключення ChatGPT до UA Cloud Agent?')">Відкликати всі MCP-підключення</button></form>
             <?php if (!empty($_GET['mcp_revoked'])) : ?><p class="notice notice-success inline">Усі MCP-підключення відкликано.</p><?php endif; ?>
-            <p><strong>Вимога ChatGPT:</strong> власні MCP-підключення зараз доступні для ChatGPT Business та Enterprise/Edu. На Free-плані ChatGPT не дозволяє додати власний MCP-сервер.</p>
+            <p><strong>Підключення через Free:</strong> відкрий програму ChatGPT для Windows → Settings → MCP servers → Add server. Вибери Streamable HTTP, встав URL MCP-сервера вище, збережи та натисни Authenticate. Авторизуйся на цьому WordPress-сайті як адміністратор. Підключення працює в Codex у настільній програмі ChatGPT; у вебверсії ChatGPT власні MCP-конектори мають окремі вимоги тарифу.</p>
+            <p><strong>Безпека:</strong> Codex отримує лише перелічені нижче інструменти. Будь-які зміни на сайтах, у розсилках, Pay Box чи GitHub спочатку потрапляють у чергу та потребують окремого підтвердження адміністратора в UA Cloud Agent.</p>
         </div>
 
         <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
