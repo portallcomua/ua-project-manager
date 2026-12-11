@@ -1,3 +1,6 @@
+= 1.2.89 =
+* Fix autonomous AI tool schema serialization: encode the empty `properties` map for `uapm_sites_list` as a JSON object, not an array, preventing OpenAI function-schema rejection.
+
 = 1.2.88 =
 * Fix the UA Cloud Agent AI task submission button so it remains clickable; enforce the API-key requirement server-side before queueing.
 
@@ -107,7 +110,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.88
+Stable tag: 1.2.89
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
