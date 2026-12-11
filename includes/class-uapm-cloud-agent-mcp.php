@@ -15,6 +15,7 @@ final class UAPM_Cloud_Agent_MCP {
     public static function init() {
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_action('parse_request', array(__CLASS__, 'well_known'), 0);
+        add_action('admin_post_uapm_mcp_revoke_all', array(__CLASS__, 'revoke_all'));
     }
 
     private static function issuer() {
@@ -113,7 +114,7 @@ final class UAPM_Cloud_Agent_MCP {
         if (!is_array($parts) || empty($parts['scheme']) || strtolower($parts['scheme']) !== 'https' || empty($parts['host'])) {
             return new WP_Error('uapm_mcp_client', 'OAuth client_id must be an HTTPS Client ID Metadata Document URL.');
         }
-        if (strtolower($parts['host']) !== 'chatgpt.com' || !empty($parts['user']) || !empty($parts['pass']) || !empty($parts['port'])) {
+        if (strtolower($parts['host']) !== 'chatgpt.com' || !empty($parts['user']) || !empty($parts['pass']) || !empty($parts['port']) || !empty($parts['query']) || !empty($parts['fragment']) || !preg_match('#^/oauth/(?:[A-Za-z0-9_-]+/)?client\\.json$#', (string) ($parts['path'] ?? ''))) {
             return new WP_Error('uapm_mcp_client', 'Only the official ChatGPT OAuth client metadata host is accepted.');
         }
         $response = wp_safe_remote_get($client_id, array('timeout' => 10, 'redirection' => 0, 'headers' => array('Accept' => 'application/json')));
@@ -128,7 +129,7 @@ final class UAPM_Cloud_Agent_MCP {
         foreach ($metadata['redirect_uris'] as $uri) {
             $uri = (string) $uri;
             $p = wp_parse_url($uri);
-            if (is_array($p) && !empty($p['scheme']) && strtolower($p['scheme']) === 'https' && !empty($p['host']) && strtolower($p['host']) === 'chatgpt.com') {
+            if (is_array($p) && !empty($p['scheme']) && strtolower($p['scheme']) === 'https' && !empty($p['host']) && strtolower($p['host']) === 'chatgpt.com' && preg_match('#^/connector_platform_oauth_redirect$|^/connector/oauth/[A-Za-z0-9_-]+$#', (string) ($p['path'] ?? ''))) {
                 $redirects[] = $uri;
             }
         }
@@ -237,6 +238,7 @@ final class UAPM_Cloud_Agent_MCP {
             $key = self::token_key('code:' . $code);
             $record = get_transient($key);
             delete_transient($key);
+            self::forget_token_key($key);
             if (!is_array($record) || $record['client_id'] !== $client_id || $record['redirect_uri'] !== $redirect || $record['resource'] !== $resource || !hash_equals($record['code_challenge'], self::b64url(hash('sha256', $verifier, true)))) {
                 return self::oauth_error('invalid_grant', 'Authorization code or PKCE verification failed.');
             }
@@ -262,8 +264,8 @@ final class UAPM_Cloud_Agent_MCP {
         $refresh = self::random_token();
         $access_record = array('user_id' => (int) $user_id, 'client_id' => $client_id, 'resource' => $resource, 'scopes' => array_values($scopes), 'expires' => time() + 3600);
         $refresh_record = array('user_id' => (int) $user_id, 'client_id' => $client_id, 'resource' => $resource, 'scopes' => array_values($scopes));
-        set_transient(self::token_key('access:' . $access), $access_record, 3600);
-        set_transient(self::token_key('refresh:' . $refresh), $refresh_record, 30 * DAY_IN_SECONDS);
+        self::store_token('access:' . $access, $access_record, 3600);
+        self::store_token('refresh:' . $refresh, $refresh_record, 30 * DAY_IN_SECONDS);
         return new WP_REST_Response(array(
             'access_token' => $access,
             'token_type' => 'Bearer',
@@ -277,10 +279,41 @@ final class UAPM_Cloud_Agent_MCP {
         $p = self::oauth_params($request);
         $token = sanitize_text_field($p['token'] ?? '');
         if ($token) {
-            delete_transient(self::token_key('access:' . $token));
-            delete_transient(self::token_key('refresh:' . $token));
+            $access_key = self::token_key('access:' . $token);
+            $refresh_key = self::token_key('refresh:' . $token);
+            delete_transient($access_key);
+            delete_transient($refresh_key);
+            self::forget_token_key($access_key);
+            self::forget_token_key($refresh_key);
         }
         return new WP_REST_Response(array(), 200, array('Cache-Control' => 'no-store'));
+    }
+
+    private static function store_token($label, $record, $expiration) {
+        $key = self::token_key($label);
+        set_transient($key, $record, (int) $expiration);
+        $index = get_option('uapm_mcp_token_index', array());
+        if (!is_array($index)) { $index = array(); }
+        $index[$key] = time() + (int) $expiration;
+        update_option('uapm_mcp_token_index', $index, false);
+    }
+
+    private static function forget_token_key($key) {
+        $index = get_option('uapm_mcp_token_index', array());
+        if (!is_array($index)) { return; }
+        unset($index[$key]);
+        if ($index) { update_option('uapm_mcp_token_index', $index, false); }
+        else { delete_option('uapm_mcp_token_index'); }
+    }
+
+    public static function revoke_all() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        check_admin_referer('uapm_mcp_revoke_all');
+        $index = get_option('uapm_mcp_token_index', array());
+        foreach ((array) $index as $key => $expires) { delete_transient($key); }
+        delete_option('uapm_mcp_token_index');
+        wp_safe_redirect(add_query_arg('mcp_revoked', '1', admin_url('admin.php?page=uapm-cloud-agent')));
+        exit;
     }
 
     private static function bearer_record($request) {
