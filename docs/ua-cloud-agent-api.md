@@ -2,6 +2,50 @@
 
 UA Cloud Agent is built into UA Project Manager. It provides a protected task queue for the main WordPress site, registered WordPress sites, UA Project Manager data, supported SEO REST routes, email campaigns and GitHub repositories owned by `portallcomua`.
 
+
+## Connect ChatGPT using MCP
+
+The plugin also exposes a remote MCP server for ChatGPT. This is separate from the legacy task REST API above.
+
+- MCP endpoint: /wp-json/uapm-cloud-agent/v1/mcp
+- OAuth authorization server metadata: /.well-known/oauth-authorization-server
+- OAuth protected resource metadata: /.well-known/oauth-protected-resource
+- Authentication: OAuth 2.1 Authorization Code + PKCE (S256), using the administrator's existing WordPress login.
+- Client registration: ChatGPT Client ID Metadata Documents (CIMD). The server only accepts the official chatgpt.com metadata host and the documented ChatGPT callback URLs.
+- Scopes: uapm:read and uapm:write.
+- Token lifetime: access token 1 hour; rotating refresh token 30 days. An administrator can revoke all sessions on the UA Cloud Agent settings page.
+- No OpenAI API key, Claude API key, Auth0 account, or second GitHub token is required.
+
+### ChatGPT setup
+
+1. Open ChatGPT on the web and go to **Plugins → Add custom MCP server**.
+2. Paste the MCP endpoint shown on **UA Project Manager → UA Cloud Agent**.
+3. Select OAuth authentication and create the connection.
+4. When ChatGPT opens the authorization page, sign in to the WordPress site as an administrator and approve the connection.
+5. Select the UA Cloud Agent app in a new conversation and start with uapm_sites_list.
+
+Custom MCP connections in ChatGPT currently require a **Business or Enterprise/Edu** workspace. Free and Plus personal plans cannot add a custom MCP server. This is a ChatGPT account limitation, not a WordPress plugin setting. MCP connections are configured in ChatGPT web, not the mobile app.
+
+### MCP tools
+
+Read tools: uapm_sites_list, uapm_site_info, wordpress_list_content, wordpress_get_content, wordpress_list_plugins, wordpress_rest_read, uapm_snapshot, uapm_mailings_progress, github_read, uapm_task_status, uapm_task_list.
+
+Write tools: wordpress_create_content, wordpress_update_content, wordpress_delete_content, wordpress_set_plugin_status, wordpress_rest_write, uapm_sync, uapm_mailings_launch, github_write.
+
+Every site-specific WordPress tool requires a site_id obtained from uapm_sites_list. Use main for the main WordPress site. Other sites use their stable ID from that list.
+
+MCP writes are not executed immediately. They are stored as awaiting_approval in the existing UA Cloud Agent queue. An administrator must review the exact task parameters and approve the task in **UA Project Manager → UA Cloud Agent**. After approval, use uapm_task_status to confirm completion. ChatGPT's own tool confirmation is an additional layer and does not replace WordPress administrator approval.
+
+### Security and limits
+
+- OAuth authorization requires a logged-in WordPress administrator.
+- The access token is bound to the approving WordPress administrator, resource URL, and granted scopes.
+- The server does not expose arbitrary PHP, shell commands, filesystem access, WordPress user/password management, plugin installation/deletion, GitHub secrets, hooks, deploy keys, collaborators, environments, rulesets, repository deletion, or main-branch deletion.
+- WordPress REST tools retain the existing allowlist. Remote sites must already be registered and have valid HTTPS Application Password credentials.
+- GitHub access is limited to portallcomua repositories and uses the existing token stored in UA Project Manager settings.
+- Administrators can revoke all MCP access tokens from the Cloud Agent settings page.
+- MCP requires a publicly reachable HTTPS WordPress site and working WordPress REST routes. Hosting/WAF rules must not block /.well-known/ or /wp-json/.
+
 ## Endpoint and authentication
 
 Task endpoint: `/wp-json/uapm-cloud-agent/v1/tasks`
