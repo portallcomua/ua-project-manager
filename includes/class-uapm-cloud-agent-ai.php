@@ -96,7 +96,7 @@ final class UAPM_Cloud_Agent_AI {
                     <p><label for="uapm-ai-key"><strong>OpenAI API key</strong></label><br>
                     <input id="uapm-ai-key" type="password" name="api_key" class="regular-text" autocomplete="new-password" placeholder="<?php echo $configured ? 'Ключ уже збережено — введи новий лише для заміни' : 'sk-…'; ?>"></p>
                     <p><label for="uapm-ai-model"><strong>Модель</strong></label><br>
-                    <input id="uapm-ai-model" type="text" name="model" class="regular-text" value="<?php echo esc_attr($s['model'] ?? self::MODEL_DEFAULT); ?>" placeholder="<?php echo esc_attr(self::MODEL_DEFAULT); ?>"></p>
+                    <input id="uapm-ai-model" type="text" name="model" class="regular-text" value="<?php echo esc_attr($s['model'] ?? (class_exists('UAPM_Settings') ? UAPM_Settings::get('openai_model', self::MODEL_DEFAULT) : self::MODEL_DEFAULT)); ?>" placeholder="<?php echo esc_attr(self::MODEL_DEFAULT); ?>"></p>
                     <p><label><input type="checkbox" name="clear_key" value="1"> Видалити збережений API-ключ</label></p>
                     <p><strong>Стан:</strong> <?php echo $configured ? 'API-ключ збережено' : 'API-ключ ще не додано'; ?></p>
                     <?php submit_button('Зберегти налаштування', 'primary', 'submit', false); ?>
