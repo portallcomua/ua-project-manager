@@ -136,7 +136,7 @@ final class UAPM_Cloud_Agent_AI {
     }
 
     private static function status_label($status) {
-        $labels = array('pending'=>'У черзі','processing'=>'Виконується','completed'=>'Завершено','failed'=>'Помилка');
+        $labels = array('pending'=>'У черзі','processing'=>'Виконується','awaiting_approval'=>'Очікує підтвердження','completed'=>'Завершено','failed'=>'Помилка');
         return $labels[$status] ?? $status;
     }
 
@@ -168,6 +168,8 @@ final class UAPM_Cloud_Agent_AI {
         $site_id = sanitize_text_field($site_id);
         if ($prompt === '' || strlen($prompt) > 12000) { return new WP_Error('uapm_ai_prompt', 'Завдання порожнє або перевищує 12 000 символів.'); }
         $known = false;
+        if (get_current_user_id()) { update_option('uapm_cloud_agent_ai_user', get_current_user_id(), false); }
+        if (!get_option('uapm_cloud_agent_ai_user')) { $agent_settings = get_option('uapm_cloud_agent_settings', array()); if (!empty($agent_settings['token_user_id'])) { update_option('uapm_cloud_agent_ai_user', absint($agent_settings['token_user_id']), false); } }
         foreach (UAPM_Cloud_Agent::mcp_sites()['sites'] as $site) {
             if (hash_equals((string) $site['site_id'], $site_id)) { $known = true; break; }
         }
@@ -245,9 +247,9 @@ final class UAPM_Cloud_Agent_AI {
 
     private static function call_model($messages) {
         $s = self::settings();
-        if (empty($s['api_key'])) { return new WP_Error('uapm_ai_no_key', 'Не налаштовано OpenAI API key у UA Cloud Agent AI.'); }
-        $key = self::decrypt_key($s['api_key']);
-        if (is_wp_error($key)) { return $key; }
+        $key = class_exists('UAPM_Settings') ? trim((string) UAPM_Settings::get('openai_api_key', '')) : '';
+        if ($key === '' && !empty($s['api_key'])) { $key = self::decrypt_key($s['api_key']); if (is_wp_error($key)) { return $key; } }
+        if ($key === '') { return new WP_Error('uapm_ai_no_key', 'Додай OpenAI API key у Налаштуваннях UA Project Manager або в налаштуваннях UA Cloud Agent AI.'); }
         $body = array(
             'model'=>sanitize_text_field($s['model'] ?? self::MODEL_DEFAULT),
             'messages'=>$messages,
@@ -290,8 +292,20 @@ final class UAPM_Cloud_Agent_AI {
         global $wpdb;
         $table = self::table();
         $wpdb->query("UPDATE {$table} SET status='pending',updated_at='" . esc_sql(current_time('mysql')) . "' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 10 MINUTE)");
-        $row = $wpdb->get_row("SELECT id,prompt,site_id,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
+        $row = $wpdb->get_row("SELECT id,prompt,site_id,status,state,attempts FROM {$table} WHERE status IN ('pending','awaiting_approval') ORDER BY id ASC LIMIT 1");
         if (!$row) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
+        $state = json_decode((string)$row->state, true);
+        if ($row->status === 'awaiting_approval') {
+            $child_id = absint($state['approval_task_id'] ?? 0);
+            if (!$child_id) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
+            $child = UAPM_Cloud_Agent::mcp_get_task($child_id);
+            if (is_wp_error($child) || in_array($child['status'], array('awaiting_approval','pending','processing'), true)) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
+            $tool_output = $child['status'] === 'completed' ? $child['result'] : array('error'=>$child['error'] ?: 'Операцію не виконано: ' . $child['status']);
+            $state['messages'][] = array('role'=>'tool','tool_call_id'=>$state['approval_call_id'],'content'=>wp_json_encode($tool_output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            unset($state['approval_task_id'], $state['approval_call_id']);
+            $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            $row->status = 'pending';
+        }
         $claimed = $wpdb->update($table, array('status'=>'processing','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id,'status'=>'pending'), array('%s','%s'), array('%d','%s'));
         if (!$claimed) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
         $state = json_decode((string)$row->state, true);
@@ -323,11 +337,15 @@ final class UAPM_Cloud_Agent_AI {
                 $args = json_decode((string)($call['function']['arguments'] ?? '{}'), true);
                 if (!is_array($args)) { $args = array(); }
                 $result = self::run_tool($name, $args, (string)$row->site_id);
-                if (is_wp_error($result)) {
-                    $output = array('error'=>$result->get_error_message());
-                } else {
-                    $output = $result;
+                if (is_wp_error($result)) { $output = array('error'=>$result->get_error_message()); } else { $output = $result; }
+                if (is_array($output) && !empty($output['approval_required']) && !empty($output['task_id'])) {
+                    $state['approval_task_id'] = absint($output['task_id']);
+                    $state['approval_call_id'] = $call_id;
+                    $wpdb->update($table, array('status'=>'awaiting_approval','state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                    delete_transient('uapm_cloud_agent_ai_worker_lock');
+                    return;
                 }
+                if (is_array($output) && !empty($output['task_id'])) { $output = UAPM_Cloud_Agent::mcp_get_task(absint($output['task_id'])); if (is_wp_error($output)) { $output = array('error'=>$output->get_error_message()); } }
                 $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode($output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             }
             $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'attempts'=>0,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
