@@ -321,6 +321,7 @@ final class UAPM_Cloud_Agent_MCP {
         $defs[] = self::tool('wordpress_rest_read', 'Читає дані через дозволені WordPress або SEO REST-маршрути. Користувачі й приватні налаштування закриті.', array('type'=>'object','properties'=>array('site_id'=>$site,'path'=>$str,'query'=>$object),'required'=>array('site_id','path'),'additionalProperties'=>false));
         $defs[] = self::tool('wordpress_rest_write', 'Змінює дані через дозволені WordPress або SEO REST-маршрути; кожен запит чекає схвалення адміністратора.', array('type'=>'object','properties'=>array('site_id'=>$site,'path'=>$str,'method'=>array('type'=>'string','enum'=>array('POST','PUT','PATCH','DELETE')),'body'=>$object),'required'=>array('site_id','path','method'),'additionalProperties'=>false), true, true);
         $defs[] = self::tool('uapm_snapshot', 'Читає зведені дані UA Project Manager: проєкти, завдання, рекламу, платежі, Pay Box, шаблони й кампанії.', array('type'=>'object','properties'=>array('site_id'=>$site),'required'=>array('site_id'),'additionalProperties'=>false));
+        $defs[] = self::tool('uapm_sync', 'Передає зміни до дозволених даних UA Project Manager: проєкти, завдання, рекламу, платіжні записи, Pay Box, SMS-параметри та шаблони. Потрібне підтвердження адміністратора.', array('type'=>'object','properties'=>array('site_id'=>$site,'payload'=>$object),'required'=>array('site_id','payload'),'additionalProperties'=>false), true);
         $defs[] = self::tool('uapm_mailings_progress', 'Перевіряє прогрес email-кампаній Web Finder.', array('type'=>'object','properties'=>array('site_id'=>$site),'required'=>array('site_id'),'additionalProperties'=>false));
         $defs[] = self::tool('uapm_mailings_launch', 'Додає вибрані email-кампанії до черги розсилки після окремого схвалення адміністратора.', array('type'=>'object','properties'=>array('site_id'=>$site,'campaigns'=>array('type'=>'array','items'=>$object)),'required'=>array('site_id','campaigns'),'additionalProperties'=>false), true);
         $defs[] = self::tool('github_read', 'Читає GitHub API лише в межах репозиторіїв portallcomua. Використовує вже збережений токен UA Project Manager.', array('type'=>'object','properties'=>array('path'=>$str),'required'=>array('path'),'additionalProperties'=>false));
@@ -331,7 +332,7 @@ final class UAPM_Cloud_Agent_MCP {
     }
 
     private static function jsonrpc($id, $result) {
-        return new WP_REST_Response(array('jsonrpc'=>'2.0','id'=>$id,'result'=>$result), 200, array('Content-Type'=>'application/json; charset=utf-8','MCP-Protocol-Version'=>'2025-03-26','Cache-Control'=>'no-store'));
+        return new WP_REST_Response(array('jsonrpc'=>'2.0','id'=>$id,'result'=>$result), 200, array('Content-Type'=>'application/json; charset=utf-8','MCP-Protocol-Version'=>'2025-06-18','Cache-Control'=>'no-store'));
     }
 
     private static function auth_challenge() {
@@ -428,6 +429,7 @@ final class UAPM_Cloud_Agent_MCP {
         } elseif ($name === 'wordpress_rest_write') {
             $action='wp_rest_write'; $params=array('path'=>sanitize_text_field($a['path'] ?? ''),'method'=>strtoupper(sanitize_key($a['method'] ?? 'POST')),'body'=>(array)($a['body'] ?? array()));
         } elseif ($name === 'uapm_snapshot') { $action='uapm_snapshot'; }
+        elseif ($name === 'uapm_sync') { $action='uapm_sync'; $params=array('payload'=>(array)($a['payload'] ?? array())); }
         elseif ($name === 'uapm_mailings_progress') { $action='mailings_progress'; }
         elseif ($name === 'uapm_mailings_launch') { $action='mailings_launch'; $params=array('campaigns'=>(array)($a['campaigns'] ?? array())); }
         elseif ($name === 'github_read') { $action='github_get'; $params=array('path'=>(string)($a['path'] ?? '')); }
