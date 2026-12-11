@@ -129,7 +129,11 @@ final class UAPM_Cloud_Agent {
             <p>У базі зберігається лише HMAC-хеш ключа. Заголовок запиту: <code>Authorization: Bearer YOUR_KEY</code>.</p>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><?php wp_nonce_field('uapm_cloud_agent_generate_token'); ?><input type="hidden" name="action" value="uapm_cloud_agent_generate_token"><?php submit_button('Створити / перевипустити ключ', 'secondary', 'submit', false); ?></form>
             <p><strong>REST API endpoint:</strong> <code><?php echo esc_html(rest_url(self::REST_NS . '/tasks')); ?></code></p>
-            <p>POST /tasks — нове завдання; GET /tasks — список; GET /tasks/ID — результат. Цей API залишено для сумісних зовнішніх інтеграцій.</p>
+            <p>POST /tasks — нове завдання; GET /tasks — список; GET /tasks/ID — результат. Цей API залишено для сумісних зовнішніх інтеграцій.
+            <p><strong>Автономний серверний запуск:</strong> <code><?php echo esc_html(rest_url(self::REST_NS . '/worker/run')); ?></code></p>
+            <p>Додай у Cron Jobs панелі хостингу запуск кожні 5 хвилин. Команда (заміни YOUR_KEY ключем, створеним вище):</p>
+            <p><code>curl -fsS -X POST -H 'Authorization: Bearer YOUR_KEY' '<?php echo esc_url(rest_url(self::REST_NS . '/worker/run')); ?>' &gt;/dev/null 2&gt;&amp;1</code></p>
+            <p>Цей запуск виконує чергу на WordPress-хостингу й не залежить від відкритого браузера, програми ChatGPT або твого комп’ютера. WP-Cron залишається резервним механізмом.</p></p>
         </div>
 
         <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0;border-left:4px solid #2271b1">
@@ -258,6 +262,7 @@ final class UAPM_Cloud_Agent {
             array('methods'=>'GET','callback'=>array(__CLASS__,'rest_list_tasks'),'permission_callback'=>array(__CLASS__,'rest_auth'))
         ));
         register_rest_route(self::REST_NS,'/tasks/(?P<id>\d+)',array('methods'=>'GET','callback'=>array(__CLASS__,'rest_get_task'),'permission_callback'=>array(__CLASS__,'rest_auth')));
+        register_rest_route(self::REST_NS,'/worker/run',array('methods'=>'POST','callback'=>array(__CLASS__,'rest_worker_run'),'permission_callback'=>array(__CLASS__,'rest_auth')));
         register_rest_route(self::REST_NS,'/health',array('methods'=>'GET','callback'=>function(){return rest_ensure_response(array('ok'=>true,'module'=>'UA Cloud Agent','version'=>UAPM_VERSION));},'permission_callback'=>'__return_true'));
     }
 
@@ -267,6 +272,11 @@ final class UAPM_Cloud_Agent {
         if (!$stored || !preg_match('/^Bearer\s+(.+)$/i',$header,$m)) { return new WP_Error('uapm_agent_unauthorized','Unauthorized',array('status'=>401)); }
         $given = hash_hmac('sha256',trim($m[1]),wp_salt('auth'));
         return hash_equals($stored,$given) ? true : new WP_Error('uapm_agent_unauthorized','Unauthorized',array('status'=>401));
+    }
+
+    /** Run queued tasks from a hosting cron, independently of visitor traffic. */
+    public static function rest_worker_run($request) {
+        return rest_ensure_response(self::process_queue());
     }
 
     private static function known_action($action) { return in_array($action,self::$read_actions,true) || in_array($action,self::$write_actions,true); }
@@ -639,15 +649,17 @@ final class UAPM_Cloud_Agent {
     }
 
     public static function process_queue() {
-        if (get_transient('uapm_cloud_agent_worker_lock')) { return; }
+        if (get_transient('uapm_cloud_agent_worker_lock')) { return array('ok'=>true,'locked'=>true,'processed'=>0); }
         set_transient('uapm_cloud_agent_worker_lock',1,60);
         global $wpdb; $table=$wpdb->prefix.self::TABLE;
+        $processed = 0;
         $wpdb->query("UPDATE {$table} SET status='pending',updated_at='".esc_sql(current_time('mysql'))."' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 15 MINUTE)");
         for ($i=0;$i<3;$i++) {
             $row=$wpdb->get_row("SELECT id,task,target,approved_by FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
             if (!$row) { break; }
             $claimed=$wpdb->update($table,array('status'=>'processing','updated_at'=>current_time('mysql')),array('id'=>(int)$row->id,'status'=>'pending'),array('%s','%s'),array('%d','%s'));
             if (!$claimed) { continue; }
+            $processed++;
             $previous_user_id = get_current_user_id();
             $agent_settings = self::settings();
             $execution_user_id = !empty($row->approved_by) ? absint($row->approved_by) : absint($agent_settings['token_user_id'] ?? 0);
@@ -662,6 +674,8 @@ final class UAPM_Cloud_Agent {
         }
         delete_transient('uapm_cloud_agent_worker_lock');
         do_action('uapm_cloud_agent_queue_tick');
+        $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='pending'");
+        return array('ok'=>true,'locked'=>false,'processed'=>$processed,'pending'=>$pending,'timestamp'=>current_time('mysql'));
     }
 
     /**
