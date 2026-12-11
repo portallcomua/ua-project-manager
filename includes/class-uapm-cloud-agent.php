@@ -144,7 +144,10 @@ final class UAPM_Cloud_Agent {
                 <li>Під час авторизації увійди на цей WordPress-сайт під адміністратором і підтвердь підключення.</li>
                 <li>Після підключення ChatGPT отримає інструменти для читання сайтів, контенту, плагінів, UA Project Manager і GitHub.</li>
             </ol>
-            <p><strong>Безпека:</strong> усі зміни контенту, плагінів, налаштувань, розсилок і GitHub спочатку потрапляють у чергу та потребують окремого підтвердження в цій адмінці.</p>
+            <p><strong>Безпека:</strong> усі зміни контенту, плагінів, налаштувань, розсилок і GitHub спочатку потрапляють у чергу та потребують окремого підтвердження в цій адмінці. OAuth-токени мають обмежений строк дії та прив'язані до адміністратора WordPress.</p>
+            <p><strong>Відкликати доступ:</strong> ця дія завершує всі активні MCP-сеанси ChatGPT.</p>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><?php wp_nonce_field('uapm_mcp_revoke_all'); ?><input type="hidden" name="action" value="uapm_mcp_revoke_all"><button type="submit" class="button button-secondary" onclick="return confirm('Відкликати всі підключення ChatGPT до UA Cloud Agent?')">Відкликати всі MCP-підключення</button></form>
+            <?php if (!empty($_GET['mcp_revoked'])) : ?><p class="notice notice-success inline">Усі MCP-підключення відкликано.</p><?php endif; ?>
             <p><strong>Вимога ChatGPT:</strong> власні MCP-підключення зараз доступні для ChatGPT Business та Enterprise/Edu. На Free-плані ChatGPT не дозволяє додати власний MCP-сервер.</p>
         </div>
 
