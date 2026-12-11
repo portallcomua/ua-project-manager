@@ -1,11 +1,12 @@
 <?php
 define('ABSPATH', __DIR__ . '/');
-define('UAPM_VERSION', '1.2.83');
+define('UAPM_VERSION', '1.2.84');
 function add_action($hook, $callback, $priority = 10) {}
 function register_rest_route($namespace, $route, $args) {}
 function __return_true() { return true; }
 function home_url($path = '/') { return 'https://example.test' . $path; }
 function untrailingslashit($value) { return rtrim($value, '/'); }
+function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 class WP_REST_Response {
     private $data; private $status; private $headers;
     public function __construct($data = null, $status = 200, $headers = array()) { $this->data=$data; $this->status=$status; $this->headers=$headers; }
@@ -21,6 +22,25 @@ class WP_REST_Request {
 }
 require dirname(__DIR__) . '/includes/class-uapm-cloud-agent-mcp.php';
 function assert_true($condition, $message) { if (!$condition) { fwrite(STDERR, "FAIL: " . $message . PHP_EOL); exit(1); } }
+
+$reflection = new ReflectionClass('UAPM_Cloud_Agent_MCP');
+$metadata_method = $reflection->getMethod('is_chatgpt_client_metadata_url');
+$metadata_method->setAccessible(true);
+$redirect_method = $reflection->getMethod('redirect_uri_matches');
+$redirect_method->setAccessible(true);
+
+assert_true($metadata_method->invoke(null, 'https://chatgpt.com/oauth/codex/client.json'), 'Codex stable CIMD URL is accepted');
+assert_true($metadata_method->invoke(null, 'https://chatgpt.com/oauth/codex/abc123/client.json'), 'Codex callback-specific CIMD URL is accepted');
+assert_true($metadata_method->invoke(null, 'https://chatgpt.com/oauth/client.json'), 'ChatGPT CIMD URL remains accepted');
+assert_true(!$metadata_method->invoke(null, 'https://evil.example/oauth/codex/client.json'), 'untrusted CIMD host is rejected');
+assert_true(!$metadata_method->invoke(null, 'https://chatgpt.com/other/client.json'), 'unregistered metadata path is rejected');
+
+assert_true($redirect_method->invoke(null, 'http://127.0.0.1/callback', 'http://127.0.0.1:43127/callback'), 'Codex stable loopback callback accepts an ephemeral port');
+assert_true($redirect_method->invoke(null, 'http://127.0.0.1/callback/abc123', 'http://127.0.0.1:43127/callback/abc123'), 'Codex callback-specific loopback accepts an ephemeral port');
+assert_true($redirect_method->invoke(null, 'http://localhost/callback', 'http://localhost:43127/callback'), 'localhost loopback callback accepts an ephemeral port');
+assert_true(!$redirect_method->invoke(null, 'http://127.0.0.1/callback', 'http://192.168.1.10:43127/callback'), 'non-loopback redirect host is rejected');
+assert_true(!$redirect_method->invoke(null, 'http://127.0.0.1/callback', 'http://127.0.0.1:43127/other'), 'unregistered callback path is rejected');
+assert_true(!$redirect_method->invoke(null, 'http://127.0.0.1/callback', 'http://127.0.0.1:65536/callback'), 'invalid ephemeral port is rejected');
 
 $init = UAPM_Cloud_Agent_MCP::handle_mcp(new WP_REST_Request(array('jsonrpc'=>'2.0','id'=>1,'method'=>'initialize','params'=>array('protocolVersion'=>'2025-06-18'))));
 $init_data = $init->get_data();
@@ -43,6 +63,7 @@ foreach (array('uapm_sites_list','wordpress_list_content','wordpress_create_cont
 }
 $unauth = UAPM_Cloud_Agent_MCP::handle_mcp(new WP_REST_Request(array('jsonrpc'=>'2.0','id'=>3,'method'=>'tools/call','params'=>array('name'=>'uapm_sites_list','arguments'=>array())),array('authorization'=>'')));
 $unauth_data = $unauth->get_data();
-assert_true(!empty($unauth_data['result']['isError']), 'unauthenticated tool call is rejected');
-assert_true(!empty($unauth_data['result']['_meta']['mcp/www_authenticate'][0]), 'unauthenticated tool call returns OAuth challenge');
-echo 'UA Cloud Agent MCP protocol tests passed (' . count($tools) . ' tools).' . PHP_EOL;
+assert_true($unauth->get_status() === 401, 'unauthenticated MCP tool call returns HTTP 401');
+assert_true(strpos($unauth->get_headers()['WWW-Authenticate'] ?? '', 'resource_metadata=') !== false, 'unauthenticated MCP tool call returns the standard OAuth resource metadata challenge');
+assert_true(($unauth_data['error']['code'] ?? 0) === -32001, 'unauthenticated MCP tool call returns a JSON-RPC authorization error');
+echo 'UA Cloud Agent MCP/Codex OAuth tests passed (' . count($tools) . ' tools).' . PHP_EOL;
