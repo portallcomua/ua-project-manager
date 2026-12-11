@@ -454,6 +454,41 @@ final class UAPM_Cloud_Agent_MCP {
         return self::call_tool($name, is_array($args) ? $args : array(), absint($user_id));
     }
 
+
+    /**
+     * Restricted tool bridge for the autonomous server-side AI runner.
+     * All write operations still pass through the normal administrator approval queue.
+     */
+    public static function ai_tool_definitions() {
+        $allowed = array(
+            'uapm_sites_list', 'uapm_site_info',
+            'wordpress_list_content', 'wordpress_get_content',
+            'wordpress_create_content', 'wordpress_update_content',
+            'wordpress_list_plugins', 'wordpress_rest_read', 'wordpress_rest_write',
+            'uapm_snapshot', 'uapm_mailings_progress',
+            'uapm_task_status', 'uapm_task_list'
+        );
+        return array_values(array_filter(self::tools(), function ($tool) use ($allowed) {
+            return isset($tool['name']) && in_array($tool['name'], $allowed, true);
+        }));
+    }
+
+    public static function ai_call_tool($name, $arguments, $user_id) {
+        $name = sanitize_key($name);
+        $allowed = false;
+        foreach (self::ai_tool_definitions() as $tool) {
+            if ($tool['name'] === $name) { $allowed = true; break; }
+        }
+        if (!$allowed) {
+            return new WP_Error('uapm_ai_tool_denied', 'Цей інструмент не дозволений автономному AI.');
+        }
+        $user_id = absint($user_id);
+        if (!$user_id || !user_can($user_id, 'manage_options')) {
+            return new WP_Error('uapm_ai_user_denied', 'Для автономного виконання потрібен чинний адміністратор WordPress.');
+        }
+        return self::call_tool($name, is_array($arguments) ? $arguments : array(), $user_id);
+    }
+
     private static function jsonrpc($id, $result) {
         return new WP_REST_Response(array('jsonrpc'=>'2.0','id'=>$id,'result'=>$result), 200, array('Content-Type'=>'application/json; charset=utf-8','MCP-Protocol-Version'=>'2025-06-18','Cache-Control'=>'no-store'));
     }
