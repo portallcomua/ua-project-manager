@@ -1,3 +1,7 @@
+= 1.2.82 =
+* Remove the manual GitHub update-check step; use the standard WordPress plugin update notice and one-click “Update now” action.
+* Keep GitHub Releases as the update source and preserve the existing UA Cloud Agent and plugin modules.
+
 = 1.2.81 =
 * Complete UA Cloud Agent for connected WordPress sites, UA Project Manager data, supported SEO REST routes, email campaigns and portallcomua GitHub repositories.
 * Add read operations for sites, posts, pages, plugins, project/task/ad/payment data, contacts, templates, campaign progress, SEO REST routes and GitHub repositories.
@@ -88,7 +92,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.80
+Stable tag: 1.2.82
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
