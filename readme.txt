@@ -1,3 +1,6 @@
+= 1.2.90 =
+* Refresh the GitHub release update check when an administrator opens Plugins, throttled to once every five minutes, so the native Update now action is discoverable without waiting for WordPress's 12-hour check interval.
+
 = 1.2.89 =
 * Fix autonomous AI tool schema serialization: encode the empty `properties` map for `uapm_sites_list` as a JSON object, not an array, preventing OpenAI function-schema rejection.
 
