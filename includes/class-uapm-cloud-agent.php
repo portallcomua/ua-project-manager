@@ -643,5 +643,107 @@ final class UAPM_Cloud_Agent {
         delete_transient('uapm_cloud_agent_worker_lock');
         do_action('uapm_cloud_agent_queue_tick');
     }
+
+    /**
+     * Public, authenticated MCP bridge helpers. These still use the existing
+     * allowlisted task engine and administrator approval queue.
+     */
+    public static function mcp_sites() {
+        $settings = self::settings();
+        $items = array(array('site_id'=>'main','label'=>get_bloginfo('name'),'url'=>home_url('/'),'main'=>true,'connected'=>true));
+        foreach ((array) ($settings['sites'] ?? array()) as $site) {
+            if (empty($site['url'])) { continue; }
+            $url = untrailingslashit($site['url']);
+            $items[] = array(
+                'site_id' => substr(hash('sha256', $url), 0, 16),
+                'label' => sanitize_text_field($site['label'] ?? ''),
+                'url' => esc_url_raw($url),
+                'main' => false,
+                'connected' => !empty($site['username']) && !empty($site['app_password']),
+            );
+        }
+        return array('count'=>count($items),'sites'=>$items);
+    }
+
+    public static function mcp_submit_task($action, $params, $site_id, $user_id) {
+        global $wpdb;
+        $action = sanitize_key($action);
+        if (!self::known_action($action)) {
+            return new WP_Error('uapm_agent_action_denied', 'Дія не дозволена.');
+        }
+        if (!is_array($params)) { return new WP_Error('uapm_agent_params', 'Параметри завдання мають бути об’єктом.'); }
+        $site_id = sanitize_text_field((string) $site_id);
+        $target = '';
+        if ($site_id !== '' && $site_id !== 'main') {
+            $settings = self::settings();
+            $matched = false;
+            foreach ((array) ($settings['sites'] ?? array()) as $site) {
+                if (empty($site['url'])) { continue; }
+                $url = untrailingslashit($site['url']);
+                if (hash_equals(substr(hash('sha256', $url), 0, 16), $site_id)) {
+                    if (empty($site['username']) || empty($site['app_password'])) {
+                        return new WP_Error('uapm_agent_site_auth', 'Для вибраного сайту не налаштовано WordPress Application Password.');
+                    }
+                    $target = $url;
+                    $matched = true;
+                    break;
+                }
+            }
+            if (!$matched) { return new WP_Error('uapm_agent_unknown_target', 'Вибраний сайт не зареєстрований у UA Cloud Agent. Спочатку виклич uapm_sites_list.'); }
+        }
+        $task = wp_json_encode(array('action'=>$action,'params'=>$params));
+        if (!$task || strlen($task) > 12000) { return new WP_Error('uapm_agent_task_too_large', 'Завдання порожнє або перевищує дозволений розмір.'); }
+        $write = self::write_action($action);
+        $status = $write ? 'awaiting_approval' : 'pending';
+        $table = $wpdb->prefix . self::TABLE;
+        $now = current_time('mysql');
+        $inserted = $wpdb->insert($table, array(
+            'task'=>$task,
+            'target'=>$target,
+            'status'=>$status,
+            'approved_by'=>$write ? 0 : absint($user_id),
+            'created_at'=>$now,
+            'updated_at'=>$now,
+        ), array('%s','%s','%s','%d','%s','%s'));
+        if (!$inserted) { return new WP_Error('uapm_agent_db_error', 'Не вдалося додати завдання до черги.'); }
+        $id = (int) $wpdb->insert_id;
+        if (!$write) { self::process_queue(); }
+        return self::mcp_get_task($id);
+    }
+
+    public static function mcp_get_task($id) {
+        global $wpdb;
+        $id = absint($id);
+        if (!$id) { return new WP_Error('uapm_agent_task_id', 'Потрібен коректний task_id.'); }
+        $table = $wpdb->prefix . self::TABLE;
+        $row = $wpdb->get_row($wpdb->prepare("SELECT id,task,target,status,result,error,created_at,updated_at FROM {$table} WHERE id=%d", $id), ARRAY_A);
+        if (!$row) { return new WP_Error('uapm_agent_not_found', 'Завдання не знайдено.'); }
+        $task = json_decode((string) $row['task'], true);
+        $result = $row['result'] ? json_decode($row['result'], true) : null;
+        return array(
+            'task_id'=>(int) $row['id'],
+            'action'=>sanitize_key($task['action'] ?? ''),
+            'site'=>$row['target'] ?: home_url('/'),
+            'status'=>sanitize_key($row['status']),
+            'approval_required'=>$row['status'] === 'awaiting_approval',
+            'result'=>$result,
+            'error'=>$row['error'] ? sanitize_text_field($row['error']) : null,
+            'created_at'=>$row['created_at'],
+            'updated_at'=>$row['updated_at'],
+        );
+    }
+
+    public static function mcp_list_tasks($limit = 20) {
+        global $wpdb;
+        $table = $wpdb->prefix . self::TABLE;
+        $limit = min(50, max(1, absint($limit)));
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id FROM {$table} ORDER BY id DESC LIMIT %d", $limit), ARRAY_A);
+        $items = array();
+        foreach ((array) $rows as $row) {
+            $item = self::mcp_get_task((int) $row['id']);
+            if (!is_wp_error($item)) { $items[] = $item; }
+        }
+        return array('count'=>count($items),'tasks'=>$items);
+    }
 }
 UAPM_Cloud_Agent::init();
