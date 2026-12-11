@@ -159,6 +159,7 @@ final class UAPM_Plugin {
             'class-uapm-pro.php',
             'class-uapm-cloud-agent.php',
             'class-uapm-cloud-agent-mcp.php',
+            'class-uapm-cloud-agent-ai.php',
         );
 
         foreach ($files as $file) {
