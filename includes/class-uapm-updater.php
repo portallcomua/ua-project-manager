@@ -31,15 +31,25 @@ class UAPM_Updater {
             array(__CLASS__, 'check_updates')
         );
 
+        // Also repair an already-cached update_plugins transient when the Plugins screen reads it.
+        add_filter(
+            'site_transient_update_plugins',
+            array(__CLASS__, 'check_updates'),
+            20
+        );
+
         add_filter('plugins_api', array(__CLASS__, 'plugin_information'), 20, 3);
         add_filter('upgrader_source_selection', array(__CLASS__, 'fix_dir'), 10, 4);
         add_action('upgrader_process_complete', array(__CLASS__, 'clear_cache'), 10, 2);
     }
 
     private static function get_repository_from_plugin_data($plugin_data) {
-        $update_uri = isset($plugin_data['UpdateURI'])
-            ? trim((string) $plugin_data['UpdateURI'])
-            : '';
+        $update_uri = '';
+        if (isset($plugin_data['UpdateURI'])) {
+            $update_uri = trim((string) $plugin_data['UpdateURI']);
+        } elseif (isset($plugin_data['Update URI'])) {
+            $update_uri = trim((string) $plugin_data['Update URI']);
+        }
 
         if ($update_uri === '') {
             return '';
