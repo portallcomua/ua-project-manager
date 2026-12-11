@@ -241,10 +241,21 @@ final class UAPM_Cloud_Agent_AI {
     private static function openai_tools() {
         $tools = array();
         foreach (self::ai_tools() as $tool) {
+            // OpenAI requires parameters and every schema object (including an
+            // empty properties map) to be JSON objects, never PHP [] arrays.
+            $parameters_json = wp_json_encode($tool['inputSchema']);
+            $parameters = is_string($parameters_json) ? json_decode($parameters_json) : null;
+            if (!is_object($parameters)) {
+                $parameters = (object) array(
+                    'type' => 'object',
+                    'properties' => (object) array(),
+                    'additionalProperties' => false,
+                );
+            }
             $tools[] = array('type'=>'function','function'=>array(
                 'name'=>$tool['name'],
                 'description'=>$tool['description'],
-                'parameters'=>$tool['inputSchema']
+                'parameters'=>$parameters
             ));
         }
         return $tools;
