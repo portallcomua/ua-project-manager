@@ -41,6 +41,33 @@ class UAPM_Updater {
         add_filter('plugins_api', array(__CLASS__, 'plugin_information'), 20, 3);
         add_filter('upgrader_source_selection', array(__CLASS__, 'fix_dir'), 10, 4);
         add_action('upgrader_process_complete', array(__CLASS__, 'clear_cache'), 10, 2);
+
+        // Refresh the native update transient when an administrator opens
+        // Plugins, so GitHub releases are not hidden behind WordPress's
+        // normal 12-hour update-check interval.
+        add_action('load-plugins.php', array(__CLASS__, 'refresh_plugins_screen_update'), 1);
+    }
+
+    public static function refresh_plugins_screen_update() {
+        if (!current_user_can('update_plugins')) {
+            return;
+        }
+
+        if (!function_exists('wp_update_plugins')) {
+            require_once ABSPATH . 'wp-admin/includes/update.php';
+        }
+
+        $transient = get_site_transient('update_plugins');
+        $last_checked = is_object($transient) && !empty($transient->last_checked)
+            ? (int) $transient->last_checked
+            : 0;
+
+        // Do not force a remote check on every page refresh.
+        if ($last_checked && (time() - $last_checked) < 300) {
+            return;
+        }
+
+        wp_update_plugins();
     }
 
     private static function get_repository_from_plugin_data($plugin_data) {
