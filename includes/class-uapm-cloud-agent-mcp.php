@@ -384,7 +384,7 @@ final class UAPM_Cloud_Agent_MCP {
         if (!in_array($needed, (array) $record['scopes'], true)) {
             return self::jsonrpc($id, array('content'=>array(array('type'=>'text','text'=>'OAuth-доступ не містить дозволу ' . $needed . '. Перепідключи Cloud Agent із потрібним дозволом.')),'isError'=>true,'_meta'=>array('mcp/www_authenticate'=>array(self::auth_challenge()))));
         }
-        $result = self::call_tool($name, $args);
+        $result = self::call_tool($name, $args, absint($record['user_id']));
         if (is_wp_error($result)) {
             return self::jsonrpc($id, array('content'=>array(array('type'=>'text','text'=>$result->get_error_message())),'isError'=>true));
         }
@@ -392,7 +392,7 @@ final class UAPM_Cloud_Agent_MCP {
         return self::jsonrpc($id, array('content'=>array(array('type'=>'text','text'=>$text)),'structuredContent'=>$result,'isError'=>false));
     }
 
-    private static function call_tool($name, $a) {
+    private static function call_tool($name, $a, $user_id) {
         $site_id = sanitize_text_field($a['site_id'] ?? 'main');
         $params = array();
         $action = '';
@@ -435,7 +435,7 @@ final class UAPM_Cloud_Agent_MCP {
         elseif ($name === 'uapm_task_status') { return UAPM_Cloud_Agent::mcp_get_task(absint($a['task_id'] ?? 0)); }
         elseif ($name === 'uapm_task_list') { return UAPM_Cloud_Agent::mcp_list_tasks(absint($a['limit'] ?? 20)); }
         else { return new WP_Error('uapm_mcp_tool_unknown','Невідомий інструмент.'); }
-        return UAPM_Cloud_Agent::mcp_submit_task($action, $params, $site_id);
+        return UAPM_Cloud_Agent::mcp_submit_task($action, $params, $site_id, $user_id);
     }
 
     private static function content_params($a) {
