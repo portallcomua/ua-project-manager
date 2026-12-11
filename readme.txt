@@ -1,3 +1,9 @@
+= 1.2.83 =
+* Add a remote MCP server for ChatGPT with OAuth 2.1 Authorization Code + PKCE.
+* Expose read and approval-gated write tools for connected WordPress sites, UA Project Manager, mailings and portallcomua GitHub repositories.
+* Add administrator consent, short-lived access tokens, rotating refresh tokens and a revoke-all control.
+* Document ChatGPT account requirements and one-time connection steps.
+
 = 1.2.82 =
 * Remove the manual GitHub update-check step; use the standard WordPress plugin update notice and one-click “Update now” action.
 * Keep GitHub Releases as the update source and preserve the existing UA Cloud Agent and plugin modules.
@@ -92,7 +98,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.82
+Stable tag: 1.2.83
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
