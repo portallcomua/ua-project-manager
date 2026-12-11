@@ -420,7 +420,7 @@ final class UAPM_Cloud_Agent_MCP {
         $str = array('type' => 'string');
         $integer = array('type' => 'integer', 'minimum' => 1);
         $defs = array();
-        $defs[] = self::tool('uapm_sites_list', 'Показує основний і всі підключені WordPress-сайти та їхні стабільні site_id.', array('type'=>'object','properties'=>array(),'additionalProperties'=>false));
+        $defs[] = self::tool('uapm_sites_list', 'Показує основний і всі підключені WordPress-сайти та їхні стабільні site_id.', array('type'=>'object','properties'=>(object) array(),'additionalProperties'=>false));
         $defs[] = self::tool('uapm_site_info', 'Отримує назву, URL, версії WordPress/PHP і часовий пояс вибраного сайту.', array('type'=>'object','properties'=>array('site_id'=>$site),'required'=>array('site_id'),'additionalProperties'=>false));
         $defs[] = self::tool('wordpress_list_content', 'Список записів або сторінок сайту. Використовуй для пошуку перед редагуванням.', array('type'=>'object','properties'=>array('site_id'=>$site,'type'=>array('type'=>'string','enum'=>array('posts','pages')),'per_page'=>array('type'=>'integer','minimum'=>1,'maximum'=>50),'status'=>array('type'=>'string','enum'=>array('publish','draft','pending','private','future','any'))),'required'=>array('site_id','type'),'additionalProperties'=>false));
         $defs[] = self::tool('wordpress_get_content', 'Читає повний вміст конкретного запису або сторінки за ID.', array('type'=>'object','properties'=>array('site_id'=>$site,'type'=>array('type'=>'string','enum'=>array('post','page')),'id'=>$integer),'required'=>array('site_id','type','id'),'additionalProperties'=>false));
