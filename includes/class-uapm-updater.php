@@ -32,69 +32,8 @@ class UAPM_Updater {
         );
 
         add_filter('plugins_api', array(__CLASS__, 'plugin_information'), 20, 3);
-        add_filter('plugin_action_links_' . (defined('UAPM_BASENAME') ? UAPM_BASENAME : 'ua-project-manager/ua-project-manager.php'), array(__CLASS__, 'plugin_action_links'));
-        // Use the native WordPress update row; no manual GitHub-check link is injected.
-        add_action('admin_post_uapm_force_github_update', array(__CLASS__, 'force_check'));
-        add_action('admin_notices', array(__CLASS__, 'force_check_notice'));
         add_filter('upgrader_source_selection', array(__CLASS__, 'fix_dir'), 10, 4);
         add_action('upgrader_process_complete', array(__CLASS__, 'clear_cache'), 10, 2);
-    }
-
-    public static function plugin_action_links($links) {
-        if (!current_user_can('update_plugins')) return $links;
-        $url = wp_nonce_url(
-            admin_url('admin-post.php?action=uapm_force_github_update'),
-            'uapm_force_github_update'
-        );
-        $links[] = '<a href="' . esc_url($url) . '">' . esc_html__('Перевірити оновлення', 'ua-project-manager') . '</a>';
-        return $links;
-    }
-
-    public static function force_check() {
-        if (!current_user_can('update_plugins')) wp_die('Недостатньо прав для перевірки оновлень.');
-        check_admin_referer('uapm_force_github_update');
-        self::$cache = array();
-        delete_transient(self::CACHE_KEY . '_' . md5(self::REPOSITORY));
-        delete_site_transient('update_plugins');
-        if (function_exists('wp_clean_plugins_cache')) wp_clean_plugins_cache(true);
-
-        // Fetch the release first, then let WordPress build its normal update list.
-        $release = self::get_remote_release(self::REPOSITORY, true);
-        wp_update_plugins();
-
-        $version = $release ? self::get_release_version($release) : '';
-        $updates = get_site_transient('update_plugins');
-        $plugin_file = defined('UAPM_BASENAME') ? UAPM_BASENAME : 'ua-project-manager/ua-project-manager.php';
-        $available = is_object($updates)
-            && !empty($updates->response)
-            && isset($updates->response[$plugin_file]);
-
-        set_transient('uapm_github_check_result', array(
-            'status' => !$release ? 'error' : ($available ? 'available' : 'current'),
-            'version' => $version,
-        ), 5 * MINUTE_IN_SECONDS);
-
-        wp_safe_redirect(admin_url('plugins.php?uapm_github_checked=1'));
-        exit;
-    }
-
-    public static function force_check_notice() {
-        if (!current_user_can('update_plugins') || empty($_GET['uapm_github_checked'])) return;
-        $result = get_transient('uapm_github_check_result');
-        delete_transient('uapm_github_check_result');
-        $status = is_array($result) && !empty($result['status']) ? $result['status'] : 'error';
-        $version = is_array($result) && !empty($result['version']) ? sanitize_text_field($result['version']) : '';
-        if ($status === 'available') {
-            $message = sprintf('Знайдено UA Project Manager %s. Відкрийте список плагінів і натисніть «Оновити зараз».', $version);
-            $class = 'notice-success';
-        } elseif ($status === 'current') {
-            $message = sprintf('UA Project Manager актуальний. Останній реліз GitHub: %s.', $version);
-            $class = 'notice-success';
-        } else {
-            $message = 'Не вдалося отримати останній реліз UA Project Manager із GitHub. Перевірте доступність GitHub із сервера та повторіть перевірку.';
-            $class = 'notice-error';
-        }
-        echo '<div class="notice ' . esc_attr($class) . ' is-dismissible"><p>' . esc_html($message) . '</p></div>';
     }
 
     private static function get_repository_from_plugin_data($plugin_data) {
