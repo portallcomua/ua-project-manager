@@ -78,7 +78,7 @@ final class UAPM_Cloud_Agent_AI {
         if (!current_user_can('manage_options')) { return; }
         global $wpdb;
         $s = self::settings();
-        $configured = !empty($s['api_key']);
+        $configured = (class_exists('UAPM_Settings') && trim((string) UAPM_Settings::get('openai_api_key', '')) !== '') || !empty($s['api_key']);
         $tasks = $wpdb->get_results('SELECT id,prompt,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT 30');
         $sites = class_exists('UAPM_Cloud_Agent') ? UAPM_Cloud_Agent::mcp_sites() : array('sites'=>array());
         ?>
@@ -89,7 +89,7 @@ final class UAPM_Cloud_Agent_AI {
             <?php if (!empty($_GET['queued'])) : ?><div class="notice notice-success"><p>Завдання додано до серверної черги.</p></div><?php endif; ?>
             <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
                 <h2>Підключення AI-провайдера</h2>
-                <p>Потрібен окремий API-ключ OpenAI. Підписка ChatGPT не включає API-виклики; витрати списуються окремо за тарифами API. Ключ зберігається зашифрованим у базі WordPress.</p>
+                <p>Використовується OpenAI API key із загальних Налаштувань UA Project Manager. За потреби можна зберегти тут резервний ключ. Підписка ChatGPT не включає API-виклики; витрати API оплачуються окремо. Резервний ключ зберігається зашифрованим.</p>
                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <?php wp_nonce_field('uapm_cloud_agent_ai_save'); ?>
                     <input type="hidden" name="action" value="uapm_cloud_agent_ai_save">
@@ -251,7 +251,7 @@ final class UAPM_Cloud_Agent_AI {
         if ($key === '' && !empty($s['api_key'])) { $key = self::decrypt_key($s['api_key']); if (is_wp_error($key)) { return $key; } }
         if ($key === '') { return new WP_Error('uapm_ai_no_key', 'Додай OpenAI API key у Налаштуваннях UA Project Manager або в налаштуваннях UA Cloud Agent AI.'); }
         $body = array(
-            'model'=>sanitize_text_field($s['model'] ?? self::MODEL_DEFAULT),
+            'model'=>sanitize_text_field($s['model'] ?? (class_exists('UAPM_Settings') ? UAPM_Settings::get('openai_model', self::MODEL_DEFAULT) : self::MODEL_DEFAULT)),
             'messages'=>$messages,
             'tools'=>self::openai_tools(),
             'tool_choice'=>'auto',
@@ -292,7 +292,10 @@ final class UAPM_Cloud_Agent_AI {
         global $wpdb;
         $table = self::table();
         $wpdb->query("UPDATE {$table} SET status='pending',updated_at='" . esc_sql(current_time('mysql')) . "' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 10 MINUTE)");
-        $row = $wpdb->get_row("SELECT id,prompt,site_id,status,state,attempts FROM {$table} WHERE status IN ('pending','awaiting_approval') ORDER BY id ASC LIMIT 1");
+        $row = $wpdb->get_row("SELECT id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
+        if (!$row) {
+            $row = $wpdb->get_row("SELECT id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='awaiting_approval' ORDER BY id ASC LIMIT 1");
+        }
         if (!$row) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
         $state = json_decode((string)$row->state, true);
         if ($row->status === 'awaiting_approval') {
@@ -319,6 +322,7 @@ final class UAPM_Cloud_Agent_AI {
             $attempts = (int)$row->attempts + 1;
             $retryable = $attempts < 5;
             $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$message->get_error_message(),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            if ($retryable) { wp_schedule_single_event(time() + 30, 'uapm_cloud_agent_process'); }
             delete_transient('uapm_cloud_agent_ai_worker_lock');
             return;
         }
@@ -349,6 +353,7 @@ final class UAPM_Cloud_Agent_AI {
                 $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode($output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             }
             $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'attempts'=>0,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
         } else {
             $answer = sanitize_textarea_field((string)($message['content'] ?? ''));
             if ($answer === '') { $answer = 'AI не повернув текстового результату.'; }
