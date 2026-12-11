@@ -1,3 +1,6 @@
+= 1.2.88 =
+* Fix the UA Cloud Agent AI task submission button so it remains clickable; enforce the API-key requirement server-side before queueing.
+
 = 1.2.84 =
 * Make UA Cloud Agent MCP OAuth compatible with Codex in the ChatGPT desktop app, including official Codex CIMD documents and ephemeral localhost callback ports.
 * Return the standard HTTP 401 WWW-Authenticate resource-metadata challenge for unauthenticated MCP tool calls.
@@ -104,7 +107,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.84
+Stable tag: 1.2.88
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
