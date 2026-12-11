@@ -173,3 +173,8 @@ https://github.com/portallcomua/ua-project-manager/releases/latest
 - Automatically create or backfill Ukrainian and English project mailing templates for existing projects after update.
 - Preserve manually edited mailing template content.
 - Create a draft post in the «Проекти» category for each project and add it as a child item under an existing «Проекти» navigation item.
+
+
+## UA Cloud Agent — ChatGPT MCP
+
+UA Cloud Agent exposes a remote MCP endpoint with OAuth 2.1 Authorization Code + PKCE. It lets supported ChatGPT workspaces discover tools for connected WordPress sites, UA Project Manager, mailings and GitHub repositories owned by portallcomua. All write actions remain in the WordPress administrator approval queue. See [the connection and API guide](docs/ua-cloud-agent-api.md#connect-chatgpt-using-mcp).
