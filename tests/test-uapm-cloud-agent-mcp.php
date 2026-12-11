@@ -5,6 +5,7 @@ function add_action($hook, $callback, $priority = 10) {}
 function register_rest_route($namespace, $route, $args) {}
 function __return_true() { return true; }
 function home_url($path = '/') { return 'https://example.test' . $path; }
+function untrailingslashit($value) { return rtrim($value, '/'); }
 class WP_REST_Response {
     private $data; private $status; private $headers;
     public function __construct($data = null, $status = 200, $headers = array()) { $this->data=$data; $this->status=$status; $this->headers=$headers; }
