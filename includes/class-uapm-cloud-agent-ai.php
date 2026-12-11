@@ -114,7 +114,7 @@ final class UAPM_Cloud_Agent_AI {
                     <?php endforeach; ?>
                     </select></p>
                     <p><label for="uapm-ai-prompt"><strong>Завдання</strong></label><br><textarea id="uapm-ai-prompt" name="prompt" rows="5" class="large-text" required placeholder="Наприклад: перевір SEO-плагіни та підготуй звіт з рекомендаціями. Нічого не публікуй і не змінюй без підтвердження."></textarea></p>
-                    <?php submit_button('Додати в автономну чергу', 'primary', 'submit', false, array('disabled' => !$configured)); ?>
+                    <p><button type="submit" class="button button-primary">Додати в автономну чергу</button></p>
                 </form>
             </div>
             <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
@@ -191,6 +191,11 @@ final class UAPM_Cloud_Agent_AI {
     public static function submit_admin_task() {
         if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
         check_admin_referer('uapm_cloud_agent_ai_submit');
+        $s = self::settings();
+        $global_key = class_exists('UAPM_Settings') ? trim((string) UAPM_Settings::get('openai_api_key', '')) : '';
+        if ($global_key === '' && empty($s['api_key'])) {
+            wp_die('Спочатку додай OpenAI API key у налаштуваннях UA Project Manager або UA Cloud Agent AI.', 400);
+        }
         $result = self::insert_task(wp_unslash($_POST['prompt'] ?? ''), wp_unslash($_POST['site_id'] ?? 'main'));
         if (is_wp_error($result)) { wp_die(esc_html($result->get_error_message()), 400); }
         wp_safe_redirect(add_query_arg('queued', '1', admin_url('admin.php?page=uapm-cloud-agent-ai')));
