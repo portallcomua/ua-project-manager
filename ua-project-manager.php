@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.2.84') // Codex-compatible UA Cloud Agent MCP OAuth.; // UA Cloud Agent MCP and OAuth 2.1 connection.
+    define('UAPM_VERSION', '1.2.84'); // Codex-compatible UA Cloud Agent MCP OAuth.
 }
 
 if (!defined('UAPM_DB_VERSION')) {
