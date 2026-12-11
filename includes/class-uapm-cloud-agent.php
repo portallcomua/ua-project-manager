@@ -128,8 +128,24 @@ final class UAPM_Cloud_Agent {
             <h2>Захищений API</h2>
             <p>У базі зберігається лише HMAC-хеш ключа. Заголовок запиту: <code>Authorization: Bearer YOUR_KEY</code>.</p>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><?php wp_nonce_field('uapm_cloud_agent_generate_token'); ?><input type="hidden" name="action" value="uapm_cloud_agent_generate_token"><?php submit_button('Створити / перевипустити ключ', 'secondary', 'submit', false); ?></form>
-            <p><strong>Endpoint:</strong> <code><?php echo esc_html(rest_url(self::REST_NS . '/tasks')); ?></code></p>
-            <p>POST /tasks — нове завдання; GET /tasks — список; GET /tasks/ID — результат.</p>
+            <p><strong>REST API endpoint:</strong> <code><?php echo esc_html(rest_url(self::REST_NS . '/tasks')); ?></code></p>
+            <p>POST /tasks — нове завдання; GET /tasks — список; GET /tasks/ID — результат. Цей API залишено для сумісних зовнішніх інтеграцій.</p>
+        </div>
+
+        <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0;border-left:4px solid #2271b1">
+            <h2>Підключення ChatGPT — MCP</h2>
+            <p>Це окремий стандартний MCP-інтерфейс для підключення UA Cloud Agent до ChatGPT. Він використовує OAuth 2.1 із PKCE та вхід адміністратора WordPress. Не потрібні OpenAI API key, Claude API, Auth0 або окрема реєстрація в сторонньому сервісі.</p>
+            <p><strong>MCP Server URL:</strong> <code><?php echo esc_html(class_exists('UAPM_Cloud_Agent_MCP') ? UAPM_Cloud_Agent_MCP::mcp_url() : rest_url(self::REST_NS . '/mcp')); ?></code></p>
+            <p><strong>OAuth discovery:</strong> <code><?php echo esc_html(home_url('/.well-known/oauth-authorization-server')); ?></code></p>
+            <p><strong>Protected resource:</strong> <code><?php echo esc_html(home_url('/.well-known/oauth-protected-resource')); ?></code></p>
+            <ol>
+                <li>У ChatGPT у вебверсії відкрий Plugins → Add custom MCP server.</li>
+                <li>Встав MCP Server URL та вибери OAuth.</li>
+                <li>Під час авторизації увійди на цей WordPress-сайт під адміністратором і підтвердь підключення.</li>
+                <li>Після підключення ChatGPT отримає інструменти для читання сайтів, контенту, плагінів, UA Project Manager і GitHub.</li>
+            </ol>
+            <p><strong>Безпека:</strong> усі зміни контенту, плагінів, налаштувань, розсилок і GitHub спочатку потрапляють у чергу та потребують окремого підтвердження в цій адмінці.</p>
+            <p><strong>Вимога ChatGPT:</strong> власні MCP-підключення зараз доступні для ChatGPT Business та Enterprise/Edu. На Free-плані ChatGPT не дозволяє додати власний MCP-сервер.</p>
         </div>
 
         <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
@@ -238,7 +254,7 @@ final class UAPM_Cloud_Agent {
             array('methods'=>'GET','callback'=>array(__CLASS__,'rest_list_tasks'),'permission_callback'=>array(__CLASS__,'rest_auth'))
         ));
         register_rest_route(self::REST_NS,'/tasks/(?P<id>\d+)',array('methods'=>'GET','callback'=>array(__CLASS__,'rest_get_task'),'permission_callback'=>array(__CLASS__,'rest_auth')));
-        register_rest_route(self::REST_NS,'/health',array('methods'=>'GET','callback'=>function(){return rest_ensure_response(array('ok'=>true,'module'=>'UA Cloud Agent','version'=>'1.2.81'));},'permission_callback'=>'__return_true'));
+        register_rest_route(self::REST_NS,'/health',array('methods'=>'GET','callback'=>function(){return rest_ensure_response(array('ok'=>true,'module'=>'UA Cloud Agent','version'=>UAPM_VERSION));},'permission_callback'=>'__return_true'));
     }
 
     public static function rest_auth($request) {
