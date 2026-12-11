@@ -109,17 +109,86 @@ final class UAPM_Cloud_Agent_MCP {
         return 'uapm_mcp_' . hash('sha256', (string) $token);
     }
 
-    private static function allowed_client_id($client_id) {
+    /**
+     * Accept only the official ChatGPT OAuth metadata documents, including
+     * the Codex stable and callback-specific CIMD URLs.
+     */
+    private static function is_chatgpt_client_metadata_url($client_id) {
         $parts = wp_parse_url((string) $client_id);
-        if (!is_array($parts) || empty($parts['scheme']) || strtolower($parts['scheme']) !== 'https' || empty($parts['host'])) {
-            return new WP_Error('uapm_mcp_client', 'OAuth client_id must be an HTTPS Client ID Metadata Document URL.');
+        return is_array($parts)
+            && !empty($parts['scheme'])
+            && strtolower($parts['scheme']) === 'https'
+            && !empty($parts['host'])
+            && strtolower($parts['host']) === 'chatgpt.com'
+            && empty($parts['user'])
+            && empty($parts['pass'])
+            && empty($parts['port'])
+            && empty($parts['query'])
+            && empty($parts['fragment'])
+            && preg_match('#^/oauth/(?:client[.]json|[A-Za-z0-9_-]+/client[.]json|codex/[A-Za-z0-9_-]+/client[.]json)$#', (string) ($parts['path'] ?? ''));
+    }
+
+    private static function is_loopback_host($host) {
+        $host = strtolower(trim((string) $host, '[]'));
+        return in_array($host, array('127.0.0.1', 'localhost', '::1'), true);
+    }
+
+    /**
+     * Validate a redirect URI registered in ChatGPT's metadata document.
+     * Codex registers a port-less loopback URI and selects an ephemeral port
+     * for each OAuth login, as required for native applications (RFC 8252).
+     */
+    private static function is_supported_redirect_registration($uri) {
+        $p = wp_parse_url((string) $uri);
+        if (!is_array($p) || empty($p['scheme']) || empty($p['host']) || !empty($p['user']) || !empty($p['pass']) || !empty($p['port']) || !empty($p['query']) || !empty($p['fragment'])) {
+            return false;
         }
-        if (strtolower($parts['host']) !== 'chatgpt.com' || !empty($parts['user']) || !empty($parts['pass']) || !empty($parts['port']) || !empty($parts['query']) || !empty($parts['fragment']) || !preg_match('#^/oauth/(?:[A-Za-z0-9_-]+/)?client[.]json$#', (string) ($parts['path'] ?? ''))) {
-            return new WP_Error('uapm_mcp_client', 'Only the official ChatGPT OAuth client metadata host is accepted.');
+        $scheme = strtolower($p['scheme']);
+        $host = strtolower($p['host']);
+        $path = (string) ($p['path'] ?? '');
+        if ($scheme === 'https' && $host === 'chatgpt.com') {
+            return (bool) preg_match('#^/connector_platform_oauth_redirect$|^/connector/oauth/[A-Za-z0-9_-]+$#', $path);
+        }
+        return $scheme === 'http'
+            && self::is_loopback_host($host)
+            && (bool) preg_match('#^/callback(?:/[A-Za-z0-9_-]+)?$#', $path);
+    }
+
+    /**
+     * Match an exact HTTPS ChatGPT callback, or Codex's registered loopback
+     * callback while allowing only its dynamically selected TCP port.
+     */
+    private static function redirect_uri_matches($registered, $requested) {
+        if (hash_equals((string) $registered, (string) $requested)) {
+            return true;
+        }
+        if (!self::is_supported_redirect_registration($registered)) {
+            return false;
+        }
+        $r = wp_parse_url((string) $registered);
+        $p = wp_parse_url((string) $requested);
+        if (!is_array($r) || !is_array($p) || strtolower((string) ($r['scheme'] ?? '')) !== 'http' || strtolower((string) ($p['scheme'] ?? '')) !== 'http') {
+            return false;
+        }
+        if (!self::is_loopback_host($r['host'] ?? '') || !self::is_loopback_host($p['host'] ?? '') || strtolower($r['host']) !== strtolower($p['host'])) {
+            return false;
+        }
+        if (!empty($r['port']) || empty($p['port']) || (int) $p['port'] < 1 || (int) $p['port'] > 65535) {
+            return false;
+        }
+        if (!empty($p['user']) || !empty($p['pass']) || !empty($p['query']) || !empty($p['fragment'])) {
+            return false;
+        }
+        return (string) ($r['path'] ?? '') === (string) ($p['path'] ?? '');
+    }
+
+    private static function allowed_client_id($client_id) {
+        if (!self::is_chatgpt_client_metadata_url($client_id)) {
+            return new WP_Error('uapm_mcp_client', 'Only official ChatGPT OAuth/Codex Client ID Metadata Documents are accepted.');
         }
         $response = wp_safe_remote_get($client_id, array('timeout' => 10, 'redirection' => 0, 'headers' => array('Accept' => 'application/json')));
         if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) {
-            return new WP_Error('uapm_mcp_client_metadata', 'Could not verify the ChatGPT client metadata document.');
+            return new WP_Error('uapm_mcp_client_metadata', 'Could not verify the ChatGPT/Codex client metadata document.');
         }
         $metadata = json_decode(wp_remote_retrieve_body($response), true);
         if (!is_array($metadata) || empty($metadata['redirect_uris']) || !is_array($metadata['redirect_uris'])) {
@@ -128,13 +197,12 @@ final class UAPM_Cloud_Agent_MCP {
         $redirects = array();
         foreach ($metadata['redirect_uris'] as $uri) {
             $uri = (string) $uri;
-            $p = wp_parse_url($uri);
-            if (is_array($p) && !empty($p['scheme']) && strtolower($p['scheme']) === 'https' && !empty($p['host']) && strtolower($p['host']) === 'chatgpt.com' && preg_match('#^/connector_platform_oauth_redirect$|^/connector/oauth/[A-Za-z0-9_-]+$#', (string) ($p['path'] ?? ''))) {
+            if (self::is_supported_redirect_registration($uri)) {
                 $redirects[] = $uri;
             }
         }
         if (!$redirects) {
-            return new WP_Error('uapm_mcp_client_redirect', 'No supported ChatGPT HTTPS redirect URI was found.');
+            return new WP_Error('uapm_mcp_client_redirect', 'No supported ChatGPT HTTPS or Codex loopback redirect URI was found.');
         }
         return array('client_id' => $client_id, 'redirect_uris' => array_values(array_unique($redirects)));
     }
@@ -157,8 +225,17 @@ final class UAPM_Cloud_Agent_MCP {
             return self::oauth_error('invalid_target', 'The requested resource does not match this Cloud Agent.');
         }
         $client = self::allowed_client_id($p['client_id']);
-        if (is_wp_error($client) || !in_array((string) $p['redirect_uri'], $client['redirect_uris'], true)) {
-            return self::oauth_error('invalid_request', is_wp_error($client) ? $client->get_error_message() : 'redirect_uri is not registered by the ChatGPT client.');
+        $redirect_allowed = false;
+        if (!is_wp_error($client)) {
+            foreach ($client['redirect_uris'] as $registered_redirect) {
+                if (self::redirect_uri_matches($registered_redirect, (string) $p['redirect_uri'])) {
+                    $redirect_allowed = true;
+                    break;
+                }
+            }
+        }
+        if (is_wp_error($client) || !$redirect_allowed) {
+            return self::oauth_error('invalid_request', is_wp_error($client) ? $client->get_error_message() : 'redirect_uri is not registered by the ChatGPT/Codex client.');
         }
         $scopes = preg_split('/\s+/', trim((string) ($p['scope'] ?? self::READ_SCOPE . ' ' . self::WRITE_SCOPE)));
         $scopes = array_values(array_intersect(array_unique($scopes), array(self::READ_SCOPE, self::WRITE_SCOPE)));
