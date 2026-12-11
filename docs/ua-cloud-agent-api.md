@@ -3,28 +3,35 @@
 UA Cloud Agent is built into UA Project Manager. It provides a protected task queue for the main WordPress site, registered WordPress sites, UA Project Manager data, supported SEO REST routes, email campaigns and GitHub repositories owned by `portallcomua`.
 
 
-## Connect ChatGPT using MCP
+## Connect Codex in the ChatGPT desktop app (Free-compatible)
 
-The plugin also exposes a remote MCP server for ChatGPT. This is separate from the legacy task REST API above.
+UA Cloud Agent exposes a remote Streamable HTTP MCP server. The ChatGPT desktop app's Codex experience can connect to custom MCP servers using its local Codex configuration. This is separate from adding a custom connector to ChatGPT web, whose plan requirements are different.
 
-- MCP endpoint: /wp-json/uapm-cloud-agent/v1/mcp
-- OAuth authorization server metadata: /.well-known/oauth-authorization-server
-- OAuth protected resource metadata: /.well-known/oauth-protected-resource
+- MCP endpoint: copy the full URL shown on **UA Project Manager → UA Cloud Agent** (usually `/wp-json/uapm-cloud-agent/v1/mcp`).
+- OAuth authorization server metadata: `/.well-known/oauth-authorization-server`
+- OAuth protected resource metadata: `/.well-known/oauth-protected-resource`
+- Transport: Streamable HTTP over HTTPS.
 - Authentication: OAuth 2.1 Authorization Code + PKCE (S256), using the administrator's existing WordPress login.
-- Client registration: ChatGPT Client ID Metadata Documents (CIMD). The server only accepts the official chatgpt.com metadata host and the documented ChatGPT callback URLs.
-- Scopes: uapm:read and uapm:write.
+- Client registration: official ChatGPT/Codex Client ID Metadata Documents (CIMD), including Codex loopback callbacks on `127.0.0.1` or `localhost` with an ephemeral port.
+- Scopes: `uapm:read` and `uapm:write`.
 - Token lifetime: access token 1 hour; rotating refresh token 30 days. An administrator can revoke all sessions on the UA Cloud Agent settings page.
 - No OpenAI API key, Claude API key, Auth0 account, or second GitHub token is required.
 
-### ChatGPT setup
+### One-time setup in the ChatGPT desktop app
 
-1. Open ChatGPT on the web and go to **Plugins → Add custom MCP server**.
-2. Paste the MCP endpoint shown on **UA Project Manager → UA Cloud Agent**.
-3. Select OAuth authentication and create the connection.
-4. When ChatGPT opens the authorization page, sign in to the WordPress site as an administrator and approve the connection.
-5. Select the UA Cloud Agent app in a new conversation and start with uapm_sites_list.
+1. Install or open the **ChatGPT desktop app for Windows** and sign in with the same Free account.
+2. Open **Settings → MCP servers → Add server**.
+3. Set the server name to `UA Cloud Agent`, choose **Streamable HTTP**, and paste the full MCP endpoint URL copied from UA Project Manager.
+4. Save the server. If the app asks to restart, restart it.
+5. Select **Authenticate** next to UA Cloud Agent. A browser window opens for WordPress authorization.
+6. Sign in to `uaserver.pp.ua` as a WordPress administrator and approve access. Return to the desktop app.
+7. Open the Codex experience and type `/mcp` to confirm UA Cloud Agent is connected. Start by asking it to list connected sites.
 
-Custom MCP connections in ChatGPT currently require a **Business or Enterprise/Edu** workspace. Free and Plus personal plans cannot add a custom MCP server. This is a ChatGPT account limitation, not a WordPress plugin setting. MCP connections are configured in ChatGPT web, not the mobile app.
+Codex stores this MCP connection in the local user configuration and shares it with the ChatGPT desktop app, Codex CLI and IDE extension on that computer. The desktop Codex client uses the ChatGPT account login; no separate OpenAI API key is needed. Free usage remains subject to the account's Codex limits. This does **not** add the MCP connection to ChatGPT web or the mobile app.
+
+### ChatGPT web connector (separate option)
+
+Adding a custom MCP connector directly to ChatGPT web is a separate feature with separate workspace plan requirements. The Free-compatible path documented above is the Codex experience in the ChatGPT desktop app, not the web connector flow.
 
 ### MCP tools
 
