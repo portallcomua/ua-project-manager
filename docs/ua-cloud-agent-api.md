@@ -115,8 +115,10 @@ GitHub write access uses the existing Project Manager token and is approval-gate
 
 - Only registered WordPress targets are accepted.
 - Remote WordPress calls use HTTPS and WordPress safe HTTP requests.
+- Read-only REST calls can use registered plugin namespaces, while user, application-password, authentication and global settings routes remain blocked.
+- REST write calls remain restricted to the explicitly approved WordPress and SEO route allowlist and require administrator approval.
 - Credentials and tokens are never returned in task results.
-- Unknown actions and non-allowlisted REST routes are rejected.
+- Unknown actions and blocked REST routes are rejected.
 - Content changes, payment/Pay Box updates, mailing launches, UAPM sync writes and GitHub changes cannot run without administrator approval.
 - Freemius webhook license records remain read-only.
 - Arbitrary PHP/shell execution, server/file-system access, WordPress user/password management, plugin installation/deletion, GitHub secrets management and repository/main-branch deletion are not exposed.
