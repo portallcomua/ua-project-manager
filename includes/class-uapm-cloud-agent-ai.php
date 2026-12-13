@@ -100,6 +100,11 @@ final class UAPM_Cloud_Agent_AI {
             <p>Серверний AI-виконавець: завдання обробляються на хостингу через Cron і продовжуються між запусками. Відкрита програма ChatGPT або комп’ютер не потрібні.</p>
             <?php if (!empty($_GET['saved'])) : ?><div class="notice notice-success"><p>Налаштування збережено.</p></div><?php endif; ?>
             <?php if (!empty($_GET['queued'])) : ?><div class="notice notice-success"><p>Завдання додано до серверної черги.</p></div><?php endif; ?>
+            <div class="uapm-panel" style="max-width:1100px;padding:16px 20px;margin:18px 0">
+                <h2>Підключення сайтів та безпека</h2>
+                <p>Керуйте підключеними WordPress-сайтами, захищеним API та підтвердженням операцій. Окремий пункт «UA Cloud Agent» прибрано з меню — службові налаштування залишилися тут.</p>
+                <a class="button button-secondary" href="<?php echo esc_url(admin_url('admin.php?page=uapm-cloud-agent')); ?>">Підключення сайтів і підтвердження змін</a>
+            </div>
             <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
                 <h2>Підключення AI-провайдера</h2>
                 <p>Використовується OpenAI API key із загальних Налаштувань UA Project Manager. За потреби можна зберегти тут резервний ключ. Підписка ChatGPT не включає API-виклики; витрати API оплачуються окремо. Резервний ключ зберігається зашифрованим.</p>
