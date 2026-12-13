@@ -32,6 +32,7 @@ final class UAPM_Cloud_Agent_AI {
         dbDelta("CREATE TABLE {$table} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             prompt longtext NOT NULL,
+            client_uuid varchar(64) NOT NULL DEFAULT '',
             site_id varchar(64) NOT NULL DEFAULT 'main',
             status varchar(24) NOT NULL DEFAULT 'pending',
             state longtext NULL,
@@ -41,7 +42,8 @@ final class UAPM_Cloud_Agent_AI {
             created_at datetime NOT NULL,
             updated_at datetime NOT NULL,
             PRIMARY KEY  (id),
-            KEY status_created (status, created_at)
+            KEY status_created (status, created_at),
+            KEY client_uuid (client_uuid)
         ) " . $wpdb->get_charset_collate() . ";");
     }
 
@@ -88,9 +90,9 @@ final class UAPM_Cloud_Agent_AI {
             $like = '%' . $wpdb->esc_like($search) . '%';
             $query_args = array($like, $like, $like, $like);
         }
-        $sql = 'SELECT id,prompt,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . $where . ' ORDER BY id DESC LIMIT 100';
+        $sql = 'SELECT id,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . $where . ' ORDER BY id DESC LIMIT 100';
         $tasks = $query_args ? $wpdb->get_results($wpdb->prepare($sql, $query_args)) : $wpdb->get_results($sql);
-        $view_task = $view_id ? $wpdb->get_row($wpdb->prepare('SELECT id,prompt,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', $view_id)) : null;
+        $view_task = $view_id ? $wpdb->get_row($wpdb->prepare('SELECT id,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', $view_id)) : null;
         $sites = class_exists('UAPM_Cloud_Agent') ? UAPM_Cloud_Agent::mcp_sites() : array('sites'=>array());
         ?>
         <div class="wrap uapm-wrap">
@@ -191,8 +193,13 @@ final class UAPM_Cloud_Agent_AI {
         exit;
     }
 
-    private static function insert_task($prompt, $site_id) {
+    private static function insert_task($prompt, $site_id, $client_uuid = '') {
         global $wpdb;
+        $client_uuid = sanitize_text_field((string) $client_uuid);
+        if ($client_uuid !== '') {
+            $existing_id = $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::table() . ' WHERE client_uuid=%s ORDER BY id DESC LIMIT 1', $client_uuid));
+            if ($existing_id) { return (int) $existing_id; }
+        }
         $prompt = sanitize_textarea_field($prompt);
         $site_id = sanitize_text_field($site_id);
         if ($prompt === '' || strlen($prompt) > 12000) { return new WP_Error('uapm_ai_prompt', 'Завдання порожнє або перевищує 12 000 символів.'); }
@@ -205,7 +212,7 @@ final class UAPM_Cloud_Agent_AI {
         if (!$known) { return new WP_Error('uapm_ai_site', 'Вибраний сайт не зареєстрований у Cloud Agent.'); }
         $now = current_time('mysql');
         $ok = $wpdb->insert(self::table(), array(
-            'prompt'=>$prompt, 'site_id'=>$site_id, 'status'=>'pending',
+            'prompt'=>$prompt, 'client_uuid'=>$client_uuid, 'site_id'=>$site_id, 'status'=>'pending',
             'state'=>wp_json_encode(array('messages'=>array(
                 array('role'=>'system','content'=>'Ти — автономний адміністратор WordPress у складі UA Cloud Agent. Працюй лише з вибраним сайтом site_id, який передається в інструментах. Твоя мета — реально виконати аудит, а не лише описати обмеження. ОБОВ\'ЯЗКОВО викликай інструменти для збору фактів; не відповідай загальними рекомендаціями замість перевірок. Почни з uapm_sites_list і uapm_site_info, потім wordpress_rest_discover, wordpress_list_plugins, wordpress_list_content окремо для posts і pages, а також uapm_snapshot. Якщо один інструмент повернув помилку, спробуй альтернативний доступний спосіб і продовж решту пунктів. У звіті для кожного пункту вкажи конкретно перевірені дані або точний HTTP-код/код помилки; не пиши «обмеження REST API» без фактичного діагностичного результату. Якщо інструмент недоступний через внутрішню помилку агента, зафіксуй це як помилку агента, а не сайту. Для пошуку даних використовуй wordpress_list_plugins, wordpress_list_content, wordpress_get_content, wordpress_rest_discover, wordpress_rest_read та uapm_snapshot. Спочатку викликай wordpress_rest_discover, щоб отримати реальні REST-маршрути й методи встановлених плагінів. Для безпечного запуску сканерів або інших процесів плагіна використовуй wordpress_rest_write лише після перевірки маршруту; такі POST/PUT/PATCH-дії потрапляють на окреме підтвердження адміністратора. Не використовуй маршрути видалення, очищення, секретів чи облікових даних. Якщо конкретний REST-маршрут недоступний, зафіксуй HTTP-код і код помилки, перевір інший підтримуваний спосіб отримання тих самих даних і продовжуй решту завдання. Не роби висновок «нічого не вдалося» через одну помилку REST API. Не вигадуй отримані дані й чітко розрізняй перевірене, недоступне та неперевірене. Для змін використовуй тільки доступні інструменти: усі write-операції створюють окреме завдання на підтвердження адміністратора; ніколи не заявляй, що така зміна вже виконана. Не видаляй контент, не запускай розсилки, не змінюй платежі, ліцензії, секрети, користувачів або GitHub. Відповідай українською, стисло та структуровано.'),
                 array('role'=>'user','content'=>$prompt)
@@ -232,19 +239,32 @@ final class UAPM_Cloud_Agent_AI {
     }
 
     public static function register_routes() {
+        register_rest_route('uapm-cloud-agent/v1', '/ai/sites', array(
+            'methods'=>'GET','callback'=>array(__CLASS__,'rest_list_sites'),'permission_callback'=>array(__CLASS__,'rest_mobile_auth')
+        ));
         register_rest_route('uapm-cloud-agent/v1', '/ai/tasks', array(
-            array('methods'=>'POST','callback'=>array(__CLASS__,'rest_create_task'),'permission_callback'=>array('UAPM_Cloud_Agent','rest_auth')),
-            array('methods'=>'GET','callback'=>array(__CLASS__,'rest_list_tasks'),'permission_callback'=>array('UAPM_Cloud_Agent','rest_auth'))
+            array('methods'=>'POST','callback'=>array(__CLASS__,'rest_create_task'),'permission_callback'=>array(__CLASS__,'rest_mobile_auth')),
+            array('methods'=>'GET','callback'=>array(__CLASS__,'rest_list_tasks'),'permission_callback'=>array(__CLASS__,'rest_mobile_auth'))
         ));
-        register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\d+)', array(
-            'methods'=>'GET','callback'=>array(__CLASS__,'rest_get_task'),'permission_callback'=>array('UAPM_Cloud_Agent','rest_auth')
+        register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\\d+)', array(
+            'methods'=>'GET','callback'=>array(__CLASS__,'rest_get_task'),'permission_callback'=>array(__CLASS__,'rest_mobile_auth')
         ));
+    }
+
+    public static function rest_mobile_auth($request) {
+        if (is_user_logged_in() && current_user_can('manage_options')) { return true; }
+        return UAPM_Cloud_Agent::rest_auth($request);
+    }
+
+    public static function rest_list_sites($request) {
+        return rest_ensure_response(UAPM_Cloud_Agent::mcp_sites());
     }
 
     public static function rest_create_task($request) {
         $prompt = (string) $request->get_param('prompt');
         $site_id = sanitize_text_field($request->get_param('site_id') ?: 'main');
-        $id = self::insert_task($prompt, $site_id);
+        $client_uuid = sanitize_text_field((string) $request->get_param('client_uuid'));
+        $id = self::insert_task($prompt, $site_id, $client_uuid);
         if (is_wp_error($id)) { return $id; }
         return rest_ensure_response(array('id'=>$id,'status'=>'pending','message'=>'Task queued for server-side AI execution.'));
     }
@@ -252,13 +272,13 @@ final class UAPM_Cloud_Agent_AI {
     public static function rest_list_tasks($request) {
         global $wpdb;
         $limit = min(50, max(1, absint($request->get_param('limit') ?: 20)));
-        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,prompt,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT %d', $limit), ARRAY_A);
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT %d', $limit), ARRAY_A);
         return rest_ensure_response($rows);
     }
 
     public static function rest_get_task($request) {
         global $wpdb;
-        $row = $wpdb->get_row($wpdb->prepare('SELECT id,prompt,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', absint($request['id'])), ARRAY_A);
+        $row = $wpdb->get_row($wpdb->prepare('SELECT id,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', absint($request['id'])), ARRAY_A);
         return $row ? rest_ensure_response($row) : new WP_Error('uapm_ai_not_found', 'Task not found.', array('status'=>404));
     }
 
