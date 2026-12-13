@@ -11,7 +11,7 @@ final class UAPM_Cloud_Agent {
     const TABLE = 'uapm_cloud_agent_tasks';
     const REST_NS = 'uapm-cloud-agent/v1';
 
-    private static $read_actions = array('site_info','list_sites','list_posts','list_pages','get_post','get_page','list_plugins','wp_rest_get','github_get','mailings_progress','uapm_snapshot');
+    private static $read_actions = array('site_info','list_sites','list_posts','list_pages','get_post','get_page','list_plugins','wp_rest_get','wp_rest_index','github_get','mailings_progress','uapm_snapshot');
     private static $write_actions = array('create_post','update_post','delete_post','create_page','update_page','delete_page','activate_plugin','deactivate_plugin','wp_rest_write','github_write','mailings_launch','uapm_sync');
 
     public static function init() {
@@ -590,6 +590,25 @@ final class UAPM_Cloud_Agent {
             if ($status==='active') { $r=activate_plugin($plugin,'',false,true); if (is_wp_error($r)) { return $r; } }
             else { deactivate_plugins($plugin,false,false); }
             return array('plugin'=>$plugin,'status'=>$status,'site'=>home_url('/'));
+        }
+        if ($action === 'wp_rest_index') {
+            $index = $site ? self::remote_request($site, '') : self::local_rest_request('', 'GET');
+            if (is_wp_error($index)) { return $index; }
+            $routes = array();
+            foreach ((array) ($index['routes'] ?? array()) as $route => $definition) {
+                $lower = strtolower((string) $route);
+                foreach (array('/users','/settings','application-passwords','/secrets','/credentials','/auth') as $blocked) {
+                    if (strpos($lower, $blocked) !== false) { continue 2; }
+                }
+                $methods = array();
+                foreach ((array) ($definition['endpoints'] ?? array()) as $endpoint) {
+                    foreach ((array) ($endpoint['methods'] ?? array()) as $method => $enabled) {
+                        if ($enabled) { $methods[] = strtoupper((string) $method); }
+                    }
+                }
+                $routes[] = array('route'=>(string) $route,'methods'=>array_values(array_unique($methods)));
+            }
+            return array('site'=>$site ? $site['url'] : home_url('/'),'namespaces'=>(array) ($index['namespaces'] ?? array()),'route_count'=>count($routes),'routes'=>$routes);
         }
         if ($action === 'wp_rest_get' || $action === 'wp_rest_write') {
             $path = sanitize_text_field($p['path'] ?? '');
