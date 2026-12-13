@@ -218,7 +218,7 @@ final class UAPM_Cloud_Agent_AI {
                 array('role'=>'user','content'=>$prompt)
             ), 'tool_rounds'=>0)),
             'created_at'=>$now, 'updated_at'=>$now
-        ), array('%s','%s','%s','%s','%s','%s'));
+        ), array('%s','%s','%s','%s','%s','%s','%s'));
         if (!$ok) { return new WP_Error('uapm_ai_db', 'Не вдалося зберегти автономне завдання.'); }
         wp_schedule_single_event(time() + 5, 'uapm_cloud_agent_process');
         return (int) $wpdb->insert_id;
