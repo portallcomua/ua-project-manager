@@ -94,7 +94,7 @@ final class UAPM_Cloud_Agent {
             'create_post'=>'Створити запис','update_post'=>'Редагувати запис #' . $id,'delete_post'=>'Видалити запис #' . $id,
             'create_page'=>'Створити сторінку','update_page'=>'Редагувати сторінку #' . $id,'delete_page'=>'Видалити сторінку #' . $id,
             'activate_plugin'=>'Активувати плагін','deactivate_plugin'=>'Деактивувати плагін',
-            'wp_rest_get'=>'Читання WordPress REST API','wp_rest_write'=>'Зміна через WordPress REST API',
+            'wp_rest_get'=>'Читання WordPress REST API','wp_rest_index'=>'Перелік REST-маршрутів WordPress і плагінів','wp_rest_write'=>'Зміна через WordPress REST API',
             'github_get'=>'Читання GitHub','github_write'=>'Зміна GitHub','mailings_progress'=>'Стан email-кампаній',
             'mailings_launch'=>'Запуск email-кампаній','uapm_snapshot'=>'Дані UA Project Manager','uapm_sync'=>'Оновлення даних UA Project Manager'
         );
@@ -592,8 +592,18 @@ final class UAPM_Cloud_Agent {
             return array('plugin'=>$plugin,'status'=>$status,'site'=>home_url('/'));
         }
         if ($action === 'wp_rest_index') {
-            $index = $site ? self::remote_request($site, '') : self::local_rest_request('', 'GET');
-            if (is_wp_error($index)) { return $index; }
+            if ($site) {
+                $index = self::remote_request($site, '');
+                if (is_wp_error($index)) { return $index; }
+            } else {
+                // Do not dispatch an empty REST path ("/"), which is not the REST index.
+                // Read the registered routes directly from WordPress' REST server.
+                if (!function_exists('rest_get_server')) {
+                    return new WP_Error('uapm_agent_rest_unavailable', 'WordPress REST server is not initialized.');
+                }
+                $server = rest_get_server();
+                $index = array('routes'=>$server->get_routes(),'namespaces'=>$server->get_namespaces());
+            }
             $routes = array();
             foreach ((array) ($index['routes'] ?? array()) as $route => $definition) {
                 $lower = strtolower((string) $route);
