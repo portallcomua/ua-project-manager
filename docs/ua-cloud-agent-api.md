@@ -35,7 +35,7 @@ Adding a custom MCP connector directly to ChatGPT web is a separate feature with
 
 ### MCP tools
 
-Read tools: uapm_sites_list, uapm_site_info, wordpress_list_content, wordpress_get_content, wordpress_list_plugins, wordpress_rest_read, uapm_snapshot, uapm_mailings_progress, github_read, uapm_task_status, uapm_task_list.
+Read tools: uapm_sites_list, uapm_site_info, wordpress_list_content, wordpress_get_content, wordpress_list_plugins, wordpress_rest_discover, wordpress_rest_read, uapm_snapshot, uapm_mailings_progress, github_read, uapm_task_status, uapm_task_list.
 
 Write tools: wordpress_create_content, wordpress_update_content, wordpress_delete_content, wordpress_set_plugin_status, wordpress_rest_write, uapm_sync, uapm_mailings_launch, github_write.
 
@@ -89,7 +89,8 @@ Read actions enter the queue. Every write action is stored as `awaiting_approval
 - `list_posts`, `list_pages` — params: `per_page` (1–50), `status`.
 - `get_post`, `get_page` — params: `id`.
 - `list_plugins` — installed plugins and active state.
-- `wp_rest_get` — read an allowlisted REST route. Params: `path`, optional `query`.
+- `wp_rest_index` — discover registered WordPress and plugin REST routes and supported methods, hiding sensitive route names.
+- `wp_rest_get` — read a registered REST route. Params: `path`, optional `query`.
 - `uapm_snapshot` — read the existing UA Project Manager mobile-sync snapshot, including projects, tasks, advertising, payment records/statuses, read-only Freemius license records, Pay Box/SMS preferences, contact lists, email templates and campaign data.
 - `mailings_progress` — read the status of queued Web Finder email campaigns.
 - `github_get` — GET a GitHub API path under `/repos/portallcomua/{repo}/...`.
@@ -102,7 +103,7 @@ Allowed WordPress REST namespaces for `wp_rest_get` / `wp_rest_write`: selected 
 - `update_post`, `update_page` — params: `id`, plus fields to change.
 - `delete_post`, `delete_page` — params: `id`; permanent deletion.
 - `activate_plugin`, `deactivate_plugin` — params: `plugin` (exact plugin basename).
-- `wp_rest_write` — params: `path`, `method` (POST, PUT, PATCH, DELETE), optional `body`; restricted to allowlisted WordPress/SEO routes. Plugin deletion is blocked.
+- `wp_rest_write` — params: `path`, `method` (POST, PUT, PATCH, DELETE), optional `body`; core content and SEO writes use an explicit allowlist. Non-destructive custom plugin POST/PUT/PATCH calls require administrator approval. Generic plugin DELETE and sensitive credential/user endpoints are blocked.
 - `uapm_sync` — params: `payload`; applies the existing UA Project Manager sync fields: projects, tasks, advertising, payment records, Pay Box defaults, SMS preferences and email templates. Freemius license records remain read-only; private SMS/API credentials are not accepted.
 - `mailings_launch` — params: `campaigns` array matching the existing Web Finder mailing launch API. Campaigns are added to the existing background sending queue only after approval.
 - `github_write` — params: `path`, `method` (POST, PATCH, PUT, DELETE), optional `body`; limited to repositories under `portallcomua`.
