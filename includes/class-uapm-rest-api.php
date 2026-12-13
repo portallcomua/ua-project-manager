@@ -841,14 +841,14 @@ final class UAPM_REST_API {
 
         // 5. Pay Box service records: sync non-secret configuration while retaining credentials on the server.
         if (isset($payload['paybox_services']) && is_array($payload['paybox_services']) && class_exists('\\UAPM\\PayBox\\UPB_Services')) {
-            $all_services = \\UAPM\\PayBox\\UPB_Services::all();
+            $all_services = \UAPM\PayBox\UPB_Services::all();
             $project_map = get_option('uapm_paybox_project_map', array());
             if (!is_array($project_map)) $project_map = array();
             foreach ($payload['paybox_services'] as $incoming_service) {
                 if (!is_array($incoming_service)) continue;
                 $service_id = absint($incoming_service['server_id'] ?? $incoming_service['id'] ?? 0);
                 $existing_service = ($service_id && isset($all_services[$service_id]) && is_array($all_services[$service_id])) ? $all_services[$service_id] : array();
-                $raw_service = array_merge(\\UAPM\\PayBox\\UPB_Services::defaults(), $existing_service, $incoming_service);
+                $raw_service = array_merge(\UAPM\PayBox\UPB_Services::defaults(), $existing_service, $incoming_service);
                 // Credentials are server-only and cannot be overwritten by mobile sync.
                 $raw_service['freemius_secret_key'] = (string) ($existing_service['freemius_secret_key'] ?? '');
                 $raw_service['freemius_api_token'] = (string) ($existing_service['freemius_api_token'] ?? '');
@@ -858,12 +858,12 @@ final class UAPM_REST_API {
                     continue;
                 }
                 if (empty($raw_service['slug'])) $raw_service['slug'] = sanitize_title($raw_service['name']);
-                $service_data = \\UAPM\\PayBox\\UPB_Services::sanitize($raw_service);
+                $service_data = \UAPM\PayBox\UPB_Services::sanitize($raw_service);
                 $service_data['freemius_secret_key'] = (string) ($existing_service['freemius_secret_key'] ?? '');
                 $service_data['freemius_api_token'] = (string) ($existing_service['freemius_api_token'] ?? '');
-                $saved_service_id = \\UAPM\\PayBox\\UPB_Services::save($existing_service ? $service_id : 0, $service_data);
+                $saved_service_id = \UAPM\PayBox\UPB_Services::save($existing_service ? $service_id : 0, $service_data);
                 if ($saved_service_id) {
-                    $all_services[$saved_service_id] = \\UAPM\\PayBox\\UPB_Services::get($saved_service_id);
+                    $all_services[$saved_service_id] = \UAPM\PayBox\UPB_Services::get($saved_service_id);
                     $project_id = absint($incoming_service['project_id'] ?? 0);
                     if ($project_id) $project_map[$project_id] = $saved_service_id;
                     do_action('uapm_paybox_service_saved', $saved_service_id, $all_services[$saved_service_id]);
@@ -990,7 +990,7 @@ final class UAPM_REST_API {
             } else {
                 $list = ($has_contact_lists && $list_id) ? $wpdb->get_row($wpdb->prepare("SELECT id FROM {$contact_lists} WHERE id=%d", $list_id), ARRAY_A) : null;
             }
-            $template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \\UAPM\\WebFinder\\cmsf_template_get($template_id) : null;
+            $template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \UAPM\WebFinder\cmsf_template_get($template_id) : null;
             if (!$list || !$template) {
                 return new WP_Error('uapm_mailing_invalid', 'Не знайдено список сайтів/контактів або шаблон для однієї з офлайн-розсилок.', array('status' => 400));
             }
@@ -1012,7 +1012,7 @@ final class UAPM_REST_API {
             $template_id = absint($item['template_id'] ?? 0);
             $list_table = $list_source === 'site_list' ? $site_lists : $contact_lists;
             $list = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$list_table} WHERE id=%d", $list_id), ARRAY_A);
-            $template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \\UAPM\\WebFinder\\cmsf_template_get($template_id) : null;
+            $template = function_exists('\\UAPM\\WebFinder\\cmsf_template_get') ? \UAPM\WebFinder\cmsf_template_get($template_id) : null;
             if (!$list || !$template) continue;
 
             $list_name = sanitize_text_field($list['name'] ?? '');
@@ -1058,7 +1058,7 @@ final class UAPM_REST_API {
             foreach ((array) $recipient_rows as $row) {
                 $email = strtolower(sanitize_email($row['email'] ?? ''));
                 if (!is_email($email)) continue;
-                $token = function_exists('\\UAPM\\WebFinder\\cmsf_contact_make_token') ? \\UAPM\\WebFinder\\cmsf_contact_make_token() : wp_generate_password(32, false, false);
+                $token = function_exists('\\UAPM\\WebFinder\\cmsf_contact_make_token') ? \UAPM\WebFinder\cmsf_contact_make_token() : wp_generate_password(32, false, false);
                 $ok = $wpdb->insert($recipients, array(
                     'campaign_id' => $campaign_id, 'email' => $email, 'token' => $token,
                     'source_url' => esc_url_raw($row['source_url'] ?? ''), 'status' => 'queued', 'created_at' => $now,
