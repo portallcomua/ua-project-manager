@@ -460,7 +460,7 @@ final class UAPM_Cloud_Agent {
             $namespace = count($segments) >= 2 ? $segments[0] . '/' . $segments[1] : $segments[0];
             return (bool) preg_match('#^[a-z0-9_-]+(?:/[a-z0-9_-]+)?$#i', $namespace);
         }
-        // Writes remain restricted to the explicitly reviewed WordPress and SEO routes.
+        // Core content and SEO writes retain their explicit route allowlist.
         $prefixes = array(
             'wp/v2/posts', 'wp/v2/pages', 'wp/v2/categories', 'wp/v2/tags',
             'wp/v2/media', 'wp/v2/comments',
@@ -470,6 +470,19 @@ final class UAPM_Cloud_Agent {
             if ($path === rtrim($prefix, '/') || strpos($path, rtrim($prefix, '/') . '/') === 0 || (substr($prefix, -1) === '/' && strpos($path, $prefix) === 0)) {
                 return true;
             }
+        }
+        // Allow approval-gated POST/PUT/PATCH calls to custom plugin APIs so
+        // scanners and maintenance tools can run. Destructive and secret-bearing
+        // endpoints are deliberately excluded; DELETE is never opened here.
+        if (in_array($method, array('POST','PUT','PATCH'), true)) {
+            $blocked = array('/delete','/remove','/trash','/purge','/cleanup','/uninstall','/credentials','/password','/token','/users','/application-passwords','/secrets');
+            foreach ($blocked as $fragment) {
+                if (strpos('/' . strtolower($path), $fragment) !== false) { return false; }
+            }
+            $segments = explode('/', $path);
+            $namespace = count($segments) >= 2 ? $segments[0] . '/' . $segments[1] : '';
+            return $namespace !== '' && !in_array($namespace, array('wp/v2'), true)
+                && (bool) preg_match('#^[a-z0-9_-]+/[a-z0-9_-]+$#i', $namespace);
         }
         return false;
     }
