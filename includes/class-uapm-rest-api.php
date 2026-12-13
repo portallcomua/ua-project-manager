@@ -877,17 +877,20 @@ final class UAPM_REST_API {
         if (isset($payload['paybox_settings']) && is_array($payload['paybox_settings'])) {
             $pb = $payload['paybox_settings'];
             $services = class_exists('\\UAPM\\PayBox\\UPB_Services') ? \UAPM\PayBox\UPB_Services::all() : array();
-            foreach ($services as $sid => $service) {
-                if (($service['service_type'] ?? 'license') !== 'license') continue;
-                $mode = sanitize_key($service['payment_mode'] ?? 'freemius');
-                $want_fs = !empty($pb['freemius_enabled']);
-                $want_pk = !empty($pb['konvert_enabled']);
-                $service['payment_mode'] = ($want_fs && $want_pk) ? 'both' : ($want_pk ? 'privat' : 'freemius');
-                $service['enabled'] = ($want_fs || $want_pk) ? 1 : 0;
-                $service['privat_konvert_enabled'] = $want_pk ? 1 : 0;
-                $services[$sid] = $service;
+            // Per-service values sent in paybox_services are authoritative; shared toggles
+            // must not overwrite individual payment modes or enabled states in the same sync.
+            if (empty($payload['paybox_services'])) {
+                foreach ($services as $sid => $service) {
+                    if (($service['service_type'] ?? 'license') !== 'license') continue;
+                    $want_fs = !empty($pb['freemius_enabled']);
+                    $want_pk = !empty($pb['konvert_enabled']);
+                    $service['payment_mode'] = ($want_fs && $want_pk) ? 'both' : ($want_pk ? 'privat' : 'freemius');
+                    $service['enabled'] = ($want_fs || $want_pk) ? 1 : 0;
+                    $service['privat_konvert_enabled'] = $want_pk ? 1 : 0;
+                    $services[$sid] = $service;
+                }
+                if (class_exists('\\UAPM\\PayBox\\UPB_Services')) update_option('upb_services', $services, false);
             }
-            if (class_exists('\\UAPM\\PayBox\\UPB_Services')) update_option('upb_services', $services, false);
             $pb_options = class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::all() : array();
             $pb_options['privat_default_url'] = esc_url_raw($pb['konvert_default_url'] ?? ($pb_options['privat_default_url'] ?? ''));
             $pb_options['privat_default_payee'] = sanitize_text_field($pb['konvert_payee'] ?? ($pb_options['privat_default_payee'] ?? ''));
