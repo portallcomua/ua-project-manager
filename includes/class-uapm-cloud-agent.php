@@ -79,7 +79,9 @@ final class UAPM_Cloud_Agent {
     }
 
     public static function admin_menu() {
-        add_submenu_page('uapm', __('UA Cloud Agent', 'ua-project-manager'), __('UA Cloud Agent', 'ua-project-manager'), 'manage_options', 'uapm-cloud-agent', array(__CLASS__, 'render_page'));
+        // Keep the compatibility/security screen available from UA Cloud Agent AI settings,
+        // but remove the separate legacy menu entry from the Project Manager navigation.
+        add_submenu_page(null, __('Підключення та безпека агента', 'ua-project-manager'), __('Підключення та безпека агента', 'ua-project-manager'), 'manage_options', 'uapm-cloud-agent', array(__CLASS__, 'render_page'));
     }
 
     private static function action_label($task_json) {
@@ -115,8 +117,8 @@ final class UAPM_Cloud_Agent {
         $tasks = $wpdb->get_results("SELECT id,task,target,status,result,error,created_at FROM {$table} ORDER BY id DESC LIMIT 50");
         ?>
         <div class="wrap uapm-wrap">
-        <h1>UA Cloud Agent</h1>
-        <p>Захищене керування основним та підключеними WordPress-сайтами. Усі зміни потребують ручного підтвердження.</p>
+        <h1>Підключення сайтів та безпека UA Cloud Agent AI</h1>
+        <p>Службові налаштування для AI-завдань: підключені WordPress-сайти, захищений API та підтвердження змін. Основне керування завданнями доступне в додатку в розділі «Завдання».</p>
         <?php if (!empty($_GET['token_created'])) : ?><div class="notice notice-warning"><p><strong>Новий ключ:</strong> <code><?php echo esc_html(get_transient('uapm_cloud_agent_new_token_' . get_current_user_id())); ?></code><br>Скопіюй його зараз — повторно він не показуватиметься.</p></div><?php endif; ?>
         <?php if (!empty($_GET['saved'])) : ?><div class="notice notice-success"><p>Налаштування збережено.</p></div><?php endif; ?>
         <?php if (!empty($_GET['processed'])) : ?><div class="notice notice-success"><p>Чергу оброблено.</p></div><?php endif; ?>
