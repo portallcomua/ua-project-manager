@@ -440,14 +440,30 @@ final class UAPM_Cloud_Agent {
         return array('id'=>absint($data['id'] ?? $id),'type'=>$type,'status'=>sanitize_key($data['status'] ?? ''),'link'=>esc_url_raw($data['link'] ?? ''),'title'=>sanitize_text_field($data['title']['rendered'] ?? $data['title'] ?? ''),'content'=>wp_kses_post($data['content']['rendered'] ?? ''));
     }
 
-    private static function allowed_wp_rest_path($path) {
+    private static function allowed_wp_rest_path($path, $method = 'GET') {
         $path = ltrim((string) $path, '/');
-        if ($path === '' || strpos($path, '..') !== false || strpos($path, '://') !== false || strpos($path, '\\\\') !== false) {
+        $method = strtoupper((string) $method);
+        if ($path === '' || strpos($path, '..') !== false || strpos($path, '://') !== false || strpos($path, '\\\\') !== false || !in_array($method, array('GET','POST','PUT','PATCH','DELETE'), true)) {
             return false;
         }
+        // Read-only discovery and audits may use plugin REST namespaces too.
+        // Sensitive identity, credentials and global settings endpoints stay blocked.
+        if ($method === 'GET') {
+            $blocked = array(
+                'wp/v2/users', 'wp/v2/settings', 'wp/v2/application-passwords',
+                'wp/v2/authorization', 'wp/v2/auth',
+            );
+            foreach ($blocked as $prefix) {
+                if ($path === $prefix || strpos($path, $prefix . '/') === 0) { return false; }
+            }
+            $segments = explode('/', $path);
+            $namespace = count($segments) >= 2 ? $segments[0] . '/' . $segments[1] : $segments[0];
+            return (bool) preg_match('#^[a-z0-9_-]+(?:/[a-z0-9_-]+)?$#i', $namespace);
+        }
+        // Writes remain restricted to the explicitly reviewed WordPress and SEO routes.
         $prefixes = array(
             'wp/v2/posts', 'wp/v2/pages', 'wp/v2/categories', 'wp/v2/tags',
-            'wp/v2/media', 'wp/v2/comments', 'wp/v2/plugins',
+            'wp/v2/media', 'wp/v2/comments',
             'uapm/v1/', 'yoast/v1/', 'rankmath/v1/', 'aioseo/v1/',
         );
         foreach ($prefixes as $prefix) {
@@ -564,8 +580,8 @@ final class UAPM_Cloud_Agent {
         }
         if ($action === 'wp_rest_get' || $action === 'wp_rest_write') {
             $path = sanitize_text_field($p['path'] ?? '');
-            if (!self::allowed_wp_rest_path($path)) { return new WP_Error('uapm_agent_rest_path_denied','Цей WordPress REST маршрут не входить до дозволеного списку.'); }
             $method = $action === 'wp_rest_get' ? 'GET' : strtoupper(sanitize_key($p['method'] ?? 'POST'));
+            if (!self::allowed_wp_rest_path($path, $method)) { return new WP_Error('uapm_agent_rest_path_denied', $method === 'GET' ? 'REST-маршрут має некоректний формат або належить до захищених даних користувачів/налаштувань.' : 'Запис через цей WordPress REST-маршрут не дозволений політикою безпеки.'); }
             if (!in_array($method, array('GET','POST','PUT','PATCH','DELETE'), true)) { return new WP_Error('uapm_agent_rest_method','HTTP-метод не дозволений.'); }
             if ($action === 'wp_rest_write' && $method === 'DELETE' && strpos($path, 'wp/v2/plugins') === 0) {
                 return new WP_Error('uapm_agent_plugin_delete_blocked','Видалення плагінів через Cloud Agent заблоковано.');
