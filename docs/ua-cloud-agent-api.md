@@ -116,7 +116,7 @@ GitHub write access uses the existing Project Manager token and is approval-gate
 - Only registered WordPress targets are accepted.
 - Remote WordPress calls use HTTPS and WordPress safe HTTP requests.
 - Read-only REST calls can use registered plugin namespaces, while user, application-password, authentication and global settings routes remain blocked.
-- REST write calls remain restricted to the explicitly approved WordPress and SEO route allowlist and require administrator approval.
+- REST writes to core content and SEO routes use an explicit allowlist. Non-destructive POST/PUT/PATCH calls to custom plugin REST namespaces are also supported, but are always queued for administrator approval; DELETE and sensitive credential/user endpoints remain blocked.
 - Credentials and tokens are never returned in task results.
 - Unknown actions and blocked REST routes are rejected.
 - Content changes, payment/Pay Box updates, mailing launches, UAPM sync writes and GitHub changes cannot run without administrator approval.
