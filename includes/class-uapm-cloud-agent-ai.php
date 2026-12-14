@@ -287,7 +287,12 @@ final class UAPM_Cloud_Agent_AI {
     public static function rest_list_tasks($request) {
         global $wpdb;
         $limit = min(50, max(1, absint($request->get_param('limit') ?: 20)));
-        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT %d', $limit), ARRAY_A);
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,state,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT %d', $limit), ARRAY_A);
+        foreach ($rows as &$row) {
+            self::add_pending_approval($row);
+            unset($row['state']);
+        }
+        unset($row);
         return rest_ensure_response($rows);
     }
 
