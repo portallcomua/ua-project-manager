@@ -18,6 +18,8 @@ final class UAPM_Cloud_Agent_AI {
         add_action('admin_post_uapm_cloud_agent_ai_process_now', array(__CLASS__, 'process_now'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_action('uapm_cloud_agent_queue_tick', array(__CLASS__, 'process_queue'));
+        // Backward-compatible hook used by scheduled retries and continuation events.
+        add_action('uapm_cloud_agent_process', array(__CLASS__, 'process_queue'));
     }
 
     private static function table() {
