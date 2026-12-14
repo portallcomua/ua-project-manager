@@ -268,7 +268,6 @@ final class UAPM_Cloud_Agent_AI {
     public static function process_now() {
         if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
         check_admin_referer('uapm_cloud_agent_ai_process_now');
-        delete_transient('uapm_cloud_agent_ai_worker_lock');
         self::process_queue();
         wp_safe_redirect(admin_url('admin.php?page=uapm-cloud-agent-ai&processed=1'));
         exit;
