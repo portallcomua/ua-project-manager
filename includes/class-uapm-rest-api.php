@@ -582,9 +582,9 @@ final class UAPM_REST_API {
             if ($timestamp) {
                 $cutoff = wp_date('Y-m-d H:i:s', $timestamp);
                 foreach ($snapshot as $key => $items) {
-                    if (!is_array($items) || !$items || !isset($items[0]) || !is_array($items[0])) { continue; }
+                    if (!is_array($items) || !$items || !isset($items[0]) || !is_array($items[0]) || !array_key_exists('updated_at', $items[0])) { continue; }
                     $snapshot[$key] = array_values(array_filter($items, function($item) use ($cutoff) {
-                        if (empty($item['updated_at'])) { return false; }
+                        if (!is_array($item) || empty($item['updated_at'])) { return false; }
                         return (string) $item['updated_at'] >= $cutoff;
                     }));
                 }
@@ -690,6 +690,9 @@ final class UAPM_REST_API {
                                 'executor'=>(string)($existing['executor'] ?? ''),
                                 'status'=>(string)($existing['status'] ?? 'pending'),
                                 'priority'=>(string)($existing['priority'] ?? 'normal'),
+                                'due_date'=>(string)($existing['due_date'] ?? ''),
+                                'deleted_at'=>$existing['deleted_at'] ?? null,
+                                'completed_at'=>(string)($existing['completed_at'] ?? ''),
                                 'revision'=>$server_revision,
                                 'updated_at'=>(string)($existing['updated_at'] ?? ''),
                             ),
