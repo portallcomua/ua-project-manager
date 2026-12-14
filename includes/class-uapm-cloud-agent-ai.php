@@ -506,8 +506,67 @@ final class UAPM_Cloud_Agent_AI {
         return UAPM_Cloud_Agent_MCP::ai_call_tool($name, $arguments, absint($user_id) ?: absint(self::settings()['user_id'] ?? 0));
     }
 
+    /**
+     * Re-open legacy "completed" AI tasks that contain no recorded tool execution.
+     * Their previous text-only reports are preserved in state for audit, but are not
+     * treated as proof of work. This is a one-time migration and never repeats tasks
+     * that already contain tool activity, avoiding duplicate write operations.
+     */
+    private static function reconcile_legacy_task_evidence() {
+        $migration = 'uapm_cloud_agent_ai_evidence_migration_1299';
+        if (get_option($migration)) { return; }
+        global $wpdb;
+        $table = self::table();
+        $rows = $wpdb->get_results("SELECT id,state,result FROM {$table} WHERE status='completed' ORDER BY id ASC LIMIT 1000");
+        foreach ((array) $rows as $legacy) {
+            $state = json_decode((string) $legacy->state, true);
+            $messages = is_array($state['messages'] ?? null) ? $state['messages'] : array();
+            $tool_activity = false;
+            $successful = 0;
+            foreach ($messages as $message) {
+                if (!is_array($message)) { continue; }
+                if (($message['role'] ?? '') === 'assistant' && !empty($message['tool_calls'])) {
+                    $tool_activity = true;
+                }
+                if (($message['role'] ?? '') !== 'tool') { continue; }
+                $tool_activity = true;
+                $payload = json_decode((string) ($message['content'] ?? ''), true);
+                if (is_array($payload) && (array_key_exists('error', $payload) || !empty($payload['isError']))) { continue; }
+                $successful++;
+            }
+            if (!$tool_activity) {
+                if (!is_array($state)) { $state = array(); }
+                if (!empty($legacy->result)) { $state['previous_unverified_result'] = (string) $legacy->result; }
+                $state['successful_tool_calls'] = 0;
+                $state['failed_tool_calls'] = 0;
+                $wpdb->update($table, array(
+                    'status'=>'pending',
+                    'state'=>wp_json_encode($state),
+                    'result'=>null,
+                    'error'=>null,
+                    'attempts'=>0,
+                    'progress_note'=>'Повторне виконання: попередній звіт не містив викликів інструментів',
+                    'updated_at'=>current_time('mysql')
+                ), array('id'=>(int) $legacy->id), array('%s','%s','%s','%s','%d','%s','%s'), array('%d'));
+            } elseif ($successful > 0) {
+                if (!is_array($state)) { $state = array(); }
+                $state['successful_tool_calls'] = max(absint($state['successful_tool_calls'] ?? 0), $successful);
+                $wpdb->update($table, array('state'=>wp_json_encode($state)), array('id'=>(int) $legacy->id), array('%s'), array('%d'));
+            } else {
+                $wpdb->update($table, array(
+                    'status'=>'failed',
+                    'error'=>'Попереднє завдання мало виклики інструментів, але не має підтвердженого успішного результату. Потрібна перевірка перед повтором.',
+                    'progress_note'=>'Потрібна перевірка попереднього виконання',
+                    'updated_at'=>current_time('mysql')
+                ), array('id'=>(int) $legacy->id), array('%s','%s','%s','%s'), array('%d'));
+            }
+        }
+        update_option($migration, current_time('mysql'), false);
+    }
+
     public static function process_queue() {
         if (get_transient('uapm_cloud_agent_ai_worker_lock')) { return; }
+        self::reconcile_legacy_task_evidence();
         @set_time_limit(120);
         if (function_exists('ignore_user_abort')) { @ignore_user_abort(true); }
         $started = microtime(true);
