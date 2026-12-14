@@ -553,8 +553,43 @@ final class UAPM_Cloud_Agent_AI {
         return $bounded;
     }
 
+    /**
+     * Ensure every assistant tool call has exactly one matching tool response.
+     * Older parallel runs could be interrupted while waiting for approval, leaving
+     * sibling tool_call_ids unanswered and making the next API request invalid.
+     */
+    private static function repair_tool_call_history($messages) {
+        if (!is_array($messages)) { return array(); }
+        $answered = array();
+        foreach ($messages as $item) {
+            if (is_array($item) && ($item['role'] ?? '') === 'tool' && !empty($item['tool_call_id'])) {
+                $answered[(string) $item['tool_call_id']] = true;
+            }
+        }
+        $repaired = array();
+        foreach ($messages as $item) {
+            $repaired[] = $item;
+            if (!is_array($item) || ($item['role'] ?? '') !== 'assistant' || empty($item['tool_calls']) || !is_array($item['tool_calls'])) {
+                continue;
+            }
+            foreach ($item['tool_calls'] as $call) {
+                $call_id = sanitize_text_field($call['id'] ?? '');
+                if ($call_id === '' || isset($answered[$call_id])) { continue; }
+                $repaired[] = array(
+                    'role' => 'tool',
+                    'tool_call_id' => $call_id,
+                    'content' => wp_json_encode(array(
+                        'error' => 'Виклик інструмента було перервано до отримання результату. Його не виконано; за потреби агент може безпечно повторити дію.'
+                    ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                );
+                $answered[$call_id] = true;
+            }
+        }
+        return $repaired;
+    }
+
     private static function call_model($messages) {
-        $messages = self::bound_context($messages);
+        $messages = self::repair_tool_call_history(self::bound_context($messages));
         $s = self::settings();
         $key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
         if (is_wp_error($key)) { return $key; }
@@ -566,7 +601,7 @@ final class UAPM_Cloud_Agent_AI {
             'messages'=>$messages,
             'tools'=>self::openai_tools(),
             'tool_choice'=>'auto',
-            'parallel_tool_calls'=>true,
+            'parallel_tool_calls'=>false,
             'temperature'=>0.2,
             'max_tokens'=>5000
         );
@@ -744,7 +779,7 @@ final class UAPM_Cloud_Agent_AI {
             $round++;
             set_transient('uapm_cloud_agent_ai_worker_lock', 1, 60);
             $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': запит до AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-            $state['messages'] = self::bound_context($state['messages']);
+            $state['messages'] = self::repair_tool_call_history(self::bound_context($state['messages']));
             $wpdb->update($table, array('state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
             $message = self::call_model($state['messages']);
             if (is_wp_error($message)) {
