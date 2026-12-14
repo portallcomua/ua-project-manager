@@ -15,6 +15,7 @@ final class UAPM_Cloud_Agent_AI {
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 41);
         add_action('admin_post_uapm_cloud_agent_ai_save', array(__CLASS__, 'save_settings'));
         add_action('admin_post_uapm_cloud_agent_ai_submit', array(__CLASS__, 'submit_admin_task'));
+        add_action('admin_post_uapm_cloud_agent_ai_process_now', array(__CLASS__, 'process_now'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_action('uapm_cloud_agent_queue_tick', array(__CLASS__, 'process_queue'));
     }
@@ -161,6 +162,11 @@ final class UAPM_Cloud_Agent_AI {
             </div>
             <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
                 <h2>Журнал автономних завдань</h2>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:12px 0">
+                    <?php wp_nonce_field('uapm_cloud_agent_ai_process_now'); ?>
+                    <input type="hidden" name="action" value="uapm_cloud_agent_ai_process_now">
+                    <button type="submit" class="button button-primary">Запустити чергу зараз</button>
+                </form>
                 <p>Статуси: у черзі, виконується, завершено, помилка. Запити на зміни WordPress створюють окремі записи у звичайній черзі UA Cloud Agent і залишаються на підтвердження адміністратора. Видалення, платіжні дії та запуск розсилок AI-інструментам не надаються.</p>
                 <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0">
                     <input type="hidden" name="page" value="uapm-cloud-agent-ai">
@@ -257,6 +263,15 @@ final class UAPM_Cloud_Agent_AI {
         wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
         if (!defined('DOING_CRON') && function_exists('spawn_cron')) { spawn_cron(time()); }
         return (int) $wpdb->insert_id;
+    }
+
+    public static function process_now() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        check_admin_referer('uapm_cloud_agent_ai_process_now');
+        delete_transient('uapm_cloud_agent_ai_worker_lock');
+        self::process_queue();
+        wp_safe_redirect(admin_url('admin.php?page=uapm-cloud-agent-ai&processed=1'));
+        exit;
     }
 
     public static function submit_admin_task() {
