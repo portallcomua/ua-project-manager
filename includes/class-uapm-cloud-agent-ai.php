@@ -599,11 +599,6 @@ final class UAPM_Cloud_Agent_AI {
                 $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': виконую ' . $name,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 $result = self::run_tool($name, $args, (string)$row->site_id, (int)$row->user_id);
                 $output = is_wp_error($result) ? array('error'=>$result->get_error_message()) : $result;
-                if (is_wp_error($result) || (is_array($output) && array_key_exists('error', $output))) {
-                    $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
-                } else {
-                    $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
-                }
                 if (is_array($output) && !empty($output['approval_required']) && !empty($output['task_id'])) {
                     $state['approval_task_id'] = absint($output['task_id']);
                     $state['approval_call_id'] = $call_id;
@@ -614,6 +609,11 @@ final class UAPM_Cloud_Agent_AI {
                 if (is_array($output) && !empty($output['task_id'])) {
                     $output = UAPM_Cloud_Agent::mcp_get_task(absint($output['task_id']));
                     if (is_wp_error($output)) { $output = array('error'=>$output->get_error_message()); }
+                }
+                if (is_wp_error($result) || (is_array($output) && array_key_exists('error', $output))) {
+                    $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
+                } else {
+                    $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
                 }
                 $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode($output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             }
