@@ -529,6 +529,11 @@ final class UAPM_Cloud_Agent_AI {
             $child = UAPM_Cloud_Agent::mcp_get_task($child_id);
             if (is_wp_error($child) || in_array($child['status'], array('awaiting_approval','pending','processing'), true)) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
             $tool_output = $child['status'] === 'completed' ? $child['result'] : array('error'=>$child['error'] ?: 'Операцію не виконано: ' . $child['status']);
+            if ($child['status'] === 'completed') {
+                $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
+            } else {
+                $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
+            }
             $state['messages'][] = array('role'=>'tool','tool_call_id'=>$state['approval_call_id'],'content'=>wp_json_encode($tool_output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             unset($state['approval_task_id'], $state['approval_call_id']);
             $row->state = wp_json_encode($state);
