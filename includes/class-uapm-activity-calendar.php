@@ -8,9 +8,6 @@ class UAPM_Activity_Calendar {
     const TABLE = 'uapm_calendar_events';
 
     public static function init() {
-        if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
-            self::install_schema();
-        }
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 107);
         add_action('admin_post_uapm_save_calendar_event', array(__CLASS__, 'handle_save'));
         add_action('admin_post_uapm_delete_calendar_event', array(__CLASS__, 'handle_delete'));
