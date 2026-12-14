@@ -95,6 +95,8 @@ final class UAPM_Cloud_Agent_AI {
         $tasks = $query_args ? $wpdb->get_results($wpdb->prepare($sql, $query_args)) : $wpdb->get_results($sql);
         $view_task = $view_id ? $wpdb->get_row($wpdb->prepare('SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', $view_id)) : null;
         $sites = class_exists('UAPM_Cloud_Agent') ? UAPM_Cloud_Agent::mcp_sites() : array('sites'=>array());
+        $approval_table = $wpdb->prefix . UAPM_Cloud_Agent::TABLE;
+        $pending_approvals = $wpdb->get_results("SELECT id,task,target,created_at FROM {$approval_table} WHERE status='awaiting_approval' ORDER BY id DESC LIMIT 50");
         ?>
         <div class="wrap uapm-wrap">
             <h1>UA Cloud Agent AI</h1>
@@ -137,6 +139,27 @@ final class UAPM_Cloud_Agent_AI {
                 </form>
             </div>
             <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
+                <h2>Очікують підтвердження</h2>
+                <?php if ($pending_approvals) : ?>
+                    <?php foreach ($pending_approvals as $approval) : $approval_payload = json_decode((string) $approval->task, true); ?>
+                        <div style="border:1px solid #dba617;border-radius:8px;padding:12px;margin:10px 0">
+                            <p><strong>Дія:</strong> <?php echo esc_html($approval_payload['action'] ?? 'Невідома дія'); ?> · <strong>Сайт:</strong> <?php echo esc_html($approval->target ?: 'Основний сайт'); ?> · <strong>Завдання #<?php echo (int) $approval->id; ?></strong></p>
+                            <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><?php echo esc_html(wp_json_encode($approval_payload['params'] ?? array(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)); ?></pre>
+                            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline-block">
+                                <?php wp_nonce_field('uapm_cloud_agent_approve_task_' . (int) $approval->id); ?>
+                                <input type="hidden" name="action" value="uapm_cloud_agent_approve_task"><input type="hidden" name="task_id" value="<?php echo (int) $approval->id; ?>">
+                                <button class="button button-primary" type="submit">Підтвердити</button>
+                            </form>
+                            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline-block">
+                                <?php wp_nonce_field('uapm_cloud_agent_reject_task_' . (int) $approval->id); ?>
+                                <input type="hidden" name="action" value="uapm_cloud_agent_reject_task"><input type="hidden" name="task_id" value="<?php echo (int) $approval->id; ?>">
+                                <button class="button" type="submit">Відхилити</button>
+                            </form>
+                        </div>
+                    <?php endforeach; ?>
+                <?php else : ?><p>Немає дій, що очікують підтвердження.</p><?php endif; ?>
+            </div>
+            <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
                 <h2>Журнал автономних завдань</h2>
                 <p>Статуси: у черзі, виконується, завершено, помилка. Запити на зміни WordPress створюють окремі записи у звичайній черзі UA Cloud Agent і залишаються на підтвердження адміністратора. Видалення, платіжні дії та запуск розсилок AI-інструментам не надаються.</p>
                 <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0">
@@ -170,6 +193,9 @@ final class UAPM_Cloud_Agent_AI {
                 </tr><?php endforeach; ?></tbody></table><?php else : ?><p><?php echo $search !== '' ? 'За цим запитом завдань не знайдено.' : 'Завдань поки немає.'; ?></p><?php endif; ?>
             </div>
         </div>
+            <?php if (array_intersect(array('pending','processing'), wp_list_pluck($tasks, 'status'))) : ?>
+                <script>(function(){window.setTimeout(function(){window.location.reload();},3000);}());</script>
+            <?php endif; ?>
         <?php
     }
 
