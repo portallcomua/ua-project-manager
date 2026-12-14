@@ -292,8 +292,13 @@ final class UAPM_Cloud_Agent {
         $table = $wpdb->prefix . self::TABLE; $now = current_time('mysql');
         $ok = $wpdb->insert($table,array('task'=>$task,'target'=>$target,'status'=>$status,'created_at'=>$now,'updated_at'=>$now),array('%s','%s','%s','%s','%s'));
         if (!$ok) { return new WP_Error('uapm_agent_db_error','Could not queue task',array('status'=>500)); }
-        if ($status === 'pending') { wp_schedule_single_event(time()+5,'uapm_cloud_agent_process'); }
-        return rest_ensure_response(array('id'=>(int)$wpdb->insert_id,'status'=>$status,'approval_required'=>$status==='awaiting_approval'));
+        $task_id = (int) $wpdb->insert_id;
+        if ($status === 'awaiting_approval') {
+            do_action('uapm_cloud_agent_approval_required', $task_id, $action, $target);
+        } else {
+            wp_schedule_single_event(time()+5,'uapm_cloud_agent_process');
+        }
+        return rest_ensure_response(array('id'=>$task_id,'status'=>$status,'approval_required'=>$status==='awaiting_approval'));
     }
 
     public static function rest_list_tasks($request) {
