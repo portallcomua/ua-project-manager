@@ -537,6 +537,13 @@ final class UAPM_Cloud_Agent_AI {
             if (!$tool_activity) {
                 if (!is_array($state)) { $state = array(); }
                 if (!empty($legacy->result)) { $state['previous_unverified_result'] = (string) $legacy->result; }
+                if (!empty($state['messages']) && is_array($state['messages'])) {
+                    $last = end($state['messages']);
+                    if (is_array($last) && ($last['role'] ?? '') === 'assistant' && empty($last['tool_calls'])) {
+                        array_pop($state['messages']);
+                        $state['messages'] = array_values($state['messages']);
+                    }
+                }
                 $state['successful_tool_calls'] = 0;
                 $state['failed_tool_calls'] = 0;
                 $wpdb->update($table, array(
