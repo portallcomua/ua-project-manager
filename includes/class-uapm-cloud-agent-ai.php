@@ -524,7 +524,8 @@ final class UAPM_Cloud_Agent_AI {
             $tool_output = $child['status'] === 'completed' ? $child['result'] : array('error'=>$child['error'] ?: 'Операцію не виконано: ' . $child['status']);
             $state['messages'][] = array('role'=>'tool','tool_call_id'=>$state['approval_call_id'],'content'=>wp_json_encode($tool_output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             unset($state['approval_task_id'], $state['approval_call_id']);
-            $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Продовжую після підтвердженої дії','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            $row->state = wp_json_encode($state);
+            $wpdb->update($table, array('status'=>'pending','state'=>$row->state,'progress_note'=>'Продовжую після підтвердженої дії','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
             $row->status = 'pending';
         }
         $claimed = $wpdb->update($table, array('status'=>'processing','progress_note'=>'Підготовка AI-циклу','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id,'status'=>'pending'), array('%s','%s','%s'), array('%d','%s'));
