@@ -13,7 +13,6 @@ final class UAPM_Task_Sync {
     const REST_NAMESPACE = 'uapm/v1';
 
     public static function init() {
-        add_action('init', array(__CLASS__, 'upgrade_schema'), 25);
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
     }
 
