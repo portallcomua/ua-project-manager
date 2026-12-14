@@ -8,9 +8,6 @@ class UAPM_Activity_Feed {
     const TABLE = 'uapm_activity_feed';
 
     public static function init() {
-        if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
-            self::install_schema();
-        }
         // Стрічку активності прибрано з меню; внутрішнє журналювання подій збережено.
 
         add_action('uapm_project_created', array(__CLASS__, 'log_project_created'), 10, 2);
