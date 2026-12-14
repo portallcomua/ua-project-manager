@@ -744,6 +744,8 @@ final class UAPM_Cloud_Agent_AI {
             $round++;
             set_transient('uapm_cloud_agent_ai_worker_lock', 1, 60);
             $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': запит до AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            $state['messages'] = self::bound_context($state['messages']);
+            $wpdb->update($table, array('state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
             $message = self::call_model($state['messages']);
             if (is_wp_error($message)) {
                 $attempts = (int)$row->attempts + 1;
