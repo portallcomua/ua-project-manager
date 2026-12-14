@@ -32,9 +32,6 @@ class UAPM_Referrals {
 
         add_action('uacc_recorded_email', array(__CLASS__, 'handle_click_counter_lead'), 10, 4);
 
-        if (get_option('uapm_referrals_db_version') !== self::DB_VERSION) {
-            self::install_schema();
-        }
     }
 
     private static function table($name) {
