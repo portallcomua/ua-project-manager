@@ -8,15 +8,6 @@ class UAPM_Mailings {
     public static function init() {
 
         // Upgrade only this module's progress column on existing installations.
-        global $wpdb;
-        $table = self::table_name();
-        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === $table) {
-            $columns = $wpdb->get_col("SHOW COLUMNS FROM {$table}", 0);
-            if (is_array($columns) && !in_array('last_email', $columns, true)) {
-                $wpdb->query("ALTER TABLE {$table} ADD COLUMN last_email varchar(255) NOT NULL DEFAULT '' AFTER failed_count");
-            }
-        }
-
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 60);
         add_action('admin_post_uapm_send_mailing', array(__CLASS__, 'send_mailing'));
         add_action('uapm_process_mailing_recipient', array(__CLASS__, 'process_mailing_recipient'));
