@@ -8,9 +8,6 @@ class UAPM_Tasks {
     const TABLE = 'uapm_tasks';
 
     public static function init() {
-        if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
-            self::install_schema();
-        }
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 100);
         add_action('admin_post_uapm_save_task', array(__CLASS__, 'handle_save'));
         add_action('admin_post_uapm_update_task', array(__CLASS__, 'handle_update'));
