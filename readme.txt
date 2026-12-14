@@ -1,3 +1,12 @@
+= 1.2.96 =
+* Continue UA Cloud Agent AI server-side execution with multi-round tool calls, protected asynchronous worker dispatch, persisted progress and automatic continuation.
+* Add authenticated REST task creation, status retrieval and administrator approval/rejection for pending write operations, including the companion PWA.
+* Preserve OAuth 2.1 MCP access for ChatGPT and Codex with scoped permissions, administrator consent and token revocation.
+* Keep revision-based task synchronization and delta updates for connected clients.
+* Use the shared encrypted OpenAI API key from UA Project Manager settings, with an encrypted per-agent fallback.
+* Centralize module schema upgrades through UAPM_Installer and keep schema installation out of ordinary request initialization.
+* Preserve existing mailing behavior without changing the global WordPress wp_mail_from filter.
+
 = 1.2.90 =
 * Refresh the GitHub release update check when an administrator opens Plugins, throttled to once every five minutes, so the native Update now action is discoverable without waiting for WordPress's 12-hour check interval.
 
