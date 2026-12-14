@@ -532,7 +532,7 @@ final class UAPM_Cloud_Agent_AI {
         $state = json_decode((string) $row->state, true);
         if (!is_array($state) || empty($state['messages']) || !is_array($state['messages'])) {
             $wpdb->update($table, array('status'=>'failed','error'=>'Пошкоджений стан діалогу.','progress_note'=>'Помилка стану діалогу','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-            delete_transient('uapm_cloud_agent_ai_worker_lock);
+            delete_transient('uapm_cloud_agent_ai_worker_lock');
             return;
         }
         $round = 0;
@@ -546,7 +546,7 @@ final class UAPM_Cloud_Agent_AI {
                 $retryable = $attempts < 5;
                 $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$message->get_error_message(),'progress_note'=>$retryable ? 'Очікує повторної спроби' : 'Вичерпано повторні спроби','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 if ($retryable) { wp_schedule_single_event(time() + 30, 'uapm_cloud_agent_process'); }
-                delete_transient('uapm_cloud_agent_ai_worker_lock);
+                delete_transient('uapm_cloud_agent_ai_worker_lock');
                 return;
             }
             $state['messages'][] = $message;
@@ -560,7 +560,7 @@ final class UAPM_Cloud_Agent_AI {
             $state['tool_rounds'] = absint($state['tool_rounds'] ?? 0) + 1;
             if ($state['tool_rounds'] > 15) {
                 $wpdb->update($table, array('status'=>'failed','error'=>'Досягнуто ліміт 15 циклів інструментів.','state'=>wp_json_encode($state),'progress_note'=>'Перевищено ліміт циклів','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                delete_transient('uapm_cloud_agent_ai_worker_lock);
+                delete_transient('uapm_cloud_agent_ai_worker_lock');
                 return;
             }
             foreach (array_slice($message['tool_calls'], 0, 3) as $call) {
