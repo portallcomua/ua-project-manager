@@ -61,6 +61,14 @@ foreach ($tools as $tool) {
 foreach (array('uapm_sites_list','wordpress_list_content','wordpress_create_content','wordpress_update_content','wordpress_delete_content','uapm_snapshot','uapm_sync','github_read','github_write','uapm_task_status') as $required) {
     assert_true(in_array($required, $names, true), 'required MCP tool exists: ' . $required);
 }
+$sites_tool = null;
+foreach ($tools as $tool) {
+    if (($tool['name'] ?? '') === 'uapm_sites_list') { $sites_tool = $tool; break; }
+}
+assert_true(is_array($sites_tool), 'uapm_sites_list definition exists');
+assert_true(is_object($sites_tool['inputSchema']['properties'] ?? null), 'empty uapm_sites_list properties are a JSON object, not an empty array');
+$roundtrip_schema = json_decode(wp_json_encode($sites_tool['inputSchema']));
+assert_true(is_object($roundtrip_schema) && is_object($roundtrip_schema->properties ?? null), 'uapm_sites_list schema remains an object after JSON serialization');
 $unauth = UAPM_Cloud_Agent_MCP::handle_mcp(new WP_REST_Request(array('jsonrpc'=>'2.0','id'=>3,'method'=>'tools/call','params'=>array('name'=>'uapm_sites_list','arguments'=>array())),array('authorization'=>'')));
 $unauth_data = $unauth->get_data();
 assert_true($unauth->get_status() === 401, 'unauthenticated MCP tool call returns HTTP 401');
