@@ -47,6 +47,12 @@ final class UAPM_Installer {
                 call_user_func(array($class, 'install_schema'));
             }
         }
+        if (class_exists('UAPM_Task_Sync') && is_callable(array('UAPM_Task_Sync', 'upgrade_schema'))) {
+            UAPM_Task_Sync::upgrade_schema();
+        }
+        if (class_exists('UAPM_Cloud_Agent')) {
+            update_option('uapm_cloud_agent_schema', '3', false);
+        }
 
         $ver = defined('UAPM_DB_VERSION') ? UAPM_DB_VERSION : '1.5.0';
         update_option('uapm_db_version', $ver);
