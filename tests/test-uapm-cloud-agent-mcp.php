@@ -67,7 +67,7 @@ foreach ($tools as $tool) {
 }
 assert_true(is_array($sites_tool), 'uapm_sites_list definition exists');
 assert_true(is_object($sites_tool['inputSchema']['properties'] ?? null), 'empty uapm_sites_list properties are a JSON object, not an empty array');
-$roundtrip_schema = json_decode(wp_json_encode($sites_tool['inputSchema']));
+$roundtrip_schema = json_decode(json_encode($sites_tool['inputSchema']));
 assert_true(is_object($roundtrip_schema) && is_object($roundtrip_schema->properties ?? null), 'uapm_sites_list schema remains an object after JSON serialization');
 $unauth = UAPM_Cloud_Agent_MCP::handle_mcp(new WP_REST_Request(array('jsonrpc'=>'2.0','id'=>3,'method'=>'tools/call','params'=>array('name'=>'uapm_sites_list','arguments'=>array())),array('authorization'=>'')));
 $unauth_data = $unauth->get_data();
