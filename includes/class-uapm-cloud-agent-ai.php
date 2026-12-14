@@ -17,7 +17,6 @@ final class UAPM_Cloud_Agent_AI {
         add_action('admin_post_uapm_cloud_agent_ai_submit', array(__CLASS__, 'submit_admin_task'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_action('uapm_cloud_agent_queue_tick', array(__CLASS__, 'process_queue'));
-        self::install_schema();
     }
 
     private static function table() {
@@ -25,12 +24,14 @@ final class UAPM_Cloud_Agent_AI {
         return $wpdb->prefix . self::TABLE;
     }
 
-    private static function install_schema() {
+    public static function install_schema() {
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $table = self::table();
         dbDelta("CREATE TABLE {$table} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            progress_note varchar(255) NOT NULL DEFAULT '',
             prompt longtext NOT NULL,
             client_uuid varchar(64) NOT NULL DEFAULT '',
             site_id varchar(64) NOT NULL DEFAULT 'main',
