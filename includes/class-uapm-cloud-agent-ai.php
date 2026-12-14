@@ -91,9 +91,9 @@ final class UAPM_Cloud_Agent_AI {
             $like = '%' . $wpdb->esc_like($search) . '%';
             $query_args = array($like, $like, $like, $like);
         }
-        $sql = 'SELECT id,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . $where . ' ORDER BY id DESC LIMIT 100';
+        $sql = 'SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . $where . ' ORDER BY id DESC LIMIT 100';
         $tasks = $query_args ? $wpdb->get_results($wpdb->prepare($sql, $query_args)) : $wpdb->get_results($sql);
-        $view_task = $view_id ? $wpdb->get_row($wpdb->prepare('SELECT id,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', $view_id)) : null;
+        $view_task = $view_id ? $wpdb->get_row($wpdb->prepare('SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', $view_id)) : null;
         $sites = class_exists('UAPM_Cloud_Agent') ? UAPM_Cloud_Agent::mcp_sites() : array('sites'=>array());
         ?>
         <div class="wrap uapm-wrap">
@@ -155,7 +155,7 @@ final class UAPM_Cloud_Agent_AI {
                         <a class="button" href="<?php echo esc_url(add_query_arg(array_filter(array('page'=>'uapm-cloud-agent-ai','task_search'=>$search)), admin_url('admin.php'))); ?>">Закрити повний перегляд</a>
                     </div>
                 <?php elseif ($view_id) : ?><div class="notice notice-warning"><p>Завдання не знайдено.</p></div><?php endif; ?>
-                <?php if ($tasks) : ?><table class="widefat striped"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Кроки</th><th>Результат / помилка</th><th>Оновлено</th></tr></thead><tbody>
+                <?php if ($tasks) : ?><table class="widefat striped"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Поточний крок</th><th>Раунди</th><th>Результат / помилка</th><th>Оновлено</th></tr></thead><tbody>
                 <?php foreach ($tasks as $task) : ?>
                     <?php $status_colors = array('pending'=>'#8c8f94','processing'=>'#2271b1','awaiting_approval'=>'#dba617','completed'=>'#00a32a','failed'=>'#d63638'); $status_color = $status_colors[$task->status] ?? '#8c8f94'; ?>
                     <tr>
@@ -163,6 +163,7 @@ final class UAPM_Cloud_Agent_AI {
                     <td><a href="<?php echo esc_url(add_query_arg(array_filter(array('page'=>'uapm-cloud-agent-ai','task_search'=>$search,'view_task'=>(int)$task->id)), admin_url('admin.php'))); ?>" title="Відкрити повний текст завдання"><?php echo esc_html(wp_trim_words($task->prompt, 24)); ?></a></td>
                     <td><?php echo esc_html($task->site_id); ?></td>
                     <td><span style="display:inline-flex;align-items:center;gap:7px;white-space:nowrap"><span aria-hidden="true" style="display:inline-block;width:11px;height:11px;border-radius:50%;background:<?php echo esc_attr($status_color); ?>;box-shadow:0 0 0 2px <?php echo esc_attr($status_color); ?>22"></span><?php echo esc_html(self::status_label($task->status)); ?></span></td>
+                    <td><?php echo esc_html($task->progress_note ?: '—'); ?></td>
                     <td><?php echo (int) $task->attempts; ?></td>
                     <td><?php if ($task->error) : ?><span style="color:#b32d2e"><?php echo esc_html($task->error); ?></span><?php elseif ($task->result) : ?><details><summary>Переглянути</summary><pre style="white-space:pre-wrap;max-width:600px"><?php echo esc_html($task->result); ?></pre></details><?php else : ?>—<?php endif; ?></td>
                     <td><?php echo esc_html($task->updated_at); ?></td>
@@ -221,7 +222,7 @@ final class UAPM_Cloud_Agent_AI {
             'user_id'=>$task_user_id, 'progress_note'=>'Завдання додано до черги',
             'prompt'=>$prompt, 'client_uuid'=>$client_uuid, 'site_id'=>$site_id, 'status'=>'pending',
             'state'=>wp_json_encode(array('messages'=>array(
-                array('role'=>'system','content'=>'Ти — автономний адміністратор WordPress у складі UA Cloud Agent. Працюй лише з вибраним сайтом site_id, який передається в інструментах. Твоя мета — реально виконати аудит, а не лише описати обмеження. ОБОВ\'ЯЗКОВО викликай інструменти для збору фактів; не відповідай загальними рекомендаціями замість перевірок. Почни з uapm_sites_list і uapm_site_info, потім wordpress_rest_discover, wordpress_list_plugins, wordpress_list_content окремо для posts і pages, а також uapm_snapshot. Якщо один інструмент повернув помилку, спробуй альтернативний доступний спосіб і продовж решту пунктів. У звіті для кожного пункту вкажи конкретно перевірені дані або точний HTTP-код/код помилки; не пиши «обмеження REST API» без фактичного діагностичного результату. Якщо інструмент недоступний через внутрішню помилку агента, зафіксуй це як помилку агента, а не сайту. Для пошуку даних використовуй wordpress_list_plugins, wordpress_list_content, wordpress_get_content, wordpress_rest_discover, wordpress_rest_read та uapm_snapshot. Спочатку викликай wordpress_rest_discover, щоб отримати реальні REST-маршрути й методи встановлених плагінів. Для безпечного запуску сканерів або інших процесів плагіна використовуй wordpress_rest_write лише після перевірки маршруту; такі POST/PUT/PATCH-дії потрапляють на окреме підтвердження адміністратора. Не використовуй маршрути видалення, очищення, секретів чи облікових даних. Якщо конкретний REST-маршрут недоступний, зафіксуй HTTP-код і код помилки, перевір інший підтримуваний спосіб отримання тих самих даних і продовжуй решту завдання. Не роби висновок «нічого не вдалося» через одну помилку REST API. Не вигадуй отримані дані й чітко розрізняй перевірене, недоступне та неперевірене. Для змін використовуй тільки доступні інструменти: усі write-операції створюють окреме завдання на підтвердження адміністратора; ніколи не заявляй, що така зміна вже виконана. Не видаляй контент, не запускай розсилки, не змінюй платежі, ліцензії, секрети, користувачів або GitHub. Відповідай українською, стисло та структуровано.'),
+                array('role'=>'system','content'=>'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй конкретне завдання користувача на вибраному сайті. Спочатку визнач, які саме факти та інструменти потрібні для цього завдання; не запускай повний аудит без потреби. Для читання використовуй доступні read-only інструменти. Перед будь-якою зміною перевір ціль, поточний стан і доступність потрібного інструмента. Не вигадуй дані, результати чи виконані дії. Якщо інструмент повернув помилку — зафіксуй її та, коли безпечно, спробуй альтернативу. Не виконуй видалення, фінансові операції, розсилки, зміну секретів або GitHub-запис. Запити на зміни WordPress проходять наявний механізм підтвердження. У фіналі дай українською структурований звіт: що перевірено, що реально змінено, що заблоковано або не вдалося, і чим підтверджено результат.') ,
                 array('role'=>'user','content'=>$prompt)
             ), 'tool_rounds'=>0)),
             'created_at'=>$now, 'updated_at'=>$now
@@ -280,7 +281,7 @@ final class UAPM_Cloud_Agent_AI {
     public static function rest_list_tasks($request) {
         global $wpdb;
         $limit = min(50, max(1, absint($request->get_param('limit') ?: 20)));
-        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT %d', $limit), ARRAY_A);
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' ORDER BY id DESC LIMIT %d', $limit), ARRAY_A);
         return rest_ensure_response($rows);
     }
 
