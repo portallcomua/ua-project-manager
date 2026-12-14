@@ -217,8 +217,7 @@ final class UAPM_Cloud_Agent_AI {
                 </form>
                 <p>Статуси: у черзі, виконується, завершено, помилка. Запити на зміни WordPress створюють окремі записи у звичайній черзі UA Cloud Agent і залишаються на підтвердження адміністратора. Видалення, платіжні дії та запуск розсилок AI-інструментам не надаються.</p>
                 <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0">
-                    <input type="hidden" name="page" value="uapm-cloud-agent-ai">                    <input type="search" name="task_search" value="<?php echo esc_attr($search); ?>" placeholder="Пошук у завданнях, сайтах і звітах…" class="regular-text" style="min-width:260px">
-                    <button type="submit" class="button">Знайти</button>
+                    <input type="hidden" name="page" value="uapm-cloud-agent-ai">                    <input type="search" name="task_search" value="<?php echo esc_attr($search); ?>" placeholder="Пошук у завданнях, сайтах і звітах…" class="regular-text" style="min-width:260px">                    <button type="submit" class="button">Знайти</button>
                     <?php if ($search !== '') : ?><a class="button button-secondary" href="<?php echo esc_url(admin_url('admin.php?page=uapm-cloud-agent-ai')); ?>">Очистити</a><?php endif; ?>
                 </form>
                 <?php if ($view_task) : ?>
@@ -437,8 +436,7 @@ final class UAPM_Cloud_Agent_AI {
             'action_label'=>sanitize_key($payload['action'] ?? 'Операція'),
             'site'=>$child['target'] ?: $row['site_id'],
             'params'=>is_array($payload['params'] ?? null) ? $payload['params'] : array(),            'status'=>$child['status']
-        );
-    }
+        );    }
 
     public static function rest_get_task($request) {
         global $wpdb;
@@ -657,8 +655,7 @@ final class UAPM_Cloud_Agent_AI {
                 }
                 if (($message['role'] ?? '') !== 'tool') { continue; }
                 $tool_activity = true;
-                $payload = json_decode((string) ($message['content'] ?? ''), true);
-                if (is_array($payload) && (array_key_exists('error', $payload) || !empty($payload['isError']))) { continue; }                $successful++;
+                $payload = json_decode((string) ($message['content'] ?? ''), true);                if (is_array($payload) && (array_key_exists('error', $payload) || !empty($payload['isError']))) { continue; }                $successful++;
             }
             if (!$tool_activity) {
                 if (!is_array($state)) { $state = array(); }
@@ -847,11 +844,31 @@ final class UAPM_Cloud_Agent_AI {
                     delete_transient('uapm_cloud_agent_ai_worker_lock');
                     return;
                 }
-                if (is_array($output) && !empty($output['task_id'])) {
+                // MCP task-status/list tools return task records that may contain an
+                // "error" field even when the lookup itself succeeded. Only unwrap
+                // newly queued operations; status/list are successful read operations.
+                $queued_operation = is_array($output)
+                    && !empty($output['task_id'])
+                    && !in_array($name, array('uapm_task_status','uapm_task_list'), true);
+                if ($queued_operation) {
                     $output = UAPM_Cloud_Agent::mcp_get_task(absint($output['task_id']));
                     if (is_wp_error($output)) { $output = array('error'=>$output->get_error_message()); }
                 }
-                if (is_wp_error($result) || (is_array($output) && array_key_exists('error', $output))) {
+                $tool_failed = is_wp_error($result);
+                if ($queued_operation) {
+                    // A queued WordPress operation is not successful until the
+                    // child task has actually completed and reports no error.
+                    $tool_failed = $tool_failed
+                        || !is_array($output)
+                        || ($output['status'] ?? '') !== 'completed'
+                        || !empty($output['error']);
+                } elseif (!$tool_failed
+                    && !in_array($name, array('uapm_task_status','uapm_task_list'), true)
+                    && is_array($output)
+                    && !empty($output['error'])) {
+                    $tool_failed = true;
+                }
+                if ($tool_failed) {
                     $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
                 } else {
                     $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
