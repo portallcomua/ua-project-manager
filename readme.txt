@@ -1,3 +1,8 @@
+= 1.2.110 =
+* Fire the Telegram approval notification hook for write tasks submitted through the authenticated REST task endpoint, matching the MCP task-creation path.
+* Wait for Telegram's API response, record delivery failures in the PHP error log, and allow failed notifications to be retried instead of marking them sent.
+* Correct Telegram notification line breaks.
+
 = 1.2.109 =
 * Fix the GitHub Releases updater so opening the WordPress Plugins screen bypasses the core 12-hour update-check throttle after the five-minute refresh window.
 * Clear the cached GitHub release response before the forced check so newly published releases are discovered.
