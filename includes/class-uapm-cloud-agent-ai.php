@@ -102,7 +102,52 @@ final class UAPM_Cloud_Agent_AI {
         $approval_table = $wpdb->prefix . UAPM_Cloud_Agent::TABLE;
         $pending_approvals = $wpdb->get_results("SELECT id,task,target,created_at FROM {$approval_table} WHERE status='awaiting_approval' ORDER BY id DESC LIMIT 50");
         ?>
-        <div class="wrap uapm-wrap">
+        <div class="wrap uapm-wrap uapm-cloud-agent-ai">
+            <style>
+                .uapm-cloud-agent-ai{max-width:100%;box-sizing:border-box}
+                .uapm-cloud-agent-ai *{box-sizing:border-box}
+                .uapm-cloud-agent-ai .uapm-panel{width:100%;max-width:1100px;padding:clamp(14px,2.5vw,20px)!important}
+                .uapm-cloud-agent-ai input.regular-text,
+                .uapm-cloud-agent-ai input[type="password"],
+                .uapm-cloud-agent-ai input[type="text"],
+                .uapm-cloud-agent-ai select,
+                .uapm-cloud-agent-ai textarea{max-width:100%}
+                .uapm-cloud-agent-ai textarea.large-text{width:100%;min-height:130px}
+                .uapm-cloud-agent-ai pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+                .uapm-cloud-agent-ai .uapm-ai-task-table{width:100%;border-collapse:collapse}
+                @media screen and (max-width:782px){
+                    .uapm-cloud-agent-ai{margin-right:10px;margin-left:0;padding-right:10px}
+                    .uapm-cloud-agent-ai h1{font-size:23px;line-height:1.25}
+                    .uapm-cloud-agent-ai h2{font-size:19px;line-height:1.3}
+                    .uapm-cloud-agent-ai .uapm-panel{margin:12px 0!important;padding:14px!important}
+                    .uapm-cloud-agent-ai .button,
+                    .uapm-cloud-agent-ai input[type="submit"]{min-height:40px;display:inline-flex;align-items:center;justify-content:center;max-width:100%;white-space:normal;text-align:center}
+                    .uapm-cloud-agent-ai input.regular-text,
+                    .uapm-cloud-agent-ai input[type="password"],
+                    .uapm-cloud-agent-ai input[type="text"],
+                    .uapm-cloud-agent-ai select,
+                    .uapm-cloud-agent-ai textarea.large-text{width:100%;min-width:0}
+                    .uapm-cloud-agent-ai form[style*="display:flex"]{align-items:stretch!important}
+                    .uapm-cloud-agent-ai form[style*="display:flex"] input[type="search"]{width:100%;min-width:0!important}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table,
+                    .uapm-cloud-agent-ai .uapm-ai-task-table tbody{display:block;width:100%}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table tr{display:block;margin:0 0 12px;padding:8px 12px;border:1px solid #c3c4c7;border-radius:8px;background:#fff}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td{display:flex;gap:10px;align-items:flex-start;width:100%;padding:8px 0;border:0;border-bottom:1px solid #eee;overflow-wrap:anywhere}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:last-child{border-bottom:0}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:before{content:attr(data-label);display:block;flex:0 0 34%;max-width:34%;font-weight:600;color:#50575e}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:nth-child(1):before{content:"ID"}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:nth-child(2):before{content:"Завдання"}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:nth-child(3):before{content:"Сайт"}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:nth-child(4):before{content:"Статус"}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:nth-child(5):before{content:"Поточний крок"}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:nth-child(6):before{content:"Інструменти"}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:nth-child(7):before{content:"Результат / помилка"}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table td:nth-child(8):before{content:"Оновлено"}
+                    .uapm-cloud-agent-ai .uapm-ai-task-table details,
+                    .uapm-cloud-agent-ai .uapm-ai-task-table pre{min-width:0;max-width:100%}
+                }
+            </style>
             <h1>UA Cloud Agent AI</h1>
             <p>Серверний AI-виконавець: завдання обробляються на хостингу через Cron і продовжуються між запусками. Відкрита програма ChatGPT або комп’ютер не потрібні.</p>
             <?php if (!empty($_GET['saved'])) : ?><div class="notice notice-success"><p>Налаштування збережено.</p></div><?php endif; ?>
@@ -190,7 +235,7 @@ final class UAPM_Cloud_Agent_AI {
                         <a class="button" href="<?php echo esc_url(add_query_arg(array_filter(array('page'=>'uapm-cloud-agent-ai','task_search'=>$search)), admin_url('admin.php'))); ?>">Закрити повний перегляд</a>
                     </div>
                 <?php elseif ($view_id) : ?><div class="notice notice-warning"><p>Завдання не знайдено.</p></div><?php endif; ?>
-                <?php if ($tasks) : ?><table class="widefat striped"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Поточний крок</th><th>Інструменти (успішні / помилки)</th><th>Результат / помилка</th><th>Оновлено</th></tr></thead><tbody>
+                <?php if ($tasks) : ?><table class="widefat striped uapm-ai-task-table"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Поточний крок</th><th>Інструменти (успішні / помилки)</th><th>Результат / помилка</th><th>Оновлено</th></tr></thead><tbody>
                 <?php foreach ($tasks as $task) : ?>
                     <?php $status_colors = array('pending'=>'#8c8f94','processing'=>'#2271b1','awaiting_approval'=>'#dba617','completed'=>'#00a32a','failed'=>'#d63638'); $status_color = $status_colors[$task->status] ?? '#8c8f94'; ?>
                     <tr>
