@@ -9,6 +9,7 @@ on:
       - 'includes/embedded/pay-box/class-upb-premium.php'
       - 'includes/embedded/pay-box/class-upb-freemius.php'
       - 'tests/test-domain-license.php'
+      - 'tests/test-paybox-whitelist.php'
       - '.github/workflows/validate-domain-license.yml'
   pull_request:
     branches: [main]
@@ -18,6 +19,7 @@ on:
       - 'includes/embedded/pay-box/class-upb-premium.php'
       - 'includes/embedded/pay-box/class-upb-freemius.php'
       - 'tests/test-domain-license.php'
+      - 'tests/test-paybox-whitelist.php'
       - '.github/workflows/validate-domain-license.yml'
 
 permissions:
@@ -42,5 +44,8 @@ jobs:
           php -l includes/embedded/pay-box/class-upb-premium.php
           php -l includes/embedded/pay-box/class-upb-freemius.php
           php -l tests/test-domain-license.php
+          php -l tests/test-paybox-whitelist.php
       - name: Run domain license regression tests
         run: php tests/test-domain-license.php
+      - name: Run Pay Box whitelist regression tests
+        run: php tests/test-paybox-whitelist.php
