@@ -82,7 +82,8 @@ final class UAPM_Cloud_Agent_AI {
         if (!current_user_can('manage_options')) { return; }
         global $wpdb;
         $s = self::settings();
-        $configured = (class_exists('UAPM_Settings') && trim((string) UAPM_Settings::get_openai_key()) !== '') || !empty($s['api_key']);
+        $configured_key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
+        $configured = (!is_wp_error($configured_key) && trim((string) $configured_key) !== '') || !empty($s['api_key']);
         $search = sanitize_text_field(wp_unslash($_GET['task_search'] ?? ''));
         $view_id = absint($_GET['view_task'] ?? 0);
         $where = '';
@@ -276,7 +277,9 @@ final class UAPM_Cloud_Agent_AI {
         if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
         check_admin_referer('uapm_cloud_agent_ai_submit');
         $s = self::settings();
-        $global_key = class_exists('UAPM_Settings') ? trim((string) UAPM_Settings::get('openai_api_key', '')) : '';
+        $global_key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
+        if (is_wp_error($global_key)) { wp_die(esc_html($global_key->get_error_message()), 500); }
+        $global_key = trim((string) $global_key);
         if ($global_key === '' && empty($s['api_key'])) {
             wp_die('Спочатку додай OpenAI API key у налаштуваннях UA Project Manager або UA Cloud Agent AI.', 400);
         }
@@ -460,7 +463,9 @@ final class UAPM_Cloud_Agent_AI {
 
     private static function call_model($messages) {
         $s = self::settings();
-        $key = class_exists('UAPM_Settings') ? trim((string) UAPM_Settings::get('openai_api_key', '')) : '';
+        $key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
+        if (is_wp_error($key)) { return $key; }
+        $key = trim((string) $key);
         if ($key === '' && !empty($s['api_key'])) { $key = self::decrypt_key($s['api_key']); if (is_wp_error($key)) { return $key; } }
         if ($key === '') { return new WP_Error('uapm_ai_no_key', 'Додай OpenAI API key у Налаштуваннях UA Project Manager або в налаштуваннях UA Cloud Agent AI.'); }
         $body = array(
