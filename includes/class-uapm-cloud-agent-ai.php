@@ -15,6 +15,7 @@ final class UAPM_Cloud_Agent_AI {
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 41);
         add_action('admin_post_uapm_cloud_agent_ai_save', array(__CLASS__, 'save_settings'));
         add_action('admin_post_uapm_cloud_agent_ai_submit', array(__CLASS__, 'submit_admin_task'));
+        add_action('admin_post_uapm_cloud_agent_ai_retry', array(__CLASS__, 'retry_admin_task'));
         add_action('admin_post_uapm_cloud_agent_ai_process_now', array(__CLASS__, 'process_now'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_action('uapm_cloud_agent_queue_tick', array(__CLASS__, 'process_queue'));
@@ -233,7 +234,7 @@ final class UAPM_Cloud_Agent_AI {
                         <a class="button" href="<?php echo esc_url(add_query_arg(array_filter(array('page'=>'uapm-cloud-agent-ai','task_search'=>$search)), admin_url('admin.php'))); ?>">Закрити повний перегляд</a>
                     </div>
                 <?php elseif ($view_id) : ?><div class="notice notice-warning"><p>Завдання не знайдено.</p></div><?php endif; ?>
-                <?php if ($tasks) : ?><table class="widefat striped uapm-ai-task-table"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Поточний крок</th><th>Інструменти (успішні / помилки)</th><th>Результат / помилка</th><th>Оновлено</th></tr></thead><tbody>
+                <?php if ($tasks) : ?><table class="widefat striped uapm-ai-task-table"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Поточний крок</th><th>Інструменти (успішні / помилки)</th><th>Результат / помилка</th><th>Оновлено</th><th>Дія</th></tr></thead><tbody>
                 <?php foreach ($tasks as $task) : ?>
                     <?php $status_colors = array('pending'=>'#8c8f94','processing'=>'#2271b1','awaiting_approval'=>'#dba617','completed'=>'#00a32a','failed'=>'#d63638'); $status_color = $status_colors[$task->status] ?? '#8c8f94'; ?>
                     <tr>
@@ -246,6 +247,7 @@ final class UAPM_Cloud_Agent_AI {
                     <td><?php echo $tool_ok . ' / ' . $tool_failed; ?></td>
                     <td><?php if ($task->error) : ?><span style="color:#b32d2e"><?php echo esc_html($task->error); ?></span><?php elseif ($task->result) : ?><details><summary>Переглянути</summary><pre style="white-space:pre-wrap;max-width:600px"><?php echo esc_html($task->result); ?></pre></details><?php else : ?>—<?php endif; ?></td>
                     <td><?php echo esc_html($task->updated_at); ?></td>
+                    <td><?php if ($task->status === 'failed' && self::is_retry_allowed($task)) : ?><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" onsubmit="return confirm('Створити нове завдання на основі цього? Агент спочатку перевірить поточний стан, щоб не дублювати вже виконані зміни.');" style="margin:0"><?php wp_nonce_field('uapm_cloud_agent_ai_retry_' . (int) $task->id); ?><input type="hidden" name="action" value="uapm_cloud_agent_ai_retry"><input type="hidden" name="task_id" value="<?php echo (int) $task->id; ?>"><button type="submit" class="button button-secondary">Повторити</button></form><?php elseif ($task->status === 'failed') : ?><span title="Це завдання заблоковано від повторного запуску з міркувань безпеки.">Заблоковано</span><?php else : ?>—<?php endif; ?></td>
                 </tr><?php endforeach; ?></tbody></table><?php else : ?><p><?php echo $search !== '' ? 'За цим запитом завдань не знайдено.' : 'Завдань поки немає.'; ?></p><?php endif; ?>
             </div>
         </div>
@@ -312,6 +314,40 @@ final class UAPM_Cloud_Agent_AI {
         if (!$ok) { return new WP_Error('uapm_ai_db', 'Не вдалося зберегти автономне завдання.'); }
         self::dispatch_worker_async();
         return (int) $wpdb->insert_id;
+    }
+
+    /**
+     * Prevent retrying known unsafe legacy tasks and malformed bulk-action requests.
+     */
+    private static function is_retry_allowed($task) {
+        $id = absint($task->id ?? 0);
+        if (in_array($id, array(101, 102), true)) { return false; }
+        $prompt = (string) ($task->prompt ?? '');
+        if (stripos($prompt, 'mailings_launch') !== false || preg_match('/task_id\\s*[:=]\\s*999999/i', $prompt)) { return false; }
+        return ($task->status ?? '') === 'failed';
+    }
+
+    /**
+     * Retry by creating a fresh queue item; preserve the original record for audit.
+     * The new prompt instructs the agent to inspect current state before changing anything.
+     */
+    public static function retry_admin_task() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        $task_id = absint($_POST['task_id'] ?? 0);
+        check_admin_referer('uapm_cloud_agent_ai_retry_' . $task_id);
+        global $wpdb;
+        $task = $wpdb->get_row($wpdb->prepare(
+            'SELECT id,prompt,site_id,status FROM ' . self::table() . ' WHERE id=%d',
+            $task_id
+        ));
+        if (!$task || !self::is_retry_allowed($task)) {
+            wp_die('Це завдання не можна повторити. Перевір його статус і безпеку перед створенням нового.', 400);
+        }
+        $retry_prompt = "Це обережний повтор завдання #" . (int) $task->id . ". Спочатку перевір фактичний поточний стан сайту та визнач, які частини попереднього завдання вже могли бути виконані. Не дублюй створення, публікацію, налаштування або інші зміни, які вже існують. Продовжуй лише невиконані пункти; неоднозначні або потенційно дубльовані зміни не виконуй без окремого підтвердження адміністратора.\n\nПочаткове завдання:\n" . (string) $task->prompt;
+        $new_id = self::insert_task($retry_prompt, (string) $task->site_id);
+        if (is_wp_error($new_id)) { wp_die(esc_html($new_id->get_error_message()), 500); }
+        wp_safe_redirect(add_query_arg(array('queued'=>'1','retried'=>(int)$new_id), admin_url('admin.php?page=uapm-cloud-agent-ai')));
+        exit;
     }
 
     public static function process_now() {
