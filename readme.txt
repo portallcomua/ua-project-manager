@@ -1,3 +1,8 @@
+= 1.2.97 =
+* Fix Pay Box whitelist resolution when duplicate service records share the same plugin slug; explicit email/domain entries are honored across matching license records.
+* Add PHP regression tests for duplicate-service whitelist resolution and run them on PHP 7.4 and 8.3.
+* Keep UA Cloud Agent AI mobile approvals, server-side execution, task progress and offline PWA synchronization intact.
+
 = 1.2.96 =
 * Continue UA Cloud Agent AI server-side execution with multi-round tool calls, protected asynchronous worker dispatch, persisted progress and automatic continuation.
 * Add authenticated REST task creation, status retrieval and administrator approval/rejection for pending write operations, including the companion PWA.
