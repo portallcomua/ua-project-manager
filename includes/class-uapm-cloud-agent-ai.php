@@ -258,6 +258,12 @@ final class UAPM_Cloud_Agent_AI {
         register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\\d+)', array(
             'methods'=>'GET','callback'=>array(__CLASS__,'rest_get_task'),'permission_callback'=>array(__CLASS__,'rest_mobile_auth')
         ));
+        register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\\d+)/approve', array(
+            'methods'=>'POST','callback'=>array(__CLASS__,'rest_approve_task'),'permission_callback'=>array(__CLASS__,'rest_mobile_auth')
+        ));
+        register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\\d+)/reject', array(
+            'methods'=>'POST','callback'=>array(__CLASS__,'rest_reject_task'),'permission_callback'=>array(__CLASS__,'rest_mobile_auth')
+        ));
     }
 
     public static function rest_mobile_auth($request) {
@@ -285,10 +291,67 @@ final class UAPM_Cloud_Agent_AI {
         return rest_ensure_response($rows);
     }
 
+    private static function add_pending_approval(&$row) {
+        if (!is_array($row) || ($row['status'] ?? '') !== 'awaiting_approval') { return; }
+        $state = json_decode((string)($row['state'] ?? ''), true);
+        $child_id = absint($state['approval_task_id'] ?? 0);
+        if (!$child_id) { return; }
+        global $wpdb;
+        $table = $wpdb->prefix . UAPM_Cloud_Agent::TABLE;
+        $child = $wpdb->get_row($wpdb->prepare("SELECT id,task,target,status FROM {$table} WHERE id=%d", $child_id), ARRAY_A);
+        if (!$child) { return; }
+        $payload = json_decode((string)$child['task'], true);
+        $row['pending_approval'] = array(
+            'child_task_id'=>$child_id,
+            'action'=>sanitize_key($payload['action'] ?? ''),
+            'action_label'=>sanitize_key($payload['action'] ?? 'Операція'),
+            'site'=>$child['target'] ?: $row['site_id'],
+            'params'=>is_array($payload['params'] ?? null) ? $payload['params'] : array(),
+            'status'=>$child['status']
+        );
+    }
+
     public static function rest_get_task($request) {
         global $wpdb;
-        $row = $wpdb->get_row($wpdb->prepare('SELECT id,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', absint($request['id'])), ARRAY_A);
-        return $row ? rest_ensure_response($row) : new WP_Error('uapm_ai_not_found', 'Task not found.', array('status'=>404));
+        $row = $wpdb->get_row($wpdb->prepare('SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,state,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', absint($request['id'])), ARRAY_A);
+        if (!$row) { return new WP_Error('uapm_ai_not_found', 'Task not found.', array('status'=>404)); }
+        self::add_pending_approval($row);
+        unset($row['state']);
+        return rest_ensure_response($row);
+    }
+
+    public static function rest_approve_task($request) {
+        return self::resolve_pending_approval(absint($request['id']), true);
+    }
+
+    public static function rest_reject_task($request) {
+        return self::resolve_pending_approval(absint($request['id']), false);
+    }
+
+    private static function resolve_pending_approval($id, $approve) {
+        global $wpdb;
+        $ai = $wpdb->get_row($wpdb->prepare('SELECT id,status,state FROM ' . self::table() . ' WHERE id=%d', $id), ARRAY_A);
+        if (!$ai || $ai['status'] !== 'awaiting_approval') {
+            return new WP_Error('uapm_ai_approval_state', 'Завдання не очікує підтвердження.', array('status'=>409));
+        }
+        $state = json_decode((string)$ai['state'], true);
+        $child_id = absint($state['approval_task_id'] ?? 0);
+        if (!$child_id) { return new WP_Error('uapm_ai_approval_missing', 'Не знайдено дочірнє завдання для підтвердження.', array('status'=>409)); }
+        $child_table = $wpdb->prefix . UAPM_Cloud_Agent::TABLE;
+        $child = $wpdb->get_row($wpdb->prepare("SELECT id,status FROM {$child_table} WHERE id=%d", $child_id));
+        if (!$child || $child->status !== 'awaiting_approval') {
+            return new WP_Error('uapm_ai_approval_state', 'Дочірнє завдання вже оброблено або не очікує підтвердження.', array('status'=>409));
+        }
+        if ($approve) {
+            $settings = get_option(UAPM_Cloud_Agent::OPTION, array());
+            $user_id = get_current_user_id() ?: absint($settings['token_user_id'] ?? 0);
+            $wpdb->update($child_table, array('status'=>'pending','approved_by'=>$user_id,'updated_at'=>current_time('mysql')), array('id'=>$child_id,'status'=>'awaiting_approval'), array('%s','%d','%s'), array('%d','%s'));
+        } else {
+            $wpdb->update($child_table, array('status'=>'rejected','updated_at'=>current_time('mysql')), array('id'=>$child_id,'status'=>'awaiting_approval'), array('%s','%s'), array('%d','%s'));
+        }
+        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
+        if (!defined('DOING_CRON') && function_exists('spawn_cron')) { spawn_cron(time()); }
+        return rest_ensure_response(array('ok'=>true,'task_id'=>$id,'child_task_id'=>$child_id,'status'=>$approve ? 'approved' : 'rejected'));
     }
 
     private static function ai_tools() {
