@@ -517,7 +517,7 @@ final class UAPM_Cloud_Agent_AI {
      * that already contain tool activity, avoiding duplicate write operations.
      */
     private static function reconcile_legacy_task_evidence() {
-        $migration = 'uapm_cloud_agent_ai_evidence_migration_1299';
+        $migration = 'uapm_cloud_agent_ai_evidence_migration_12103';
         if (get_option($migration)) { return; }
         global $wpdb;
         $table = self::table();
