@@ -512,7 +512,49 @@ final class UAPM_Cloud_Agent_AI {
         return $tools;
     }
 
+    /**
+     * Keep persisted conversations below a conservative context budget.
+     * Tool outputs are evidence, but old raw payloads must not grow without bound.
+     */
+    private static function bound_context($messages) {
+        if (!is_array($messages) || count($messages) < 3) { return $messages; }
+        $system = isset($messages[0]) && ($messages[0]['role'] ?? '') === 'system' ? $messages[0] : array('role'=>'system','content'=>'Ти — автономний WordPress-адміністратор UA Cloud Agent.');
+        $user = null;
+        foreach ($messages as $item) {
+            if (is_array($item) && ($item['role'] ?? '') === 'user') { $user = $item; break; }
+        }
+        if (!$user) { return array($system, ...array_slice($messages, -12)); }
+        $total = 0;
+        foreach ($messages as $item) { $total += strlen(wp_json_encode($item)); }
+        if (count($messages) <= 24 && $total <= 60000) { return $messages; }
+
+        $tail_start = max(2, count($messages) - 18);
+        // Never begin a retained tail with a tool result whose assistant tool-call was discarded.
+        while ($tail_start < count($messages) && ($messages[$tail_start]['role'] ?? '') === 'tool') { $tail_start++; }
+        $tail = array_slice($messages, $tail_start);
+        $evidence = array();
+        foreach (array_slice($messages, 2, max(0, $tail_start - 2)) as $item) {
+            if (!is_array($item) || ($item['role'] ?? '') !== 'tool') { continue; }
+            $content = (string) ($item['content'] ?? '');
+            $evidence[] = substr($content, 0, 700);
+        }
+        $digest = "Стисла пам’ять попередніх кроків (старі повні відповіді інструментів скорочено для контролю контексту):\n" . implode("\n---\n", array_slice($evidence, -8));
+        if (strlen($digest) > 7000) { $digest = substr($digest, -7000); }
+        $system['content'] = (string) ($system['content'] ?? '') . "\n\n" . $digest;
+        $bounded = array($system, $user);
+        foreach ($tail as $item) {
+            if (!is_array($item)) { continue; }
+            if (($item['role'] ?? '') === 'tool' && strlen((string)($item['content'] ?? '')) > 12000) {
+                $item['content'] = substr((string)$item['content'], 0, 12000) . ' [скорочено: надто великий результат інструмента]';
+            }
+            $bounded[] = $item;
+        }
+        while (count($bounded) > 24) { array_splice($bounded, 2, 1); }
+        return $bounded;
+    }
+
     private static function call_model($messages) {
+        $messages = self::bound_context($messages);
         $s = self::settings();
         $key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
         if (is_wp_error($key)) { return $key; }
@@ -776,8 +818,11 @@ final class UAPM_Cloud_Agent_AI {
                 } else {
                     $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
                 }
-                $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode($output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                $tool_json = wp_json_encode($output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if (strlen((string)$tool_json) > 12000) { $tool_json = substr((string)$tool_json, 0, 12000) . ' [результат скорочено для захисту контексту]'; }
+                $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>$tool_json);
             }
+            $state['messages'] = self::bound_context($state['messages']);
             $wpdb->update($table, array('state'=>wp_json_encode($state),'attempts'=>0,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
         }
         $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Збережено стан; продовжу наступним запуском','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
