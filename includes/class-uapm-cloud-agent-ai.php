@@ -82,7 +82,7 @@ final class UAPM_Cloud_Agent_AI {
         if (!current_user_can('manage_options')) { return; }
         global $wpdb;
         $s = self::settings();
-        $configured = (class_exists('UAPM_Settings') && trim((string) UAPM_Settings::get('openai_api_key', '')) !== '') || !empty($s['api_key']);
+        $configured = (class_exists('UAPM_Settings') && trim((string) UAPM_Settings::get_openai_key()) !== '') || !empty($s['api_key']);
         $search = sanitize_text_field(wp_unslash($_GET['task_search'] ?? ''));
         $view_id = absint($_GET['view_task'] ?? 0);
         $where = '';
