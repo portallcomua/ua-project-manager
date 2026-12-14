@@ -1,3 +1,7 @@
+= 1.2.98 =
+* Fix scheduled UA Cloud Agent AI worker retries and continuation by registering the legacy cron hook used by queued retry events.
+* Keep the Pay Box duplicate-service whitelist fix from 1.2.97.
+
 = 1.2.97 =
 * Fix Pay Box whitelist resolution when duplicate service records share the same plugin slug; explicit email/domain entries are honored across matching license records.
 * Add PHP regression tests for duplicate-service whitelist resolution and run them on PHP 7.4 and 8.3.
