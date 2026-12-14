@@ -113,18 +113,8 @@ final class UAPM_Task_Sync {
     }
 
     public static function register_routes() {
-        register_rest_route(self::REST_NAMESPACE, '/tasks', array(
-            array(
-                'methods' => WP_REST_Server::READABLE,
-                'callback' => array(__CLASS__, 'list_tasks'),
-                'permission_callback' => array(__CLASS__, 'permissions'),
-            ),
-            array(
-                'methods' => WP_REST_Server::CREATABLE,
-                'callback' => array(__CLASS__, 'save_task'),
-                'permission_callback' => array(__CLASS__, 'permissions'),
-            ),
-        ));
+        // Collection GET/POST remains registered once by UAPM_REST_API for legacy compatibility.
+        // UUID-specific PUT/DELETE endpoints below stay owned by this revision-aware module.
 
         register_rest_route(self::REST_NAMESPACE, '/tasks/(?P<uuid>[a-fA-F0-9-]{36})', array(
             array(
