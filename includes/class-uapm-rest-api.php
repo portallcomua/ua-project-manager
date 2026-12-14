@@ -575,7 +575,24 @@ final class UAPM_REST_API {
     }
 
     public static function mobile_sync_get($request) {
-        return rest_ensure_response(self::mobile_snapshot());
+        $snapshot = self::mobile_snapshot();
+        $since = sanitize_text_field((string) $request->get_param('since'));
+        if ($since !== '') {
+            $timestamp = strtotime($since);
+            if ($timestamp) {
+                $cutoff = wp_date('Y-m-d H:i:s', $timestamp);
+                foreach ($snapshot as $key => $items) {
+                    if (!is_array($items) || !$items || !isset($items[0]) || !is_array($items[0])) { continue; }
+                    $snapshot[$key] = array_values(array_filter($items, function($item) use ($cutoff) {
+                        if (empty($item['updated_at'])) { return false; }
+                        return (string) $item['updated_at'] >= $cutoff;
+                    }));
+                }
+                $snapshot['delta'] = true;
+                $snapshot['since'] = $since;
+            }
+        }
+        return rest_ensure_response($snapshot);
     }
 
     public static function mobile_sync_post($request) {
@@ -658,7 +675,28 @@ final class UAPM_REST_API {
                     'updated_at' => $now,
                 );
                 if ($existing) {
-                    $fields['revision'] = ((int) ($existing['revision'] ?? 1)) + 1;
+                    $server_revision = max(1, (int) ($existing['revision'] ?? 1));
+                    if (array_key_exists('revision', $t) && absint($t['revision']) < $server_revision) {
+                        $conflicts[] = array(
+                            'source'=>'tasks',
+                            'uuid'=>$uuid,
+                            'server_revision'=>$server_revision,
+                            'server_task'=>array(
+                                'id'=>(int)$existing['id'],
+                                'uuid'=>(string)($existing['task_uuid'] ?? $uuid),
+                                'title'=>(string)($existing['title'] ?? ''),
+                                'description'=>(string)($existing['description'] ?? ''),
+                                'notes'=>(string)($existing['notes'] ?? ''),
+                                'executor'=>(string)($existing['executor'] ?? ''),
+                                'status'=>(string)($existing['status'] ?? 'pending'),
+                                'priority'=>(string)($existing['priority'] ?? 'normal'),
+                                'revision'=>$server_revision,
+                                'updated_at'=>(string)($existing['updated_at'] ?? ''),
+                            ),
+                        );
+                        continue;
+                    }
+                    $fields['revision'] = $server_revision + 1;
                     $wpdb->update($tasks_table, $fields, array('id' => (int) $existing['id']));
                     $applied++;
                 } else {
