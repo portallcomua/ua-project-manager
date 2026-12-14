@@ -286,23 +286,56 @@ class UPB_Freemius {
 		if ( ! $svc ) {
 			return false;
 		}
-		$email = strtolower( sanitize_email( (string) $email ) );
-		if ( '' !== $email && ! empty( $svc['whitelist_emails'] ) ) {
-			$list = preg_split( '/[\r\n,;\s]+/', strtolower( (string) $svc['whitelist_emails'] ) );
-			if ( in_array( $email, array_filter( array_map( 'trim', (array) $list ) ), true ) ) {
-				return true;
+
+		// A project can have legacy duplicate Pay Box records with the same slug.
+		// Resolve explicit whitelist entries across those records so the selected
+		// payment-config record does not hide a whitelist saved on its duplicate.
+		$matching_services = array( $svc );
+		$service_slug = strtolower( trim( (string) ( $svc['slug'] ?? '' ) ) );
+		if ( '' !== $service_slug ) {
+			foreach ( UPB_Services::all() as $candidate_id => $candidate ) {
+				if ( (int) $candidate_id === (int) $service_id || ! is_array( $candidate ) ) {
+					continue;
+				}
+				if ( strtolower( trim( (string) ( $candidate['slug'] ?? '' ) ) ) !== $service_slug ) {
+					continue;
+				}
+				if ( 'advertising' === ( $candidate['service_type'] ?? 'license' ) ) {
+					continue;
+				}
+				$matching_services[] = $candidate;
 			}
 		}
-		$domain = self::normalize_domain( $domain );
-		if ( '' !== $domain && ! empty( $svc['whitelist_domains'] ) ) {
-			$list = preg_split( '/[\r\n,;\s]+/', strtolower( (string) $svc['whitelist_domains'] ) );
-			foreach ( (array) $list as $item ) {
-				$clean = self::normalize_domain( $item );
-				if ( '' !== $clean && $clean === $domain ) {
+
+		$email = strtolower( sanitize_email( (string) $email ) );
+		if ( '' !== $email ) {
+			foreach ( $matching_services as $candidate ) {
+				if ( empty( $candidate['whitelist_emails'] ) ) {
+					continue;
+				}
+				$list = preg_split( '/[\\r\\n,;\\s]+/', strtolower( (string) $candidate['whitelist_emails'] ) );
+				if ( in_array( $email, array_filter( array_map( 'trim', (array) $list ) ), true ) ) {
 					return true;
 				}
 			}
 		}
+
+		$domain = self::normalize_domain( $domain );
+		if ( '' !== $domain ) {
+			foreach ( $matching_services as $candidate ) {
+				if ( empty( $candidate['whitelist_domains'] ) ) {
+					continue;
+				}
+				$list = preg_split( '/[\\r\\n,;\\s]+/', strtolower( (string) $candidate['whitelist_domains'] ) );
+				foreach ( (array) $list as $item ) {
+					$clean = self::normalize_domain( $item );
+					if ( '' !== $clean && $clean === $domain ) {
+						return true;
+					}
+				}
+			}
+		}
+
 		return false;
 	}
 
