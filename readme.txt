@@ -1,3 +1,8 @@
+= 1.2.109 =
+* Fix the GitHub Releases updater so opening the WordPress Plugins screen bypasses the core 12-hour update-check throttle after the five-minute refresh window.
+* Clear the cached GitHub release response before the forced check so newly published releases are discovered.
+* Preserve the native WordPress one-click Update now installation flow.
+
 = 1.2.108 =
 * Send Telegram and Firebase push alerts when UA Cloud Agent write operations are waiting for administrator approval.
 * Include the task number, requested action, target site and admin approval link in notification messages.
