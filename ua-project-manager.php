@@ -20,11 +20,11 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.2.92'); // Fix AI schema serialization and refresh GitHub updates on Plugins screen.
+    define('UAPM_VERSION', '1.2.93'); // Fix AI schema serialization and refresh GitHub updates on Plugins screen.
 }
 
 if (!defined('UAPM_DB_VERSION')) {
-    define('UAPM_DB_VERSION', '1.5.0');
+    define('UAPM_DB_VERSION', '1.6.0');
 }
 
 if (!defined('UAPM_FILE')) {
@@ -159,7 +159,6 @@ final class UAPM_Plugin {
             'class-uapm-pro.php',
             'class-uapm-cloud-agent.php',
             'class-uapm-cloud-agent-mcp.php',
-            'class-uapm-cloud-agent-ai.php',
             'class-uapm-cloud-agent-ai.php',
         );
 
