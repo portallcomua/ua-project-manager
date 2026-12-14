@@ -15,6 +15,7 @@ class UPB_SMS {
         add_action('uapm_payment_request_created', array(__CLASS__, 'on_konvert_payment'), 10, 2);
         add_action('uapm_freemius_payment_received', array(__CLASS__, 'on_freemius_payment'), 10, 8);
         add_action('uapm_cloud_agent_approval_required', array(__CLASS__, 'on_cloud_agent_approval'), 10, 3);
+        add_action('admin_post_uapm_test_telegram', array(__CLASS__, 'handle_telegram_test'));
     }
 
     private static function settings() {
@@ -75,6 +76,9 @@ class UPB_SMS {
         <tr>
             <th scope="row">Telegram-сповіщення про оплати</th>
             <td>
+                <?php if (isset($_GET['uapm_tg_test'])) : $test_status = sanitize_key(wp_unslash($_GET['uapm_tg_test'])); $test_code = isset($_GET['uapm_tg_code']) ? absint($_GET['uapm_tg_code']) : 0; $test_detail = isset($_GET['uapm_tg_detail']) ? sanitize_text_field(wp_unslash($_GET['uapm_tg_detail'])) : ''; ?>
+                <div class="notice notice-<?php echo $test_status === 'success' ? 'success' : 'error'; ?> inline"><p><strong><?php echo $test_status === 'success' ? 'Telegram: повідомлення доставлено.' : 'Telegram: не вдалося надіслати тест.'; ?></strong> <?php echo $test_code ? 'HTTP ' . esc_html((string) $test_code) . '. ' : ''; ?><?php echo esc_html($test_detail); ?></p></div>
+                <?php endif; ?>
                 <label><input type="checkbox" name="opt[tg_enabled]" value="1" <?php checked((bool) get_option('uapm_tg_enabled', 0)); ?>> Увімкнути Telegram</label>
                 <p class="description">Безкоштовні push-повідомлення у Telegram навіть коли UA Project Manager закритий. Працює для заявок Privat Konvert, підтверджених Freemius-оплат і запитів UA Cloud Agent, що очікують підтвердження.</p>
                 <p><label for="upb-tg-token">Токен Telegram-бота</label><br>
@@ -82,6 +86,7 @@ class UPB_SMS {
                 <p><label for="upb-tg-chats">Chat ID (1–3, кожен з нового рядка або через кому)</label><br>
                 <textarea id="upb-tg-chats" name="opt[tg_chat_ids]" rows="3" class="regular-text code" placeholder="123456789&#10;-1001234567890"><?php echo esc_textarea(implode("\\n", self::telegram_chat_ids())); ?></textarea></p>
                 <p class="description">Створіть бота через @BotFather, відкрийте його в Telegram і натисніть Start. Для групи додайте бота та вкажіть її числовий Chat ID. Токен зберігається лише на сервері.</p>
+                <p><a class="button button-secondary" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uapm_test_telegram'), 'uapm_test_telegram')); ?>">Надіслати тест Telegram</a></p>
             </td>
         </tr>
         <?php
@@ -229,6 +234,75 @@ class UPB_SMS {
                 'sms' => array('text' => $text),
             )),
         ));
+    }
+
+    /** Send a safe diagnostic message using the currently saved Telegram settings. */
+    public static function handle_telegram_test() {
+        if (!current_user_can('manage_options')) {
+            wp_die('Недостатньо прав для цієї дії.', 403);
+        }
+        check_admin_referer('uapm_test_telegram');
+
+        $status = 'error';
+        $code = 0;
+        $detail = '';
+        $token = trim((string) get_option('uapm_tg_bot_token', ''));
+        $chats = self::telegram_chat_ids();
+
+        if (!get_option('uapm_tg_enabled', 0)) {
+            $detail = 'Telegram вимкнено в налаштуваннях.';
+        } elseif ($token === '') {
+            $detail = 'Токен бота не збережений.';
+        } elseif (empty($chats)) {
+            $detail = 'Не вказано коректний числовий Chat ID.';
+        } else {
+            $all_sent = true;
+            foreach ($chats as $chat_id) {
+                $response = wp_remote_post('https://api.telegram.org/bot' . $token . '/sendMessage', array(
+                    'timeout' => 15,
+                    'blocking' => true,
+                    'headers' => array('Content-Type' => 'application/x-www-form-urlencoded; charset=utf-8'),
+                    'body' => array(
+                        'chat_id' => $chat_id,
+                        'text' => 'Тест UA Project Manager: Telegram-сповіщення працюють.',
+                        'disable_web_page_preview' => 1,
+                    ),
+                ));
+
+                if (is_wp_error($response)) {
+                    $all_sent = false;
+                    $detail = $response->get_error_message();
+                    continue;
+                }
+
+                $code = (int) wp_remote_retrieve_response_code($response);
+                $body = json_decode((string) wp_remote_retrieve_body($response), true);
+                if ($code < 200 || $code >= 300 || !is_array($body) || empty($body['ok'])) {
+                    $all_sent = false;
+                    $detail = is_array($body)
+                        ? sanitize_text_field($body['description'] ?? 'Telegram API повернув помилку.')
+                        : 'Некоректна відповідь Telegram API.';
+                }
+            }
+
+            if ($all_sent) {
+                $status = 'success';
+                $detail = 'Telegram API підтвердив доставку для всіх вказаних Chat ID.';
+            }
+        }
+
+        $redirect = wp_get_referer();
+        if (!$redirect) {
+            $redirect = admin_url('admin.php?page=uapm-pay-box');
+        }
+        $redirect = wp_validate_redirect($redirect, admin_url());
+        $redirect = add_query_arg(array(
+            'uapm_tg_test' => $status,
+            'uapm_tg_code' => $code,
+            'uapm_tg_detail' => $detail,
+        ), $redirect);
+        wp_safe_redirect($redirect);
+        exit;
     }
 
     /** Send a Telegram alert when a Cloud Agent task is waiting for administrator approval. */
