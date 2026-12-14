@@ -50,6 +50,9 @@ final class UAPM_Installer {
         if (class_exists('UAPM_Task_Sync') && is_callable(array('UAPM_Task_Sync', 'upgrade_schema'))) {
             UAPM_Task_Sync::upgrade_schema();
         }
+        if (class_exists('UAPM_PRO_Core') && is_callable(array('UAPM_PRO_Core', 'activate'))) {
+            UAPM_PRO_Core::activate();
+        }
         if (class_exists('UAPM_Cloud_Agent')) {
             update_option('uapm_cloud_agent_schema', '3', false);
         }
