@@ -259,7 +259,7 @@ final class UAPM_Cloud_Agent_AI {
             'state'=>wp_json_encode(array('messages'=>array(
                 array('role'=>'system','content'=>'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй конкретне завдання користувача на вибраному сайті. Спочатку визнач, які саме факти та інструменти потрібні для цього завдання; не запускай повний аудит без потреби. Для читання використовуй доступні read-only інструменти. Перед будь-якою зміною перевір ціль, поточний стан і доступність потрібного інструмента. Не вигадуй дані, результати чи виконані дії. Якщо інструмент повернув помилку — зафіксуй її та, коли безпечно, спробуй альтернативу. Видалення, зміна стану плагінів, запуск розсилок, фінансові операції та GitHub-запис є критичними: викликай їх лише за прямою вказівкою користувача, і тільки через інструменти, що ставлять окрему дію на підтвердження адміністратора. Ніколи не змінюй секрети, паролі або облікові дані. У фіналі дай українською структурований звіт: що перевірено, що реально змінено, що заблоковано або не вдалося, і чим підтверджено результат.') ,
                 array('role'=>'user','content'=>$prompt)
-            ), 'tool_rounds'=>0)),
+            ), 'tool_rounds'=>0,'successful_tool_calls'=>0,'failed_tool_calls'=>0)),
             'created_at'=>$now, 'updated_at'=>$now
         ), array('%d','%s','%s','%s','%s','%s','%s','%s','%s'));
         if (!$ok) { return new WP_Error('uapm_ai_db', 'Не вдалося зберегти автономне завдання.'); }
@@ -561,7 +561,27 @@ final class UAPM_Cloud_Agent_AI {
             if (empty($message['tool_calls']) || !is_array($message['tool_calls'])) {
                 $answer = (string) ($message['content'] ?? '');
                 if ($answer === '') { $answer = 'AI не повернув текстового результату.'; }
-                $wpdb->update($table, array('status'=>'completed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'progress_note'=>'Завдання завершено','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                $successful_tool_calls = absint($state['successful_tool_calls'] ?? 0);
+                if ($successful_tool_calls < 1) {
+                    $failure = 'Завдання не зараховано як виконане: AI сформував відповідь без жодного успішного виклику інструмента та без підтвердженого результату на сайті.';
+                    $wpdb->update($table, array(
+                        'status'=>'failed',
+                        'state'=>wp_json_encode($state),
+                        'result'=>$answer,
+                        'error'=>$failure,
+                        'progress_note'=>'Немає підтвердженого виконання',
+                        'updated_at'=>current_time('mysql')
+                    ), array('id'=>(int)$row->id));
+                } else {
+                    $wpdb->update($table, array(
+                        'status'=>'completed',
+                        'state'=>wp_json_encode($state),
+                        'result'=>$answer,
+                        'error'=>null,
+                        'progress_note'=>'Завершено: успішних викликів інструментів ' . $successful_tool_calls,
+                        'updated_at'=>current_time('mysql')
+                    ), array('id'=>(int)$row->id));
+                }
                 delete_transient('uapm_cloud_agent_ai_worker_lock');
                 return;
             }
@@ -579,6 +599,11 @@ final class UAPM_Cloud_Agent_AI {
                 $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': виконую ' . $name,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 $result = self::run_tool($name, $args, (string)$row->site_id, (int)$row->user_id);
                 $output = is_wp_error($result) ? array('error'=>$result->get_error_message()) : $result;
+                if (is_wp_error($result) || (is_array($output) && array_key_exists('error', $output))) {
+                    $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
+                } else {
+                    $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
+                }
                 if (is_array($output) && !empty($output['approval_required']) && !empty($output['task_id'])) {
                     $state['approval_task_id'] = absint($output['task_id']);
                     $state['approval_call_id'] = $call_id;
