@@ -1,3 +1,6 @@
+= 1.2.111 =
+* Add a secure administrator-only Telegram test action in Pay Box settings, with synchronous Telegram API delivery verification and visible error feedback.
+
 = 1.2.110 =
 * Fire the Telegram approval notification hook for write tasks submitted through the authenticated REST task endpoint, matching the MCP task-creation path.
 * Wait for Telegram's API response, record delivery failures in the PHP error log, and allow failed notifications to be retried instead of marking them sent.
