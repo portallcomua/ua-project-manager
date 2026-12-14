@@ -20,6 +20,10 @@ namespace UAPM\PayBox {
         public static function get($id) {
             return array('slug' => 'ua-admin-menu', 'whitelist_emails' => '', 'whitelist_domains' => '');
         }
+
+        public static function all() {
+            return array();
+        }
     }
 }
 
