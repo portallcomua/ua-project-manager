@@ -6,9 +6,6 @@ if (!defined('ABSPATH')) {
 class UAPM_Mailings {
 
     public static function init() {
-        if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
-            self::install_schema();
-        }
 
         // Upgrade only this module's progress column on existing installations.
         global $wpdb;
