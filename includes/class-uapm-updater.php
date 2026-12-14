@@ -62,10 +62,23 @@ class UAPM_Updater {
             ? (int) $transient->last_checked
             : 0;
 
-        // Do not force a remote check on every page refresh.
+        // Refresh at most once every five minutes, but actually bypass core's
+        // 12-hour wp_update_plugins() throttle when this window has elapsed.
         if ($last_checked && (time() - $last_checked) < 300) {
             return;
         }
+
+        // Keep WordPress's checked plugin versions and existing response data,
+        // but reset last_checked so core performs a real remote update check.
+        if (!is_object($transient)) {
+            $transient = new stdClass();
+        }
+        $transient->last_checked = 0;
+        set_site_transient('update_plugins', $transient);
+
+        // Do not let a stale GitHub release response hide a newly published tag.
+        self::$cache = array();
+        delete_transient(self::CACHE_KEY . '_' . md5(self::REPOSITORY));
 
         wp_update_plugins();
     }
