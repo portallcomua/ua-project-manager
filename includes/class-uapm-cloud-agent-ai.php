@@ -671,9 +671,9 @@ final class UAPM_Cloud_Agent_AI {
                 $answer = (string) ($message['content'] ?? '');
                 if ($answer === '') { $answer = 'AI не повернув текстового результату.'; }
                 $successful_tool_calls = absint($state['successful_tool_calls'] ?? 0);
-                $verified_marker = preg_match('/(?:^|\\R)UAPM_TASK_COMPLETE\\s*$/', $answer) === 1;
+                $verified_marker = preg_match('/(?:^|\R)UAPM_TASK_COMPLETE\s*$/', $answer) === 1;
                 if ($verified_marker) {
-                    $answer = preg_replace('/(?:\\r?\\n)?UAPM_TASK_COMPLETE\\s*$/', '', $answer);
+                    $answer = preg_replace('/(?:\r?\n)?UAPM_TASK_COMPLETE\s*$/', '', $answer);
                 }
                 $answer = trim($answer);
                 if ($successful_tool_calls < 1 || !$verified_marker) {
