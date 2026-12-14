@@ -6,9 +6,6 @@ final class UAPM_PRO_Core {
     const OPTION = 'uapp_settings';
 
     public static function init() {
-        if (!self::table_exists(self::META_TABLE)) {
-            self::activate();
-        }
         // All project tools are rendered inside the existing UA Project Manager screens; no PRO menu is registered.
         add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('admin_post_uapp_save_project', array(__CLASS__, 'save_project'));
