@@ -16,8 +16,6 @@ if (!class_exists('UAPM_Settings')) {
         const OPTION_NAME = 'uapm_settings';
 
         public static function init() {
-            add_filter('wp_mail_from', array(__CLASS__, 'filter_mail_from'), 100);
-            add_filter('wp_mail_from_name', array(__CLASS__, 'filter_mail_from_name'), 100);
             add_action('admin_init', array(__CLASS__, 'register_settings'));
             add_action('admin_post_uapm_test_openai_key', array(__CLASS__, 'test_openai_key'));
             add_action('admin_post_uapm_test_mailing_email', array(__CLASS__, 'test_mailing_email'));
@@ -62,20 +60,48 @@ if (!class_exists('UAPM_Settings')) {
             }
 
             $settings = wp_parse_args($saved, self::defaults());
-            // Migrate the previously shipped invalid default to a supported Responses API model.
-            if (!in_array($settings['openai_model'], array('gpt-4o-mini', 'gpt-4o'), true)) {
-                $settings['openai_model'] = 'gpt-4o-mini';
-            }
             return $settings;
         }
 
-        public static function get($key, $default = null) {
-            $settings = self::get_all();
+        private static function openai_key_material() {
+            return hash('sha256', wp_salt('auth') . wp_salt('secure_auth') . 'uapm-openai-settings', true);
+        }
 
-            if (array_key_exists($key, $settings)) {
-                return $settings[$key];
+        private static function encrypt_openai_key($plain) {
+            if (!function_exists('openssl_encrypt')) { return new WP_Error('uapm_openai_crypto', 'OpenSSL недоступний для шифрування API-ключа.'); }
+            $iv = random_bytes(12);
+            $tag = '';
+            $cipher = openssl_encrypt((string) $plain, 'aes-256-gcm', self::openai_key_material(), OPENSSL_RAW_DATA, $iv, $tag);
+            if ($cipher === false || strlen($tag) !== 16) { return new WP_Error('uapm_openai_crypto', 'Не вдалося зашифрувати OpenAI API key.'); }
+            return 'enc:v1:' . base64_encode($iv . $tag . $cipher);
+        }
+
+        public static function get_openai_key() {
+            $saved = get_option(self::OPTION_NAME, array());
+            $value = is_array($saved) ? trim((string) ($saved['openai_api_key'] ?? '')) : '';
+            if ($value === '') { return ''; }
+            if (strpos($value, 'enc:v1:') !== 0) {
+                $encrypted = self::encrypt_openai_key($value);
+                if (!is_wp_error($encrypted)) {
+                    $saved['openai_api_key'] = $encrypted;
+                    update_option(self::OPTION_NAME, $saved, false);
+                }
+                return $value;
             }
+            if (!function_exists('openssl_decrypt')) { return new WP_Error('uapm_openai_crypto', 'OpenSSL недоступний для розшифрування API-ключа.'); }
+            $raw = base64_decode(substr($value, 7), true);
+            if ($raw === false || strlen($raw) < 29) { return new WP_Error('uapm_openai_crypto', 'Збережений OpenAI API key пошкоджений.'); }
+            $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', self::openai_key_material(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+            return $plain === false ? new WP_Error('uapm_openai_crypto', 'Не вдалося розшифрувати OpenAI API key. Перевір salts WordPress.') : $plain;
+        }
 
+        public static function get($key, $default = null) {
+            if ($key === 'openai_api_key') {
+                $value = self::get_openai_key();
+                return is_wp_error($value) ? $default : $value;
+            }
+            $settings = self::get_all();
+            if (array_key_exists($key, $settings)) { return $settings[$key]; }
             return $default;
         }
 
@@ -127,9 +153,14 @@ if (!class_exists('UAPM_Settings')) {
             $output['mail_hourly_limit'] = min(500, max(1, absint($input['mail_hourly_limit'] ?? $defaults['mail_hourly_limit'])));
             $output['mail_daily_limit'] = min(5000, max(1, absint($input['mail_daily_limit'] ?? $defaults['mail_daily_limit'])));
             $saved_settings = get_option(self::OPTION_NAME, array());
-            $output['openai_api_key'] = !empty($input['openai_api_key']) ? sanitize_text_field($input['openai_api_key']) : (isset($saved_settings['openai_api_key']) ? $saved_settings['openai_api_key'] : '');
+            if (!empty($input['openai_api_key'])) {
+                $encrypted_key = self::encrypt_openai_key(sanitize_text_field($input['openai_api_key']));
+                $output['openai_api_key'] = is_wp_error($encrypted_key) ? (isset($saved_settings['openai_api_key']) ? $saved_settings['openai_api_key'] : '') : $encrypted_key;
+            } else {
+                $output['openai_api_key'] = isset($saved_settings['openai_api_key']) ? $saved_settings['openai_api_key'] : '';
+            }
             $requested_model = isset($input['openai_model']) ? sanitize_text_field($input['openai_model']) : $defaults['openai_model'];
-            $output['openai_model'] = in_array($requested_model, array('gpt-4o-mini', 'gpt-4o'), true) ? $requested_model : $defaults['openai_model'];
+            $output['openai_model'] = $requested_model !== '' ? substr($requested_model, 0, 100) : $defaults['openai_model'];
 
             if (!is_email($output['admin_email'])) {
                 $output['admin_email'] = $defaults['admin_email'];
