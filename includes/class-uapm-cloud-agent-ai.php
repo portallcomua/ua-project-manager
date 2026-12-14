@@ -260,8 +260,7 @@ final class UAPM_Cloud_Agent_AI {
             'created_at'=>$now, 'updated_at'=>$now
         ), array('%d','%s','%s','%s','%s','%s','%s','%s','%s'));
         if (!$ok) { return new WP_Error('uapm_ai_db', 'Не вдалося зберегти автономне завдання.'); }
-        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
-        if (!defined('DOING_CRON') && function_exists('spawn_cron')) { spawn_cron(time()); }
+        self::dispatch_worker_async();
         return (int) $wpdb->insert_id;
     }
 
@@ -304,6 +303,39 @@ final class UAPM_Cloud_Agent_AI {
         register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\\d+)/reject', array(
             'methods'=>'POST','callback'=>array(__CLASS__,'rest_reject_task'),'permission_callback'=>array(__CLASS__,'rest_mobile_auth')
         ));
+        register_rest_route('uapm-cloud-agent/v1', '/ai/worker/tick', array(
+            'methods'=>'POST','callback'=>array(__CLASS__,'rest_worker_tick'),'permission_callback'=>array(__CLASS__,'rest_worker_auth')
+        ));
+    }
+
+    public static function dispatch_worker_async() {
+        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
+        if (!defined('DOING_CRON') || !DOING_CRON) {
+            $token = wp_generate_password(64, false, false);
+            set_transient('uapm_ai_worker_tick_' . hash('sha256', $token), 1, 60);
+            wp_remote_post(rest_url('uapm-cloud-agent/v1/ai/worker/tick'), array(
+                'timeout'=>0.5,
+                'blocking'=>false,
+                'redirection'=>0,
+                'sslverify'=>true,
+                'headers'=>array('X-UAPM-AI-Tick'=>$token, 'Accept'=>'application/json')
+            ));
+            if (function_exists('spawn_cron')) { spawn_cron(time()); }
+        }
+    }
+
+    public static function rest_worker_auth($request) {
+        $token = (string) $request->get_header('x-uapm-ai-tick');
+        if ($token === '' || !get_transient('uapm_ai_worker_tick_' . hash('sha256', $token))) {
+            return new WP_Error('uapm_ai_worker_unauthorized', 'Unauthorized worker tick.', array('status'=>401));
+        }
+        delete_transient('uapm_ai_worker_tick_' . hash('sha256', $token));
+        return true;
+    }
+
+    public static function rest_worker_tick($request) {
+        self::process_queue();
+        return rest_ensure_response(array('ok'=>true,'worker'=>'UA Cloud Agent AI'));
     }
 
     public static function rest_mobile_auth($request) {
@@ -394,8 +426,7 @@ final class UAPM_Cloud_Agent_AI {
         } else {
             $wpdb->update($child_table, array('status'=>'rejected','updated_at'=>current_time('mysql')), array('id'=>$child_id,'status'=>'awaiting_approval'), array('%s','%s'), array('%d','%s'));
         }
-        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
-        if (!defined('DOING_CRON') && function_exists('spawn_cron')) { spawn_cron(time()); }
+        self::dispatch_worker_async();
         return rest_ensure_response(array('ok'=>true,'task_id'=>$id,'child_task_id'=>$child_id,'status'=>$approve ? 'approved' : 'rejected'));
     }
 
@@ -558,6 +589,7 @@ final class UAPM_Cloud_Agent_AI {
         $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Збережено стан; продовжу наступним запуском','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
         wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
         delete_transient('uapm_cloud_agent_ai_worker_lock');
+        self::dispatch_worker_async();
     }
 }
 UAPM_Cloud_Agent_AI::init();
