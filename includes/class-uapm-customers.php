@@ -57,9 +57,6 @@ class UAPM_Customers {
     public static function create($data) {
         global $wpdb;
 
-        if (defined('UAPM_DB_VERSION') && get_option('uapm_modules_schema_ver') !== UAPM_DB_VERSION) {
-            self::install_schema();
-        }
         $data = self::sanitize_data($data);
 
         if (!$data['email'] || !is_email($data['email'])) {
