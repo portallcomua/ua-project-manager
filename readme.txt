@@ -1,3 +1,7 @@
+= 1.2.114 =
+* Add an administrator-only Retry button for failed UA Cloud Agent AI tasks; create a new auditable task and instruct the agent to inspect current site state before making changes.
+* Block retry for known unsafe legacy tasks #101 and #102 and matching unsafe prompt patterns.
+
 = 1.2.113 =
 * Require a real AI tool invocation before UA Cloud Agent can produce a completed report; continue in automatic tool-selection mode after the first successful tool result.
 * Fail clearly when the AI tool registry is unavailable instead of silently accepting text-only model output.
