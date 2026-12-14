@@ -794,7 +794,11 @@ final class UAPM_Cloud_Agent {
         ), array('%s','%s','%s','%d','%s','%s'));
         if (!$inserted) { return new WP_Error('uapm_agent_db_error', 'Не вдалося додати завдання до черги.'); }
         $id = (int) $wpdb->insert_id;
-        if (!$write) { self::process_queue(); }
+        if ($write) {
+            do_action('uapm_cloud_agent_approval_required', $id, $action, $target);
+        } else {
+            self::process_queue();
+        }
         return self::mcp_get_task($id);
     }
 
