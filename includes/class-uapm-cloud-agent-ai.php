@@ -217,8 +217,7 @@ final class UAPM_Cloud_Agent_AI {
                 </form>
                 <p>Статуси: у черзі, виконується, завершено, помилка. Запити на зміни WordPress створюють окремі записи у звичайній черзі UA Cloud Agent і залишаються на підтвердження адміністратора. Видалення, платіжні дії та запуск розсилок AI-інструментам не надаються.</p>
                 <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0">
-                    <input type="hidden" name="page" value="uapm-cloud-agent-ai">
-                    <input type="search" name="task_search" value="<?php echo esc_attr($search); ?>" placeholder="Пошук у завданнях, сайтах і звітах…" class="regular-text" style="min-width:260px">
+                    <input type="hidden" name="page" value="uapm-cloud-agent-ai">                    <input type="search" name="task_search" value="<?php echo esc_attr($search); ?>" placeholder="Пошук у завданнях, сайтах і звітах…" class="regular-text" style="min-width:260px">
                     <button type="submit" class="button">Знайти</button>
                     <?php if ($search !== '') : ?><a class="button button-secondary" href="<?php echo esc_url(admin_url('admin.php?page=uapm-cloud-agent-ai')); ?>">Очистити</a><?php endif; ?>
                 </form>
@@ -437,8 +436,7 @@ final class UAPM_Cloud_Agent_AI {
             'action'=>sanitize_key($payload['action'] ?? ''),
             'action_label'=>sanitize_key($payload['action'] ?? 'Операція'),
             'site'=>$child['target'] ?: $row['site_id'],
-            'params'=>is_array($payload['params'] ?? null) ? $payload['params'] : array(),
-            'status'=>$child['status']
+            'params'=>is_array($payload['params'] ?? null) ? $payload['params'] : array(),            'status'=>$child['status']
         );
     }
 
@@ -588,7 +586,7 @@ final class UAPM_Cloud_Agent_AI {
         return $repaired;
     }
 
-    private static function call_model($messages) {
+    private static function call_model($messages, $require_tool = false) {
         $messages = self::repair_tool_call_history(self::bound_context($messages));
         $s = self::settings();
         $key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
@@ -596,11 +594,14 @@ final class UAPM_Cloud_Agent_AI {
         $key = trim((string) $key);
         if ($key === '' && !empty($s['api_key'])) { $key = self::decrypt_key($s['api_key']); if (is_wp_error($key)) { return $key; } }
         if ($key === '') { return new WP_Error('uapm_ai_no_key', 'Додай OpenAI API key у Налаштуваннях UA Project Manager або в налаштуваннях UA Cloud Agent AI.'); }
+        $tools = self::openai_tools();
+        if (!$tools) { return new WP_Error('uapm_ai_tools_unavailable', 'Список інструментів UA Cloud Agent порожній або MCP-модуль не завантажився. Перевір підключення модуля інструментів.'); }
         $body = array(
             'model'=>sanitize_text_field($s['model'] ?? (class_exists('UAPM_Settings') ? UAPM_Settings::get('openai_model', self::MODEL_DEFAULT) : self::MODEL_DEFAULT)),
             'messages'=>$messages,
-            'tools'=>self::openai_tools(),
-            'tool_choice'=>'auto',
+            'tools'=>$tools,
+            // The model must perform a real operation before it can finish a task.
+            'tool_choice'=>$require_tool ? 'required' : 'auto',
             'parallel_tool_calls'=>false,
             'temperature'=>0.2,
             'max_tokens'=>5000
@@ -657,8 +658,7 @@ final class UAPM_Cloud_Agent_AI {
                 if (($message['role'] ?? '') !== 'tool') { continue; }
                 $tool_activity = true;
                 $payload = json_decode((string) ($message['content'] ?? ''), true);
-                if (is_array($payload) && (array_key_exists('error', $payload) || !empty($payload['isError']))) { continue; }
-                $successful++;
+                if (is_array($payload) && (array_key_exists('error', $payload) || !empty($payload['isError']))) { continue; }                $successful++;
             }
             if (!$tool_activity) {
                 if (!is_array($state)) { $state = array(); }
@@ -781,7 +781,8 @@ final class UAPM_Cloud_Agent_AI {
             $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': запит до AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
             $state['messages'] = self::repair_tool_call_history(self::bound_context($state['messages']));
             $wpdb->update($table, array('state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-            $message = self::call_model($state['messages']);
+            $require_tool = absint($state['successful_tool_calls'] ?? 0) < 1;
+            $message = self::call_model($state['messages'], $require_tool);
             if (is_wp_error($message)) {
                 $attempts = (int)$row->attempts + 1;
                 $retryable = $attempts < 5;
