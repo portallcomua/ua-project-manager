@@ -1,3 +1,7 @@
+= 1.2.113 =
+* Require a real AI tool invocation before UA Cloud Agent can produce a completed report; continue in automatic tool-selection mode after the first successful tool result.
+* Fail clearly when the AI tool registry is unavailable instead of silently accepting text-only model output.
+
 = 1.2.112 =
 * Make the UA Cloud Agent AI administration page responsive on smartphones, including mobile-friendly task cards, forms, controls, and approval actions.
 
