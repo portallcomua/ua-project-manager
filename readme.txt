@@ -1,3 +1,6 @@
+= 1.2.112 =
+* Make the UA Cloud Agent AI administration page responsive on smartphones, including mobile-friendly task cards, forms, controls, and approval actions.
+
 = 1.2.111 =
 * Add a secure administrator-only Telegram test action in Pay Box settings, with synchronous Telegram API delivery verification and visible error feedback.
 
