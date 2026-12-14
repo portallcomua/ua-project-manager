@@ -535,8 +535,8 @@ final class UAPM_Code_Inspector {
         $project_id = absint($_POST['project_id'] ?? 0);
         $project = UAPM_Projects::get($project_id);
         if (!$project) wp_send_json_error(array('message' => 'Проєкт не знайдено.'), 404);
-        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
-        if (trim((string) ($settings['openai_api_key'] ?? '')) === '') {
+        $openai_key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
+        if (is_wp_error($openai_key) || trim((string) $openai_key) === '') {
             wp_send_json_error(array('message' => 'Додайте OpenAI API key у UA Project Manager → Налаштування.'), 422);
         }
         $user_id = get_current_user_id();
@@ -626,8 +626,9 @@ final class UAPM_Code_Inspector {
     public static function generate_project_marketing($project_id, $job_id = '', $job_user_id = 0) {
         $project = UAPM_Projects::get(absint($project_id));
         if (!$project) return new WP_Error('uapm_ai_project', 'Проєкт не знайдено.');
-        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
-        $api_key = isset($settings['openai_api_key']) ? trim((string) $settings['openai_api_key']) : '';
+        $api_key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
+        if (is_wp_error($api_key)) { return $api_key; }
+        $api_key = trim((string) $api_key);
         if ($api_key === '') return new WP_Error('uapm_ai_key', 'Спочатку додайте OpenAI API key у UA Project Manager → Налаштування.');
         if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 15, 'message' => 'Підключення до GitHub та отримання списку файлів…'));
         $snapshot = self::github_source_snapshot($project);
