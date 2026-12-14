@@ -95,9 +95,9 @@ final class UAPM_Cloud_Agent_AI {
             $like = '%' . $wpdb->esc_like($search) . '%';
             $query_args = array($like, $like, $like, $like);
         }
-        $sql = 'SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . $where . ' ORDER BY id DESC LIMIT 100';
+        $sql = 'SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,state,result,error,attempts,created_at,updated_at FROM ' . self::table() . $where . ' ORDER BY id DESC LIMIT 100';
         $tasks = $query_args ? $wpdb->get_results($wpdb->prepare($sql, $query_args)) : $wpdb->get_results($sql);
-        $view_task = $view_id ? $wpdb->get_row($wpdb->prepare('SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', $view_id)) : null;
+        $view_task = $view_id ? $wpdb->get_row($wpdb->prepare('SELECT id,user_id,progress_note,prompt,client_uuid,site_id,status,state,result,error,attempts,created_at,updated_at FROM ' . self::table() . ' WHERE id=%d', $view_id)) : null;
         $sites = class_exists('UAPM_Cloud_Agent') ? UAPM_Cloud_Agent::mcp_sites() : array('sites'=>array());
         $approval_table = $wpdb->prefix . UAPM_Cloud_Agent::TABLE;
         $pending_approvals = $wpdb->get_results("SELECT id,task,target,created_at FROM {$approval_table} WHERE status='awaiting_approval' ORDER BY id DESC LIMIT 50");
@@ -180,6 +180,9 @@ final class UAPM_Cloud_Agent_AI {
                 <?php if ($view_task) : ?>
                     <div class="notice notice-info" style="padding:12px 16px;margin:12px 0">
                         <p><strong>Завдання #<?php echo (int) $view_task->id; ?></strong> — <?php echo esc_html(self::status_label($view_task->status)); ?> · <?php echo esc_html($view_task->site_id); ?></p>
+                        <?php $detail_state = json_decode((string) $view_task->state, true); $detail_success = absint($detail_state['successful_tool_calls'] ?? 0); $detail_failed = absint($detail_state['failed_tool_calls'] ?? 0); $detail_tools = array(); foreach ((array) ($detail_state['messages'] ?? array()) as $detail_message) { foreach ((array) ($detail_message['tool_calls'] ?? array()) as $detail_call) { $detail_name = sanitize_key($detail_call['function']['name'] ?? ''); if ($detail_name !== '') { $detail_tools[] = $detail_name; } } } ?>
+                        <p><strong>Підтвердження виконання:</strong> успішні виклики інструментів — <?php echo (int) $detail_success; ?>; невдалі — <?php echo (int) $detail_failed; ?>.</p>
+                        <?php if ($detail_tools) : ?><p><strong>Викликані інструменти:</strong> <?php echo esc_html(implode(', ', array_unique($detail_tools))); ?></p><?php endif; ?>
                         <p><strong>Повний текст завдання:</strong></p>
                         <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><?php echo esc_html($view_task->prompt); ?></pre>
                         <?php if ($view_task->error) : ?><p><strong>Помилка:</strong> <?php echo esc_html($view_task->error); ?></p><?php endif; ?>
@@ -187,7 +190,7 @@ final class UAPM_Cloud_Agent_AI {
                         <a class="button" href="<?php echo esc_url(add_query_arg(array_filter(array('page'=>'uapm-cloud-agent-ai','task_search'=>$search)), admin_url('admin.php'))); ?>">Закрити повний перегляд</a>
                     </div>
                 <?php elseif ($view_id) : ?><div class="notice notice-warning"><p>Завдання не знайдено.</p></div><?php endif; ?>
-                <?php if ($tasks) : ?><table class="widefat striped"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Поточний крок</th><th>Раунди</th><th>Результат / помилка</th><th>Оновлено</th></tr></thead><tbody>
+                <?php if ($tasks) : ?><table class="widefat striped"><thead><tr><th>ID</th><th>Завдання</th><th>Сайт</th><th>Статус</th><th>Поточний крок</th><th>Інструменти (успішні / помилки)</th><th>Результат / помилка</th><th>Оновлено</th></tr></thead><tbody>
                 <?php foreach ($tasks as $task) : ?>
                     <?php $status_colors = array('pending'=>'#8c8f94','processing'=>'#2271b1','awaiting_approval'=>'#dba617','completed'=>'#00a32a','failed'=>'#d63638'); $status_color = $status_colors[$task->status] ?? '#8c8f94'; ?>
                     <tr>
@@ -196,7 +199,8 @@ final class UAPM_Cloud_Agent_AI {
                     <td><?php echo esc_html($task->site_id); ?></td>
                     <td><span style="display:inline-flex;align-items:center;gap:7px;white-space:nowrap"><span aria-hidden="true" style="display:inline-block;width:11px;height:11px;border-radius:50%;background:<?php echo esc_attr($status_color); ?>;box-shadow:0 0 0 2px <?php echo esc_attr($status_color); ?>22"></span><?php echo esc_html(self::status_label($task->status)); ?></span></td>
                     <td><?php echo esc_html($task->progress_note ?: '—'); ?></td>
-                    <td><?php echo (int) $task->attempts; ?></td>
+                    <?php $task_state = json_decode((string) $task->state, true); $tool_ok = absint($task_state['successful_tool_calls'] ?? 0); $tool_failed = absint($task_state['failed_tool_calls'] ?? 0); ?>
+                    <td><?php echo $tool_ok . ' / ' . $tool_failed; ?></td>
                     <td><?php if ($task->error) : ?><span style="color:#b32d2e"><?php echo esc_html($task->error); ?></span><?php elseif ($task->result) : ?><details><summary>Переглянути</summary><pre style="white-space:pre-wrap;max-width:600px"><?php echo esc_html($task->result); ?></pre></details><?php else : ?>—<?php endif; ?></td>
                     <td><?php echo esc_html($task->updated_at); ?></td>
                 </tr><?php endforeach; ?></tbody></table><?php else : ?><p><?php echo $search !== '' ? 'За цим запитом завдань не знайдено.' : 'Завдань поки немає.'; ?></p><?php endif; ?>
