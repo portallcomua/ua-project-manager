@@ -210,23 +210,25 @@ final class UAPM_Cloud_Agent_AI {
         $site_id = sanitize_text_field($site_id);
         if ($prompt === '' || strlen($prompt) > 12000) { return new WP_Error('uapm_ai_prompt', 'Завдання порожнє або перевищує 12 000 символів.'); }
         $known = false;
-        if (get_current_user_id()) { update_option('uapm_cloud_agent_ai_user', get_current_user_id(), false); }
-        if (!get_option('uapm_cloud_agent_ai_user')) { $agent_settings = get_option('uapm_cloud_agent_settings', array()); if (!empty($agent_settings['token_user_id'])) { update_option('uapm_cloud_agent_ai_user', absint($agent_settings['token_user_id']), false); } }
+        $agent_settings = get_option('uapm_cloud_agent_settings', array());
+        $task_user_id = get_current_user_id() ? get_current_user_id() : absint($agent_settings['token_user_id'] ?? 0);
         foreach (UAPM_Cloud_Agent::mcp_sites()['sites'] as $site) {
             if (hash_equals((string) $site['site_id'], $site_id)) { $known = true; break; }
         }
         if (!$known) { return new WP_Error('uapm_ai_site', 'Вибраний сайт не зареєстрований у Cloud Agent.'); }
         $now = current_time('mysql');
         $ok = $wpdb->insert(self::table(), array(
+            'user_id'=>$task_user_id, 'progress_note'=>'Завдання додано до черги',
             'prompt'=>$prompt, 'client_uuid'=>$client_uuid, 'site_id'=>$site_id, 'status'=>'pending',
             'state'=>wp_json_encode(array('messages'=>array(
                 array('role'=>'system','content'=>'Ти — автономний адміністратор WordPress у складі UA Cloud Agent. Працюй лише з вибраним сайтом site_id, який передається в інструментах. Твоя мета — реально виконати аудит, а не лише описати обмеження. ОБОВ\'ЯЗКОВО викликай інструменти для збору фактів; не відповідай загальними рекомендаціями замість перевірок. Почни з uapm_sites_list і uapm_site_info, потім wordpress_rest_discover, wordpress_list_plugins, wordpress_list_content окремо для posts і pages, а також uapm_snapshot. Якщо один інструмент повернув помилку, спробуй альтернативний доступний спосіб і продовж решту пунктів. У звіті для кожного пункту вкажи конкретно перевірені дані або точний HTTP-код/код помилки; не пиши «обмеження REST API» без фактичного діагностичного результату. Якщо інструмент недоступний через внутрішню помилку агента, зафіксуй це як помилку агента, а не сайту. Для пошуку даних використовуй wordpress_list_plugins, wordpress_list_content, wordpress_get_content, wordpress_rest_discover, wordpress_rest_read та uapm_snapshot. Спочатку викликай wordpress_rest_discover, щоб отримати реальні REST-маршрути й методи встановлених плагінів. Для безпечного запуску сканерів або інших процесів плагіна використовуй wordpress_rest_write лише після перевірки маршруту; такі POST/PUT/PATCH-дії потрапляють на окреме підтвердження адміністратора. Не використовуй маршрути видалення, очищення, секретів чи облікових даних. Якщо конкретний REST-маршрут недоступний, зафіксуй HTTP-код і код помилки, перевір інший підтримуваний спосіб отримання тих самих даних і продовжуй решту завдання. Не роби висновок «нічого не вдалося» через одну помилку REST API. Не вигадуй отримані дані й чітко розрізняй перевірене, недоступне та неперевірене. Для змін використовуй тільки доступні інструменти: усі write-операції створюють окреме завдання на підтвердження адміністратора; ніколи не заявляй, що така зміна вже виконана. Не видаляй контент, не запускай розсилки, не змінюй платежі, ліцензії, секрети, користувачів або GitHub. Відповідай українською, стисло та структуровано.'),
                 array('role'=>'user','content'=>$prompt)
             ), 'tool_rounds'=>0)),
             'created_at'=>$now, 'updated_at'=>$now
-        ), array('%s','%s','%s','%s','%s','%s','%s'));
+        ), array('%d','%s','%s','%s','%s','%s','%s','%s','%s'));
         if (!$ok) { return new WP_Error('uapm_ai_db', 'Не вдалося зберегти автономне завдання.'); }
-        wp_schedule_single_event(time() + 5, 'uapm_cloud_agent_process');
+        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
+        if (!defined('DOING_CRON') && function_exists('spawn_cron')) { spawn_cron(time()); }
         return (int) $wpdb->insert_id;
     }
 
@@ -326,12 +328,12 @@ final class UAPM_Cloud_Agent_AI {
             'messages'=>$messages,
             'tools'=>self::openai_tools(),
             'tool_choice'=>'auto',
-            'parallel_tool_calls'=>false,
+            'parallel_tool_calls'=>true,
             'temperature'=>0.2,
             'max_tokens'=>5000
         );
         $response = wp_remote_post('https://api.openai.com/v1/chat/completions', array(
-            'timeout'=>40,
+            'timeout'=>65,
             'redirection'=>0,
             'headers'=>array('Authorization'=>'Bearer ' . $key,'Content-Type'=>'application/json','Accept'=>'application/json'),
             'body'=>wp_json_encode($body)
@@ -349,26 +351,31 @@ final class UAPM_Cloud_Agent_AI {
         return $data['choices'][0]['message'];
     }
 
-    private static function run_tool($name, $arguments, $site_id) {
+    private static function run_tool($name, $arguments, $site_id, $user_id = 0) {
         $allowed = array('uapm_sites_list','uapm_site_info','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_list_plugins','wordpress_set_plugin_status','wordpress_rest_discover','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_mailings_progress','uapm_task_status','uapm_task_list');
         if (!in_array($name, $allowed, true)) { return new WP_Error('uapm_ai_tool_denied', 'Цей AI-інструмент не дозволений на першому етапі.'); }
         $arguments = is_array($arguments) ? $arguments : array();
         if ($name !== 'uapm_sites_list' && $name !== 'uapm_task_status' && $name !== 'uapm_task_list') { $arguments['site_id'] = $site_id; }
-        return UAPM_Cloud_Agent_MCP::ai_call_tool($name, $arguments, get_option('uapm_cloud_agent_ai_user', 0) ? absint(get_option('uapm_cloud_agent_ai_user', 0)) : absint(self::settings()['user_id'] ?? 0));
+        return UAPM_Cloud_Agent_MCP::ai_call_tool($name, $arguments, absint($user_id) ?: absint(self::settings()['user_id'] ?? 0));
     }
 
     public static function process_queue() {
         if (get_transient('uapm_cloud_agent_ai_worker_lock')) { return; }
-        set_transient('uapm_cloud_agent_ai_worker_lock', 1, 50);
+        @set_time_limit(120);
+        if (function_exists('ignore_user_abort')) { @ignore_user_abort(true); }
+        $started = microtime(true);
+        $deadline = $started + 45;
+        $max_rounds = 15;
+        set_transient('uapm_cloud_agent_ai_worker_lock', 1, 60);
         global $wpdb;
         $table = self::table();
-        $wpdb->query("UPDATE {$table} SET status='pending',updated_at='" . esc_sql(current_time('mysql')) . "' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 10 MINUTE)");
-        $row = $wpdb->get_row("SELECT id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
+        $wpdb->query("UPDATE {$table} SET status='pending',progress_note='Відновлено після переривання',updated_at='" . esc_sql(current_time('mysql')) . "' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 10 MINUTE)");
+        $row = $wpdb->get_row("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
         if (!$row) {
-            $row = $wpdb->get_row("SELECT id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='awaiting_approval' ORDER BY id ASC LIMIT 1");
+            $row = $wpdb->get_row("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='awaiting_approval' ORDER BY id ASC LIMIT 1");
         }
         if (!$row) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
-        $state = json_decode((string)$row->state, true);
+        $state = json_decode((string) $row->state, true);
         if ($row->status === 'awaiting_approval') {
             $child_id = absint($state['approval_task_id'] ?? 0);
             if (!$child_id) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
@@ -377,59 +384,70 @@ final class UAPM_Cloud_Agent_AI {
             $tool_output = $child['status'] === 'completed' ? $child['result'] : array('error'=>$child['error'] ?: 'Операцію не виконано: ' . $child['status']);
             $state['messages'][] = array('role'=>'tool','tool_call_id'=>$state['approval_call_id'],'content'=>wp_json_encode($tool_output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             unset($state['approval_task_id'], $state['approval_call_id']);
-            $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Продовжую після підтвердженої дії','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
             $row->status = 'pending';
         }
-        $claimed = $wpdb->update($table, array('status'=>'processing','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id,'status'=>'pending'), array('%s','%s'), array('%d','%s'));
+        $claimed = $wpdb->update($table, array('status'=>'processing','progress_note'=>'Підготовка AI-циклу','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id,'status'=>'pending'), array('%s','%s','%s'), array('%d','%s'));
         if (!$claimed) { delete_transient('uapm_cloud_agent_ai_worker_lock'); return; }
-        $state = json_decode((string)$row->state, true);
+        $state = json_decode((string) $row->state, true);
         if (!is_array($state) || empty($state['messages']) || !is_array($state['messages'])) {
-            $wpdb->update($table, array('status'=>'failed','error'=>'Пошкоджений стан діалогу.','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-            delete_transient('uapm_cloud_agent_ai_worker_lock');
+            $wpdb->update($table, array('status'=>'failed','error'=>'Пошкоджений стан діалогу.','progress_note'=>'Помилка стану діалогу','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            delete_transient('uapm_cloud_agent_ai_worker_lock);
             return;
         }
-        $message = self::call_model($state['messages']);
-        if (is_wp_error($message)) {
-            $attempts = (int)$row->attempts + 1;
-            $retryable = $attempts < 5;
-            $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$message->get_error_message(),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-            if ($retryable) { wp_schedule_single_event(time() + 30, 'uapm_cloud_agent_process'); }
-            delete_transient('uapm_cloud_agent_ai_worker_lock');
-            return;
-        }
-        $state['messages'][] = $message;
-        if (!empty($message['tool_calls']) && is_array($message['tool_calls'])) {
-            $state['tool_rounds'] = absint($state['tool_rounds'] ?? 0) + 1;
-            if ($state['tool_rounds'] > 12) {
-                $wpdb->update($table, array('status'=>'failed','error'=>'Досягнуто ліміт 12 циклів інструментів для одного завдання.','state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+        $round = 0;
+        while ($round < $max_rounds && microtime(true) < $deadline) {
+            $round++;
+            set_transient('uapm_cloud_agent_ai_worker_lock', 1, 60);
+            $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': запит до AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            $message = self::call_model($state['messages']);
+            if (is_wp_error($message)) {
+                $attempts = (int)$row->attempts + 1;
+                $retryable = $attempts < 5;
+                $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$message->get_error_message(),'progress_note'=>$retryable ? 'Очікує повторної спроби' : 'Вичерпано повторні спроби','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                if ($retryable) { wp_schedule_single_event(time() + 30, 'uapm_cloud_agent_process'); }
+                delete_transient('uapm_cloud_agent_ai_worker_lock);
+                return;
+            }
+            $state['messages'][] = $message;
+            if (empty($message['tool_calls']) || !is_array($message['tool_calls'])) {
+                $answer = (string) ($message['content'] ?? '');
+                if ($answer === '') { $answer = 'AI не повернув текстового результату.'; }
+                $wpdb->update($table, array('status'=>'completed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'progress_note'=>'Завдання завершено','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 delete_transient('uapm_cloud_agent_ai_worker_lock');
                 return;
             }
-            $calls = array_slice($message['tool_calls'], 0, 3);
-            foreach ($calls as $call) {
+            $state['tool_rounds'] = absint($state['tool_rounds'] ?? 0) + 1;
+            if ($state['tool_rounds'] > 15) {
+                $wpdb->update($table, array('status'=>'failed','error'=>'Досягнуто ліміт 15 циклів інструментів.','state'=>wp_json_encode($state),'progress_note'=>'Перевищено ліміт циклів','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                delete_transient('uapm_cloud_agent_ai_worker_lock);
+                return;
+            }
+            foreach (array_slice($message['tool_calls'], 0, 3) as $call) {
                 $call_id = sanitize_text_field($call['id'] ?? '');
                 $name = sanitize_key($call['function']['name'] ?? '');
                 $args = json_decode((string)($call['function']['arguments'] ?? '{}'), true);
                 if (!is_array($args)) { $args = array(); }
-                $result = self::run_tool($name, $args, (string)$row->site_id);
-                if (is_wp_error($result)) { $output = array('error'=>$result->get_error_message()); } else { $output = $result; }
+                $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': виконую ' . $name,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                $result = self::run_tool($name, $args, (string)$row->site_id, (int)$row->user_id);
+                $output = is_wp_error($result) ? array('error'=>$result->get_error_message()) : $result;
                 if (is_array($output) && !empty($output['approval_required']) && !empty($output['task_id'])) {
                     $state['approval_task_id'] = absint($output['task_id']);
                     $state['approval_call_id'] = $call_id;
-                    $wpdb->update($table, array('status'=>'awaiting_approval','state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                    $wpdb->update($table, array('status'=>'awaiting_approval','state'=>wp_json_encode($state),'progress_note'=>'Очікує підтвердження адміністратора','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                     delete_transient('uapm_cloud_agent_ai_worker_lock');
                     return;
                 }
-                if (is_array($output) && !empty($output['task_id'])) { $output = UAPM_Cloud_Agent::mcp_get_task(absint($output['task_id'])); if (is_wp_error($output)) { $output = array('error'=>$output->get_error_message()); } }
+                if (is_array($output) && !empty($output['task_id'])) {
+                    $output = UAPM_Cloud_Agent::mcp_get_task(absint($output['task_id']));
+                    if (is_wp_error($output)) { $output = array('error'=>$output->get_error_message()); }
+                }
                 $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode($output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             }
-            $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'attempts'=>0,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-            wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
-        } else {
-            $answer = sanitize_textarea_field((string)($message['content'] ?? ''));
-            if ($answer === '') { $answer = 'AI не повернув текстового результату.'; }
-            $wpdb->update($table, array('status'=>'completed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            $wpdb->update($table, array('state'=>wp_json_encode($state),'attempts'=>0,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
         }
+        $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Збережено стан; продовжу наступним запуском','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
         delete_transient('uapm_cloud_agent_ai_worker_lock');
     }
 }
