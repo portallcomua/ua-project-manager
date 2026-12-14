@@ -241,23 +241,41 @@ class UPB_SMS {
 
         $dedupe = 'uapm_tg_agent_approval_' . $task_id;
         if (get_transient($dedupe)) { return; }
-        set_transient($dedupe, 1, 30 * DAY_IN_SECONDS);
 
         $url = admin_url('admin.php?page=uapm-cloud-agent');
         $text = sprintf(
-            "⚠️ UA Cloud Agent: потрібне підтвердження\\nЗавдання #%d\\nДія: %s\\nСайт: %s\\nВідкрити та підтвердити: %s",
+            "⚠️ UA Cloud Agent: потрібне підтвердження\nЗавдання #%d\nДія: %s\nСайт: %s\nВідкрити та підтвердити: %s",
             $task_id,
             sanitize_text_field($action),
             sanitize_text_field($target !== '' ? $target : home_url('/')),
             esc_url_raw($url)
         );
+
+        $all_sent = true;
         foreach ($chats as $chat_id) {
-            wp_remote_post('https://api.telegram.org/bot' . $token . '/sendMessage', array(
-                'timeout' => 5,
-                'blocking' => false,
+            $response = wp_remote_post('https://api.telegram.org/bot' . $token . '/sendMessage', array(
+                'timeout' => 12,
+                'blocking' => true,
                 'headers' => array('Content-Type' => 'application/x-www-form-urlencoded; charset=utf-8'),
                 'body' => array('chat_id' => $chat_id, 'text' => $text, 'disable_web_page_preview' => 1),
             ));
+            if (is_wp_error($response)) {
+                $all_sent = false;
+                error_log('UAPM Telegram approval notification failed: ' . $response->get_error_message());
+                continue;
+            }
+            $code = (int) wp_remote_retrieve_response_code($response);
+            $body = json_decode((string) wp_remote_retrieve_body($response), true);
+            if ($code < 200 || $code >= 300 || empty($body['ok'])) {
+                $all_sent = false;
+                $description = is_array($body) ? sanitize_text_field($body['description'] ?? 'Telegram API returned an unsuccessful response.') : 'Invalid Telegram API response.';
+                error_log('UAPM Telegram approval notification failed (HTTP ' . $code . '): ' . $description);
+            }
+        }
+
+        // Deduplicate only after Telegram confirms delivery; failed sends can be retried.
+        if ($all_sent) {
+            set_transient($dedupe, 1, 30 * DAY_IN_SECONDS);
         }
     }
 
