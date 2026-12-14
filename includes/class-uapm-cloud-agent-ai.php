@@ -517,7 +517,7 @@ final class UAPM_Cloud_Agent_AI {
      * that already contain tool activity, avoiding duplicate write operations.
      */
     private static function reconcile_legacy_task_evidence() {
-        $migration = 'uapm_cloud_agent_ai_evidence_migration_12103';
+        $migration = 'uapm_cloud_agent_ai_evidence_migration_12105';
         if (get_option($migration)) { return; }
         global $wpdb;
         $table = self::table();
@@ -577,6 +577,34 @@ final class UAPM_Cloud_Agent_AI {
                     'updated_at'=>current_time('mysql')
                 ), array('id'=>(int) $legacy->id), array('%s','%s','%s','%s'), array('%d'));
             }
+        }
+        // Retry the known legacy MCP schema failure after the empty-object schema fix.
+        $schema_failures = $wpdb->get_results("SELECT id,state,result FROM {$table} WHERE status='failed' AND error LIKE 'Invalid schema for function%' ORDER BY id ASC LIMIT 100");
+        foreach ((array) $schema_failures as $legacy) {
+            $state = json_decode((string) $legacy->state, true);
+            if (!is_array($state)) { $state = array(); }
+            if (!empty($legacy->result)) { $state['previous_unverified_result'] = (string) $legacy->result; }
+            if (!empty($state['messages']) && is_array($state['messages'])) {
+                $last = end($state['messages']);
+                if (is_array($last) && ($last['role'] ?? '') === 'assistant' && empty($last['tool_calls'])) {
+                    array_pop($state['messages']);
+                    $state['messages'] = array_values($state['messages']);
+                }
+                if (isset($state['messages'][0]) && ($state['messages'][0]['role'] ?? '') === 'system') {
+                    $state['messages'][0]['content'] .= "\n\nПеревір кожен критерій завдання фактичними результатами інструментів. Якщо хоча б один критерій не виконано або не підтверджено, НЕ додавай UAPM_TASK_COMPLETE. Додавай UAPM_TASK_COMPLETE останнім рядком лише після повного підтвердження всіх критеріїв.";
+                }
+            }
+            $state['successful_tool_calls'] = 0;
+            $state['failed_tool_calls'] = 0;
+            $wpdb->update($table, array(
+                'status'=>'pending',
+                'state'=>wp_json_encode($state),
+                'result'=>null,
+                'error'=>null,
+                'attempts'=>0,
+                'progress_note'=>'Повторний запуск після виправлення MCP JSON Schema',
+                'updated_at'=>current_time('mysql')
+            ), array('id'=>(int) $legacy->id), array('%s','%s','%s','%s','%d','%s','%s'), array('%d'));
         }
         update_option($migration, current_time('mysql'), false);
     }
