@@ -15,6 +15,8 @@ class UPB_Push {
         add_action('uapm_payment_request_created', array(__CLASS__, 'on_konvert_payment'), 20, 2);
         add_action('uapm_freemius_payment_received', array(__CLASS__, 'on_freemius_payment'), 20, 8);
         add_action('uapm_push_send_queued', array(__CLASS__, 'send_queued'), 10, 1);
+        add_action('uapm_cloud_agent_approval_required', array(__CLASS__, 'on_cloud_agent_approval'), 10, 3);
+        add_action('uapm_push_send_approval_queued', array(__CLASS__, 'send_approval_queued'), 10, 1);
     }
 
     private static function settings() {
@@ -34,7 +36,7 @@ class UPB_Push {
             <th scope="row">Push у застосунок UA Project Manager</th>
             <td>
                 <label><input type="checkbox" name="opt[uapm_push_enabled]" value="1" <?php checked(!empty($settings['enabled'])); ?>> Увімкнути push-сповіщення</label>
-                <p class="description">Повідомлення на Android, навіть коли застосунок закритий. Події: нова заявка Privat Konvert і підтверджена Freemius-оплата. Зареєстрованих пристроїв: <?php echo (int) $count; ?>.</p>
+                <p class="description">Повідомлення на Android, навіть коли застосунок закритий. Події: нова заявка Privat Konvert, підтверджена Freemius-оплата та запит UA Cloud Agent на підтвердження. Зареєстрованих пристроїв: <?php echo (int) $count; ?>.</p>
                 <?php if ($config_error !== '') : ?><p class="description" style="color:#b32d2e"><?php echo esc_html($config_error); ?></p><?php endif; ?>
                 <p><label for="uapm-fcm-service-account"><strong>Firebase Service Account JSON</strong></label></p>
                 <textarea id="uapm-fcm-service-account" name="opt[uapm_fcm_service_account_json]" rows="5" class="large-text code" autocomplete="off" placeholder="<?php echo esc_attr($saved ? 'Ключ уже збережено на сервері — залиште порожнім, щоб не змінювати.' : 'Вставте вміст service-account.json із Firebase Console.'); ?>"></textarea>
@@ -156,6 +158,33 @@ class UPB_Push {
         if (function_exists('spawn_cron')) spawn_cron(time() + 1);
     }
 
+    /** Queue a push notification when an administrator must approve a Cloud Agent task. */
+    public static function on_cloud_agent_approval($task_id, $action, $target = '') {
+        if (empty(self::settings()['enabled']) || !self::service_account()) { return; }
+        $task_id = absint($task_id);
+        if (!$task_id) { return; }
+        $transient = 'uapm_push_agent_approval_' . $task_id;
+        if (get_transient($transient)) { return; }
+        set_transient($transient, 1, 30 * DAY_IN_SECONDS);
+        $payload = array(
+            'task_id' => (string) $task_id,
+            'action' => sanitize_text_field($action),
+            'target' => sanitize_text_field($target !== '' ? $target : home_url('/')),
+            'url' => esc_url_raw(admin_url('admin.php?page=uapm-cloud-agent')),
+        );
+        wp_schedule_single_event(time() + 1, 'uapm_push_send_approval_queued', array($payload));
+        if (function_exists('spawn_cron')) { spawn_cron(time() + 1); }
+    }
+
+    public static function send_approval_queued($payload) {
+        $payload = is_array($payload) ? $payload : array();
+        $task_id = absint($payload['task_id'] ?? 0);
+        if (!$task_id) { return; }
+        $title = 'UA Cloud Agent — потрібне підтвердження';
+        $body = sprintf('Завдання #%d: %s · %s', $task_id, (string) ($payload['action'] ?? 'дія'), (string) ($payload['target'] ?? home_url('/')));
+        self::send_fcm($title, $body, $payload);
+    }
+
     public static function send_queued($payload) {
         $payload = is_array($payload) ? $payload : array();
         $title = 'UA Project Manager — нова оплата';
@@ -227,6 +256,9 @@ class UPB_Push {
                             'project' => (string) ($payload['project'] ?? ''),
                             'method' => (string) ($payload['method'] ?? ''),
                             'target' => (string) ($payload['target'] ?? ''),
+                            'task_id' => (string) ($payload['task_id'] ?? ''),
+                            'action' => (string) ($payload['action'] ?? ''),
+                            'url' => (string) ($payload['url'] ?? ''),
                         ),
                         'android' => array('priority' => 'HIGH'),
                     ))),
