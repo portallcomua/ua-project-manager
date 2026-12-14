@@ -14,6 +14,7 @@ class UPB_SMS {
     public static function init() {
         add_action('uapm_payment_request_created', array(__CLASS__, 'on_konvert_payment'), 10, 2);
         add_action('uapm_freemius_payment_received', array(__CLASS__, 'on_freemius_payment'), 10, 8);
+        add_action('uapm_cloud_agent_approval_required', array(__CLASS__, 'on_cloud_agent_approval'), 10, 3);
     }
 
     private static function settings() {
@@ -75,7 +76,7 @@ class UPB_SMS {
             <th scope="row">Telegram-сповіщення про оплати</th>
             <td>
                 <label><input type="checkbox" name="opt[tg_enabled]" value="1" <?php checked((bool) get_option('uapm_tg_enabled', 0)); ?>> Увімкнути Telegram</label>
-                <p class="description">Безкоштовні push-повідомлення у Telegram навіть коли UA Project Manager закритий. Працює для нових заявок Privat Konvert та підтверджених Freemius-подій оплати.</p>
+                <p class="description">Безкоштовні push-повідомлення у Telegram навіть коли UA Project Manager закритий. Працює для заявок Privat Konvert, підтверджених Freemius-оплат і запитів UA Cloud Agent, що очікують підтвердження.</p>
                 <p><label for="upb-tg-token">Токен Telegram-бота</label><br>
                 <input id="upb-tg-token" type="password" name="opt[tg_bot_token]" class="regular-text code" value="" autocomplete="new-password" placeholder="<?php echo esc_attr(self::telegram_token_saved() ? 'Токен збережено — залиште порожнім, щоб не змінювати' : '123456:ABC...'); ?>"></p>
                 <p><label for="upb-tg-chats">Chat ID (1–3, кожен з нового рядка або через кому)</label><br>
@@ -228,6 +229,36 @@ class UPB_SMS {
                 'sms' => array('text' => $text),
             )),
         ));
+    }
+
+    /** Send a Telegram alert when a Cloud Agent task is waiting for administrator approval. */
+    public static function on_cloud_agent_approval($task_id, $action, $target = '') {
+        if (!get_option('uapm_tg_enabled', 0)) { return; }
+        $token = trim((string) get_option('uapm_tg_bot_token', ''));
+        $chats = self::telegram_chat_ids();
+        $task_id = absint($task_id);
+        if ($token === '' || empty($chats) || !$task_id) { return; }
+
+        $dedupe = 'uapm_tg_agent_approval_' . $task_id;
+        if (get_transient($dedupe)) { return; }
+        set_transient($dedupe, 1, 30 * DAY_IN_SECONDS);
+
+        $url = admin_url('admin.php?page=uapm-cloud-agent');
+        $text = sprintf(
+            "⚠️ UA Cloud Agent: потрібне підтвердження\\nЗавдання #%d\\nДія: %s\\nСайт: %s\\nВідкрити та підтвердити: %s",
+            $task_id,
+            sanitize_text_field($action),
+            sanitize_text_field($target !== '' ? $target : home_url('/')),
+            esc_url_raw($url)
+        );
+        foreach ($chats as $chat_id) {
+            wp_remote_post('https://api.telegram.org/bot' . $token . '/sendMessage', array(
+                'timeout' => 5,
+                'blocking' => false,
+                'headers' => array('Content-Type' => 'application/x-www-form-urlencoded; charset=utf-8'),
+                'body' => array('chat_id' => $chat_id, 'text' => $text, 'disable_web_page_preview' => 1),
+            ));
+        }
     }
 
     /** Send free Telegram push alerts independently from the optional SMS gateway. */
