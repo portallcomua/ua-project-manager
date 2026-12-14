@@ -691,6 +691,7 @@ final class UAPM_Cloud_Agent {
         $id=absint($_POST['task_id'] ?? 0); check_admin_referer('uapm_cloud_agent_reject_task_'.$id);
         global $wpdb; $table=$wpdb->prefix.self::TABLE;
         $wpdb->update($table,array('status'=>'rejected','updated_at'=>current_time('mysql')),array('id'=>$id,'status'=>'awaiting_approval'),array('%s','%s'),array('%d','%s'));
+        if (class_exists('UAPM_Cloud_Agent_AI')) { UAPM_Cloud_Agent_AI::dispatch_worker_async(); }
         wp_safe_redirect(add_query_arg('rejected','1',admin_url('admin.php?page=uapm-cloud-agent'))); exit;
     }
 
