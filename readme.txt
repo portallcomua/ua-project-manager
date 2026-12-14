@@ -1,3 +1,8 @@
+= 1.2.108 =
+* Send Telegram and Firebase push alerts when UA Cloud Agent write operations are waiting for administrator approval.
+* Include the task number, requested action, target site and admin approval link in notification messages.
+* Keep Telegram and push delivery independent of the optional SMS gateway and deduplicate alerts per task.
+
 = 1.2.98 =
 * Fix scheduled UA Cloud Agent AI worker retries and continuation by registering the legacy cron hook used by queued retry events.
 * Keep the Pay Box duplicate-service whitelist fix from 1.2.97.
