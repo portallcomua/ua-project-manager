@@ -834,10 +834,8 @@ final class UAPM_Cloud_Agent_AI {
                     $answer = preg_replace('/(?:\r?\n)?UAPM_TASK_COMPLETE\s*$/', '', $answer);
                 }
                 $answer = trim($answer);
-                if ($successful_tool_calls < 1 || !$verified_marker) {
-                    $failure = $successful_tool_calls < 1
-                        ? 'Завдання не зараховано як виконане: немає успішних викликів інструментів і підтвердженого результату на сайті.'
-                        : 'Завдання не зараховано як виконане: AI не підтвердив завершення всіх критеріїв маркером перевірки. Потрібно продовжити виконання.';
+                if ($successful_tool_calls < 1) {
+                    $failure = 'Завдання не зараховано як виконане: немає успішних викликів інструментів і підтвердженого результату на сайті.';
                     $wpdb->update($table, array(
                         'status'=>'failed',
                         'state'=>wp_json_encode($state),
@@ -846,6 +844,35 @@ final class UAPM_Cloud_Agent_AI {
                         'progress_note'=>'Немає підтвердженого виконання',
                         'updated_at'=>current_time('mysql')
                     ), array('id'=>(int)$row->id));
+                } elseif (!$verified_marker) {
+                    // Do not fail immediately when the model forgot the completion marker.
+                    // Resume from the existing tool evidence, without repeating completed actions.
+                    $marker_retries = absint($state['completion_marker_retries'] ?? 0);
+                    if ($marker_retries < 2) {
+                        $state['completion_marker_retries'] = $marker_retries + 1;
+                        $state['messages'][] = array(
+                            'role'=>'user',
+                            'content'=>"Продовж виконання цього самого завдання на основі вже зібраних результатів. Не повторюй уже успішно виконані дії та не дублюй зміни. Перевір початкові критерії завдання один за одним. Якщо якийсь критерій ще не перевірено, виконай лише потрібну безпечну перевірку доступними інструментами. Якщо критерій неможливо перевірити через права або помилку, зафіксуй це як невиконаний критерій і НЕ позначай завдання завершеним. Якщо всі критерії фактично підтверджені, поверни підсумковий звіт і додай UAPM_TASK_COMPLETE окремим останнім рядком. Це продовження, а не нове завдання."
+                        );
+                        $wpdb->update($table, array(
+                            'status'=>'pending',
+                            'state'=>wp_json_encode($state),
+                            'result'=>$answer,
+                            'error'=>null,
+                            'progress_note'=>'Продовжую: перевірка критеріїв і маркера завершення (' . ($marker_retries + 1) . '/2)',
+                            'updated_at'=>current_time('mysql')
+                        ), array('id'=>(int)$row->id));
+                        wp_schedule_single_event(time() + 2, 'uapm_cloud_agent_process');
+                    } else {
+                        $wpdb->update($table, array(
+                            'status'=>'failed',
+                            'state'=>wp_json_encode($state),
+                            'result'=>$answer,
+                            'error'=>'Завдання не зараховано: після двох циклів продовження AI не повернув маркер UAPM_TASK_COMPLETE. Перевір критерії та журнал інструментів.',
+                            'progress_note'=>'Не підтверджено маркер завершення після продовження',
+                            'updated_at'=>current_time('mysql')
+                        ), array('id'=>(int)$row->id));
+                    }
                 } else {
                     $wpdb->update($table, array(
                         'status'=>'completed',
