@@ -116,6 +116,13 @@
 
 === UA Project Manager ===
 
+= 1.2.118 =
+* Fix the autonomous AI tool allowlist so remote site capability checks can execute.
+* Fall back to the supported gpt-4.1-mini model when a stale saved model is rejected by the API.
+* Use the configured administrator token owner as a safe fallback for legacy tasks.
+* Show redacted tool arguments, tool responses, and AI messages in the full task journal.
+
+
 = 1.2.74 =
 * Fix Pay Box inline editor saves by registering an authenticated admin-ajax.php handler and routing the AJAX form to it, with admin-post.php fallback.
 
