@@ -11,7 +11,7 @@ final class UAPM_Cloud_Agent {
     const TABLE = 'uapm_cloud_agent_tasks';
     const REST_NS = 'uapm-cloud-agent/v1';
 
-    private static $read_actions = array('site_info','list_sites','list_posts','list_pages','get_post','get_page','list_plugins','wp_rest_get','wp_rest_index','github_get','mailings_progress','uapm_snapshot');
+    private static $read_actions = array('site_info','site_capabilities','list_sites','list_posts','list_pages','get_post','get_page','list_plugins','wp_rest_get','wp_rest_index','github_get','mailings_progress','uapm_snapshot');
     private static $write_actions = array('create_post','update_post','delete_post','create_page','update_page','delete_page','activate_plugin','deactivate_plugin','wp_rest_write','github_write','mailings_launch','uapm_sync');
 
     public static function init() {
@@ -257,7 +257,76 @@ final class UAPM_Cloud_Agent {
         ));
         register_rest_route(self::REST_NS,'/tasks/(?P<id>\d+)',array('methods'=>'GET','callback'=>array(__CLASS__,'rest_get_task'),'permission_callback'=>array(__CLASS__,'rest_auth')));
         register_rest_route(self::REST_NS,'/worker/run',array('methods'=>'POST','callback'=>array(__CLASS__,'rest_worker_run'),'permission_callback'=>array(__CLASS__,'rest_auth')));
+        register_rest_route(self::REST_NS,'/site-capabilities',array('methods'=>'GET','callback'=>array(__CLASS__,'rest_site_capabilities'),'permission_callback'=>array(__CLASS__,'rest_site_capabilities_permission')));
         register_rest_route(self::REST_NS,'/health',array('methods'=>'GET','callback'=>function(){return rest_ensure_response(array('ok'=>true,'module'=>'UA Cloud Agent','version'=>UAPM_VERSION));},'permission_callback'=>'__return_true'));
+    }
+
+    public static function rest_site_capabilities_permission($request) {
+        if (!is_user_logged_in()) {
+            return new WP_Error('uapm_agent_site_auth_required', 'Потрібна автентифікація WordPress Application Password.', array('status'=>401));
+        }
+        return true;
+    }
+
+    public static function rest_site_capabilities($request) {
+        return rest_ensure_response(self::site_capabilities_data());
+    }
+
+    private static function site_capabilities_data() {
+        $user = wp_get_current_user();
+        $caps = array(
+            'manage_options' => current_user_can('manage_options'),
+            'activate_plugins' => current_user_can('activate_plugins'),
+            'install_plugins' => current_user_can('install_plugins'),
+            'update_plugins' => current_user_can('update_plugins'),
+            'switch_themes' => current_user_can('switch_themes'),
+            'edit_theme_options' => current_user_can('edit_theme_options'),
+            'edit_posts' => current_user_can('edit_posts'),
+            'edit_pages' => current_user_can('edit_pages'),
+            'publish_posts' => current_user_can('publish_posts'),
+            'publish_pages' => current_user_can('publish_pages'),
+            'upload_files' => current_user_can('upload_files'),
+            'manage_categories' => current_user_can('manage_categories'),
+            'moderate_comments' => current_user_can('moderate_comments'),
+        );
+        $plugins = null;
+        if ($caps['activate_plugins']) {
+            $inventory = self::local_plugins();
+            $plugins = $inventory['plugins'];
+        }
+        $themes = null;
+        $active_theme = null;
+        if ($caps['switch_themes']) {
+            $themes = array();
+            foreach (wp_get_themes() as $stylesheet => $theme) {
+                $themes[] = array(
+                    'stylesheet' => sanitize_key($stylesheet),
+                    'name' => sanitize_text_field($theme->get('Name')),
+                    'version' => sanitize_text_field($theme->get('Version')),
+                    'active' => $stylesheet === get_stylesheet(),
+                );
+            }
+            $theme = wp_get_theme();
+            $active_theme = array(
+                'stylesheet' => get_stylesheet(),
+                'name' => sanitize_text_field($theme->get('Name')),
+                'version' => sanitize_text_field($theme->get('Version')),
+                'template' => get_template(),
+            );
+        }
+        return array(
+            'site' => array('name'=>get_bloginfo('name'),'url'=>home_url('/'),'wp_version'=>get_bloginfo('version'),'php_version'=>PHP_VERSION),
+            'authenticated_user' => array('login'=>sanitize_user($user->user_login),'roles'=>array_values(array_map('sanitize_key',(array)$user->roles))),
+            'capabilities' => $caps,
+            'plugin_inventory_access' => (bool)$caps['activate_plugins'],
+            'theme_inventory_access' => (bool)$caps['switch_themes'],
+            'plugins' => $plugins,
+            'themes' => $themes,
+            'active_theme' => $active_theme,
+            'recommendation' => (!$caps['activate_plugins'] || !$caps['switch_themes'] || !$caps['manage_options'])
+                ? 'Для повного адміністративного керування підключи окремий WordPress Application Password користувача-адміністратора з правами manage_options, activate_plugins та switch_themes.'
+                : 'Обліковий запис має основні адміністративні права для аудиту й керування сайтом.',
+        );
     }
 
     public static function rest_auth($request) {
@@ -571,10 +640,18 @@ final class UAPM_Cloud_Agent {
             $op=(strpos($action,'list_')===0) ? 'list' : ((strpos($action,'get_')===0) ? 'get' : str_replace('_'.$type,'',$action));
             return $site ? self::remote_content($site,$type,$op,$p) : self::local_content($type,$op,$p);
         }
+        if ($action==='site_capabilities') {
+            if (!$site) { return self::site_capabilities_data(); }
+            return self::remote_request($site,'uapm-cloud-agent/v1/site-capabilities');
+        }
         if ($action==='list_plugins') {
             if (!$site) { return self::local_plugins(); }
-            $d=self::remote_request($site,'wp/v2/plugins?context=edit&per_page=100');
-            return is_wp_error($d) ? $d : array('count'=>count($d),'plugins'=>$d);
+            $d=self::remote_request($site,'uapm-cloud-agent/v1/site-capabilities');
+            if (is_wp_error($d)) { return $d; }
+            if (empty($d['plugin_inventory_access'])) {
+                return array('count'=>0,'plugins'=>array(),'access_denied'=>true,'authenticated_user'=>$d['authenticated_user'] ?? array(),'capabilities'=>$d['capabilities'] ?? array(),'recommendation'=>$d['recommendation'] ?? 'Потрібен обліковий запис із правом activate_plugins.');
+            }
+            return array('count'=>count((array)($d['plugins'] ?? array())),'plugins'=>(array)($d['plugins'] ?? array()),'authenticated_user'=>$d['authenticated_user'] ?? array(),'capabilities'=>$d['capabilities'] ?? array());
         }
         if ($action==='activate_plugin' || $action==='deactivate_plugin') {
             $plugin=sanitize_text_field($p['plugin'] ?? '');
