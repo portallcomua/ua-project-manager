@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.2.116'); // Resume scheduled UA Cloud Agent AI worker retries.
+    define('UAPM_VERSION', '1.2.116'); // Centralize remote site diagnostics through WordPress core REST API.
 }
 
 if (!defined('UAPM_DB_VERSION')) {
