@@ -1,3 +1,6 @@
+= 1.2.115 =
+* Continue tasks automatically when the model returns a tool-backed report but omits the required completion marker; resume from saved evidence, avoid repeating completed actions, and stop after two verification continuations.
+
 = 1.2.114 =
 * Add an administrator-only Retry button for failed UA Cloud Agent AI tasks; create a new auditable task and instruct the agent to inspect current site state before making changes.
 * Block retry for known unsafe legacy tasks #101 and #102 and matching unsafe prompt patterns.
