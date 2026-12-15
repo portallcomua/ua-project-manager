@@ -81,6 +81,62 @@ final class UAPM_Cloud_Agent_AI {
         add_submenu_page('uapm', 'UA Cloud Agent AI', 'UA Cloud Agent AI', 'manage_options', 'uapm-cloud-agent-ai', array(__CLASS__, 'render_page'));
     }
 
+    /** Redact credentials before task execution evidence is shown in the admin journal. */
+    private static function redact_log_value($value, $key = '') {
+        if (preg_match('/password|token|secret|api[_-]?key|authorization|cookie|credential/i', (string) $key)) {
+            return '[СКРИТО]';
+        }
+        if (is_array($value)) {
+            $safe = array();
+            foreach ($value as $child_key => $child_value) {
+                $safe[$child_key] = self::redact_log_value($child_value, (string) $child_key);
+            }
+            return $safe;
+        }
+        if (is_object($value)) {
+            return self::redact_log_value((array) $value, $key);
+        }
+        if (is_string($value)) {
+            $value = preg_replace('/\\bsk-[A-Za-z0-9_-]{12,}\\b/i', '[СКРИТО API KEY]', $value);
+            $value = preg_replace('/\\b(Bearer|Basic)\\s+[A-Za-z0-9+\\/=._-]+/i', '$1 [СКРИТО]', $value);
+            return $value;
+        }
+        return $value;
+    }
+
+    /** Extract tool calls and their matching results from the persisted conversation. */
+    private static function task_journal_entries($state) {
+        $entries = array();
+        foreach ((array) ($state['messages'] ?? array()) as $message) {
+            if (!is_array($message)) { continue; }
+            $role = (string) ($message['role'] ?? '');
+            if ($role === 'assistant' && !empty($message['tool_calls']) && is_array($message['tool_calls'])) {
+                foreach ($message['tool_calls'] as $call) {
+                    $function = is_array($call['function'] ?? null) ? $call['function'] : array();
+                    $arguments = json_decode((string) ($function['arguments'] ?? '{}'), true);
+                    $entries[] = array(
+                        'kind' => 'call',
+                        'name' => sanitize_key($function['name'] ?? 'інструмент'),
+                        'data' => self::redact_log_value(is_array($arguments) ? $arguments : (string) ($function['arguments'] ?? '')),
+                    );
+                }
+            } elseif ($role === 'tool') {
+                $raw = (string) ($message['content'] ?? '');
+                $decoded = json_decode($raw, true);
+                $entries[] = array(
+                    'kind' => 'result',
+                    'data' => self::redact_log_value(json_last_error() === JSON_ERROR_NONE ? $decoded : $raw),
+                );
+            } elseif ($role === 'assistant' && trim((string) ($message['content'] ?? '')) !== '') {
+                $entries[] = array(
+                    'kind' => 'assistant',
+                    'data' => self::redact_log_value((string) $message['content']),
+                );
+            }
+        }
+        return array_slice($entries, -80);
+    }
+
     public static function render_page() {
         if (!current_user_can('manage_options')) { return; }
         global $wpdb;
@@ -230,6 +286,22 @@ final class UAPM_Cloud_Agent_AI {
                         <p><strong>Повний текст завдання:</strong></p>
                         <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><?php echo esc_html($view_task->prompt); ?></pre>
                         <?php if ($view_task->error) : ?><p><strong>Помилка:</strong> <?php echo esc_html($view_task->error); ?></p><?php endif; ?>
+                        <?php $journal_entries = self::task_journal_entries($detail_state); ?>
+                        <h3>Журнал викликів і відповідей інструментів (<?php echo count($journal_entries); ?> записів)</h3>
+                        <?php if ($journal_entries) : ?>
+                            <div style="display:grid;gap:8px;margin:10px 0">
+                            <?php foreach ($journal_entries as $journal_index => $journal_entry) : ?>
+                                <?php
+                                    $journal_label = $journal_entry['kind'] === 'call' ? 'Виклик: ' . $journal_entry['name'] : ($journal_entry['kind'] === 'result' ? 'Відповідь інструмента' : 'Повідомлення AI');
+                                    $journal_json = wp_json_encode($journal_entry['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                                ?>
+                                <details style="border:1px solid #c3c4c7;border-radius:6px;padding:8px 10px">
+                                    <summary style="cursor:pointer;font-weight:600"><?php echo esc_html(($journal_index + 1) . '. ' . $journal_label); ?></summary>
+                                    <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;margin-bottom:0"><?php echo esc_html($journal_json === false ? '' : $journal_json); ?></pre>
+                                </details>
+                            <?php endforeach; ?>
+                            </div>
+                        <?php else : ?><p>Збережених викликів інструментів у цьому завданні немає.</p><?php endif; ?>
                         <?php if ($view_task->result) : ?><p><strong>Звіт / результат:</strong></p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto"><?php echo esc_html($view_task->result); ?></pre><?php endif; ?>
                         <a class="button" href="<?php echo esc_url(add_query_arg(array_filter(array('page'=>'uapm-cloud-agent-ai','task_search'=>$search)), admin_url('admin.php'))); ?>">Закрити повний перегляд</a>
                     </div>
@@ -640,15 +712,34 @@ final class UAPM_Cloud_Agent_AI {
             'temperature'=>0.2,
             'max_tokens'=>5000
         );
-        $response = wp_remote_post('https://api.openai.com/v1/chat/completions', array(
+        $request_args = array(
             'timeout'=>65,
             'redirection'=>0,
             'headers'=>array('Authorization'=>'Bearer ' . $key,'Content-Type'=>'application/json','Accept'=>'application/json'),
             'body'=>wp_json_encode($body)
-        ));
+        );
+        $response = wp_remote_post('https://api.openai.com/v1/chat/completions', $request_args);
         if (is_wp_error($response)) { return $response; }
         $code = (int) wp_remote_retrieve_response_code($response);
         $data = json_decode(wp_remote_retrieve_body($response), true);
+        $api_error = is_array($data) && is_array($data['error'] ?? null) ? $data['error'] : array();
+        $api_error_text = strtolower((string) ($api_error['message'] ?? ''));
+        $configured_model = (string) ($body['model'] ?? '');
+        $unknown_model = in_array((string) ($api_error['code'] ?? ''), array('model_not_found','invalid_model'), true)
+            || (strpos($api_error_text, 'model') !== false && (strpos($api_error_text, 'not found') !== false || strpos($api_error_text, 'does not exist') !== false));
+        if ($code >= 400 && $unknown_model && $configured_model !== self::MODEL_DEFAULT) {
+            // A stale/unsupported saved model must not permanently stop the task queue.
+            $body['model'] = self::MODEL_DEFAULT;
+            $request_args['body'] = wp_json_encode($body);
+            $response = wp_remote_post('https://api.openai.com/v1/chat/completions', $request_args);
+            if (is_wp_error($response)) { return $response; }
+            $code = (int) wp_remote_retrieve_response_code($response);
+            $data = json_decode(wp_remote_retrieve_body($response), true);
+            if ($code >= 200 && $code < 300 && is_array($data)) {
+                $s['model'] = self::MODEL_DEFAULT;
+                update_option(self::OPTION, $s, false);
+            }
+        }
         if ($code < 200 || $code >= 300 || !is_array($data)) {
             $message = is_array($data) && !empty($data['error']['message']) ? sanitize_text_field($data['error']['message']) : 'OpenAI API HTTP ' . $code;
             return new WP_Error('uapm_ai_api', $message, array('status'=>$code));
@@ -660,11 +751,11 @@ final class UAPM_Cloud_Agent_AI {
     }
 
     private static function run_tool($name, $arguments, $site_id, $user_id = 0) {
-        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_delete_content','wordpress_list_plugins','wordpress_set_plugin_status','wordpress_rest_discover','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_sync','uapm_mailings_progress','uapm_mailings_launch','github_read','github_write','uapm_task_status','uapm_task_list');
+        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_site_capabilities','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_delete_content','wordpress_list_plugins','wordpress_set_plugin_status','wordpress_rest_discover','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_sync','uapm_mailings_progress','uapm_mailings_launch','github_read','github_write','uapm_task_status','uapm_task_list');
         if (!in_array($name, $allowed, true)) { return new WP_Error('uapm_ai_tool_denied', 'Цей AI-інструмент не дозволений на першому етапі.'); }
         $arguments = is_array($arguments) ? $arguments : array();
         if ($name !== 'uapm_sites_list' && $name !== 'uapm_task_status' && $name !== 'uapm_task_list') { $arguments['site_id'] = $site_id; }
-        return UAPM_Cloud_Agent_MCP::ai_call_tool($name, $arguments, absint($user_id) ?: absint(self::settings()['user_id'] ?? 0));
+        return UAPM_Cloud_Agent_MCP::ai_call_tool($name, $arguments, absint($user_id) ?: absint((get_option('uapm_cloud_agent_settings', array())['token_user_id'] ?? 0)));
     }
 
     /**
