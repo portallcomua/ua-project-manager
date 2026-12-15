@@ -1,3 +1,6 @@
+= 1.2.116 =
+* Add authenticated remote-site capability diagnostics for the actual Application Password user; return WordPress/PHP versions and gated plugin/theme inventories, and use the diagnostic endpoint for remote plugin listing instead of the restricted core plugins REST route.
+
 = 1.2.115 =
 * Continue tasks automatically when the model returns a tool-backed report but omits the required completion marker; resume from saved evidence, avoid repeating completed actions, and stop after two verification continuations.
 
