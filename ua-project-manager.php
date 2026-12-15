@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.2.117'); // Centralize remote site diagnostics through WordPress core REST API.
+    define('UAPM_VERSION', '1.2.117'); // Repair Cloud Agent tool execution, recover unsupported models, and expose redacted execution journals.
 }
 
 if (!defined('UAPM_DB_VERSION')) {
