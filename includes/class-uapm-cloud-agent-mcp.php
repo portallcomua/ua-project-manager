@@ -422,6 +422,7 @@ final class UAPM_Cloud_Agent_MCP {
         $defs = array();
         $defs[] = self::tool('uapm_sites_list', 'Показує основний і всі підключені WordPress-сайти та їхні стабільні site_id.', array('type'=>'object','properties'=>(object) array(),'additionalProperties'=>false));
         $defs[] = self::tool('uapm_site_info', 'Отримує назву, URL, версії WordPress/PHP і часовий пояс вибраного сайту.', array('type'=>'object','properties'=>array('site_id'=>$site),'required'=>array('site_id'),'additionalProperties'=>false));
+        $defs[] = self::tool('wordpress_site_capabilities', 'Перевіряє фактичного користувача Application Password, його ролі та capabilities; повертає інвентар плагінів і тем лише коли обліковий запис має відповідні права.', array('type'=>'object','properties'=>array('site_id'=>$site),'required'=>array('site_id'),'additionalProperties'=>false));
         $defs[] = self::tool('wordpress_list_content', 'Список записів або сторінок сайту. Використовуй для пошуку перед редагуванням.', array('type'=>'object','properties'=>array('site_id'=>$site,'type'=>array('type'=>'string','enum'=>array('posts','pages')),'per_page'=>array('type'=>'integer','minimum'=>1,'maximum'=>50),'status'=>array('type'=>'string','enum'=>array('publish','draft','pending','private','future','any'))),'required'=>array('site_id','type'),'additionalProperties'=>false));
         $defs[] = self::tool('wordpress_get_content', 'Читає повний вміст конкретного запису або сторінки за ID.', array('type'=>'object','properties'=>array('site_id'=>$site,'type'=>array('type'=>'string','enum'=>array('post','page')),'id'=>$integer),'required'=>array('site_id','type','id'),'additionalProperties'=>false));
         $defs[] = self::tool('wordpress_create_content', 'Створює запис або сторінку. За замовчуванням чернетка; публікація потребує підтвердження в адмінці.', array('type'=>'object','properties'=>array('site_id'=>$site,'type'=>array('type'=>'string','enum'=>array('post','page')),'title'=>$str,'content'=>$str,'excerpt'=>$str,'slug'=>$str,'status'=>array('type'=>'string','enum'=>array('draft','pending','private','publish','future'))),'required'=>array('site_id','type','title'),'additionalProperties'=>false), true);
@@ -445,11 +446,11 @@ final class UAPM_Cloud_Agent_MCP {
 
     /** Restricted tool surface for server-side autonomous AI. */
     public static function ai_tool_definitions() {
-        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_delete_content','wordpress_list_plugins','wordpress_set_plugin_status','wordpress_rest_discover','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_sync','uapm_mailings_progress','uapm_mailings_launch','github_read','github_write','uapm_task_status','uapm_task_list');
+        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_site_capabilities','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_delete_content','wordpress_list_plugins','wordpress_set_plugin_status','wordpress_rest_discover','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_sync','uapm_mailings_progress','uapm_mailings_launch','github_read','github_write','uapm_task_status','uapm_task_list');
         return array_values(array_filter(self::tools(), function($tool) use ($allowed) { return in_array($tool['name'], $allowed, true); }));
     }
     public static function ai_call_tool($name, $args, $user_id) {
-        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_delete_content','wordpress_list_plugins','wordpress_set_plugin_status','wordpress_rest_discover','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_sync','uapm_mailings_progress','uapm_mailings_launch','github_read','github_write','uapm_task_status','uapm_task_list');
+        $allowed = array('uapm_sites_list','uapm_site_info','wordpress_site_capabilities','wordpress_list_content','wordpress_get_content','wordpress_create_content','wordpress_update_content','wordpress_delete_content','wordpress_list_plugins','wordpress_set_plugin_status','wordpress_rest_discover','wordpress_rest_read','wordpress_rest_write','uapm_snapshot','uapm_sync','uapm_mailings_progress','uapm_mailings_launch','github_read','github_write','uapm_task_status','uapm_task_list');
         if (!in_array($name, $allowed, true)) { return new WP_Error('uapm_ai_tool_denied', 'Інструмент не дозволений для автономного AI.'); }
         if (!user_can(absint($user_id), 'manage_options')) { return new WP_Error('uapm_ai_user_denied', 'Не знайдено адміністратора для виконання завдання.'); }
         return self::call_tool($name, is_array($args) ? $args : array(), absint($user_id));
@@ -527,6 +528,7 @@ final class UAPM_Cloud_Agent_MCP {
         $action = '';
         if ($name === 'uapm_sites_list') { return UAPM_Cloud_Agent::mcp_sites(); }
         if ($name === 'uapm_site_info') { $action='site_info'; }
+        elseif ($name === 'wordpress_site_capabilities') { $action='site_capabilities'; }
         elseif ($name === 'wordpress_list_content') {
             $type = ($a['type'] ?? '') === 'pages' ? 'page' : 'post';
             $action = $type === 'page' ? 'list_pages' : 'list_posts';
