@@ -425,6 +425,54 @@ final class UAPM_Cloud_Agent {
         return is_array($data) ? $data : array();
     }
 
+    private static function remote_site_capabilities($site) {
+        $user=self::remote_request($site,'wp/v2/users/me?context=edit');
+        if (is_wp_error($user)) {
+            return array(
+                'site'=>array('url'=>esc_url_raw($site['url'] ?? '')),
+                'authenticated'=>false,
+                'error'=>$user->get_error_message(),
+                'recommendation'=>'Перевір HTTPS, username та Application Password адміністратора в підключенні сайту.',
+            );
+        }
+        $roles=array_values(array_map('sanitize_key',(array)($user['roles'] ?? array())));
+        $probe=function($path) use ($site) {
+            $result=self::remote_request($site,$path);
+            if (!is_wp_error($result)) { return true; }
+            $status=(int)$result->get_error_data('status');
+            if (in_array($status,array(401,403),true)) { return false; }
+            return null;
+        };
+        // Probe permissions through standard WordPress REST endpoints. No custom
+        // UA Project Manager code is required on the connected site.
+        $plugin_access=$probe('wp/v2/plugins?context=edit&per_page=1');
+        $theme_access=$probe('wp/v2/themes?context=edit&status=active&per_page=1');
+        $settings_access=$probe('wp/v2/settings');
+        $post_access=$probe('wp/v2/posts?context=edit&status=draft&per_page=1');
+        $page_access=$probe('wp/v2/pages?context=edit&status=draft&per_page=1');
+        $caps=array(
+            'manage_options'=>$settings_access,
+            'activate_plugins'=>$plugin_access,
+            'switch_themes'=>$theme_access,
+            'edit_posts'=>$post_access,
+            'edit_pages'=>$page_access,
+            'administrator_role'=>in_array('administrator',$roles,true),
+        );
+        $all_admin=($settings_access===true && $plugin_access===true && $theme_access===true);
+        return array(
+            'site'=>array('url'=>esc_url_raw($site['url'] ?? ''),'name'=>sanitize_text_field($site['label'] ?? '')),
+            'authenticated'=>true,
+            'authenticated_user'=>array('id'=>absint($user['id'] ?? 0),'login'=>sanitize_user($user['slug'] ?? $user['username'] ?? ''),'name'=>sanitize_text_field($user['name'] ?? ''),'roles'=>$roles),
+            'capabilities'=>$caps,
+            'plugin_inventory_access'=>$plugin_access===true,
+            'theme_inventory_access'=>$theme_access===true,
+            'permission_probe'=>'WordPress core REST API',
+            'recommendation'=>$all_admin
+                ? 'Підключення має підтверджені права керування налаштуваннями, плагінами й темами.'
+                : 'Деякі права не підтверджені. Потрібен Application Password користувача-адміністратора; значення null означає, що WordPress не дозволив однозначно перевірити право.',
+        );
+    }
+
     private static function safe_status($status) {
         $status=sanitize_key($status ?: 'draft');
         return in_array($status,array('draft','pending','private','publish','future'),true) ? $status : 'draft';
@@ -642,16 +690,28 @@ final class UAPM_Cloud_Agent {
         }
         if ($action==='site_capabilities') {
             if (!$site) { return self::site_capabilities_data(); }
-            return self::remote_request($site,'uapm-cloud-agent/v1/site-capabilities');
+            return self::remote_site_capabilities($site);
         }
         if ($action==='list_plugins') {
             if (!$site) { return self::local_plugins(); }
-            $d=self::remote_request($site,'uapm-cloud-agent/v1/site-capabilities');
-            if (is_wp_error($d)) { return $d; }
-            if (empty($d['plugin_inventory_access'])) {
-                return array('count'=>0,'plugins'=>array(),'access_denied'=>true,'authenticated_user'=>$d['authenticated_user'] ?? array(),'capabilities'=>$d['capabilities'] ?? array(),'recommendation'=>$d['recommendation'] ?? 'Потрібен обліковий запис із правом activate_plugins.');
+            $plugins=self::remote_request($site,'wp/v2/plugins?context=edit&per_page=100');
+            if (is_wp_error($plugins)) {
+                $diagnostic=self::remote_site_capabilities($site);
+                return array('count'=>0,'plugins'=>array(),'access_denied'=>true,'diagnostic'=>$diagnostic,'error'=>$plugins->get_error_message());
             }
-            return array('count'=>count((array)($d['plugins'] ?? array())),'plugins'=>(array)($d['plugins'] ?? array()),'authenticated_user'=>$d['authenticated_user'] ?? array(),'capabilities'=>$d['capabilities'] ?? array());
+            $items=array();
+            foreach ((array)$plugins as $plugin) {
+                if (!is_array($plugin)) { continue; }
+                $items[]=array(
+                    'plugin'=>sanitize_text_field($plugin['plugin'] ?? ''),
+                    'name'=>sanitize_text_field($plugin['name'] ?? $plugin['plugin'] ?? ''),
+                    'version'=>sanitize_text_field($plugin['version'] ?? ''),
+                    'active'=>($plugin['status'] ?? '')==='active',
+                    'status'=>sanitize_key($plugin['status'] ?? ''),
+                    'author'=>sanitize_text_field(wp_strip_all_tags($plugin['author'] ?? '')),
+                );
+            }
+            return array('count'=>count($items),'plugins'=>$items,'source'=>'WordPress core REST API');
         }
         if ($action==='activate_plugin' || $action==='deactivate_plugin') {
             $plugin=sanitize_text_field($p['plugin'] ?? '');
