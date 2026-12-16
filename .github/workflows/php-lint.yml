@@ -27,3 +27,5 @@ jobs:
           find . -path './.git' -prune -o -name '*.php' -type f -print0 | xargs -0 -n1 php -l
       - name: Run UA Cloud Agent MCP protocol tests
         run: php tests/test-uapm-cloud-agent-mcp.php
+      - name: Run UA Cloud Agent security regression tests
+        run: php tests/test-cloud-agent-security.php
