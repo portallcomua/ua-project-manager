@@ -43,14 +43,9 @@ final class UAPM_Cloud_Agent_Bridge {
     private static function backup_dir() {
         $root = dirname(rtrim(ABSPATH, '/\\')) . '/uapm-bridge-backups';
         if (!is_dir($root) && !@wp_mkdir_p($root)) {
-            $up = wp_upload_dir();
-            $root = trailingslashit($up['basedir']) . 'uapm-bridge-backups';
-            if (!is_dir($root) && !wp_mkdir_p($root)) {
-                return new WP_Error('uapm_bridge_backup_dir', 'Не вдалося створити каталог резервних копій.');
-            }
-            if (!file_exists($root . '/.htaccess')) {
-                @file_put_contents($root . '/.htaccess', "Order deny,allow\nDeny from all\n");
-            }
+            // Never fall back to a public uploads directory: on Nginx, .htaccess
+            // is ignored and source backups could become directly downloadable.
+            return new WP_Error('uapm_bridge_backup_dir', 'Не вдалося створити приватний каталог резервних копій поза публічним web-root.');
         }
         if (!file_exists($root . '/index.php')) {
             @file_put_contents($root . '/index.php', "<?php\n// Silence is golden.\n");
