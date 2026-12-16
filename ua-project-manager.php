@@ -4,7 +4,7 @@
  * Plugin URI: https://uaserver.pp.ua/
  * Update URI: https://github.com/portallcomua/ua-project-manager
  * Description: Central management system for UA projects, plugins, releases, licenses, payments and integrations.
- * Version: 1.2.118
+ * Version: 1.3.0
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Author: UAServer
@@ -20,11 +20,11 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.2.118'); // Repair Cloud Agent tool execution, recover unsupported models, and expose redacted execution journals.
+    define('UAPM_VERSION', '1.3.0'); // Repair Cloud Agent tool execution, recover unsupported models, and expose redacted execution journals.
 }
 
 if (!defined('UAPM_DB_VERSION')) {
-    define('UAPM_DB_VERSION', '1.6.2');
+    define('UAPM_DB_VERSION', '1.6.3');
 }
 
 if (!defined('UAPM_FILE')) {
@@ -80,6 +80,12 @@ final class UAPM_Plugin {
                 if (class_exists('UA_Promo_Publisher')) {
         UA_Promo_Publisher::schema();
         UA_Promo_Publisher::seed_defaults();
+    }
+    if (class_exists('UAPM_Cloud_Agent')) {
+        UAPM_Cloud_Agent::install_schema();
+    }
+    if (class_exists('UAPM_Cloud_Agent_AI')) {
+        UAPM_Cloud_Agent_AI::install_schema();
     }
     update_option('uapm_db_version', UAPM_DB_VERSION);
                 update_option('uapm_modules_schema_ver', UAPM_DB_VERSION, false);
