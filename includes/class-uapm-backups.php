@@ -38,7 +38,10 @@ class UAPM_Backups {
         $uploads = wp_upload_dir();
         if (empty($uploads['error']) && !empty($uploads['basedir'])) {
             $legacy = trailingslashit($uploads['basedir']) . 'uapm-backups';
-            if (is_dir($legacy) && !is_link($legacy)) {
+            if (is_link($legacy)) {
+                return new WP_Error('uapm_backup_legacy_symlink', 'Стара папка резервних копій є символічним посиланням; автоматичне перенесення зупинено.');
+            }
+            if (is_dir($legacy)) {
                 @file_put_contents($legacy . '/index.php', "<?php\n// Silence is golden.\n");
                 @file_put_contents($legacy . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n");
                 foreach ((array) glob($legacy . '/*') as $old_file) {
