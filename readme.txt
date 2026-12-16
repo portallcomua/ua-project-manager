@@ -1,3 +1,8 @@
+= 1.3.6 =
+* Add approve/reject controls to Cloud Agent AI task details and task list, resuming the exact queued operation.
+* Add authenticated Cloud Agent AI task review and approval to the Android app.
+* Add signed Telegram inline approval/rejection buttons and a secret-token webhook, with links to the matching AI task.
+
 = 1.3.5 =
 * Fix the Pay Box migration fatal error by calling the global UAPM_Project_Automation class from its namespaced bootstrap.
 * Keep the one-time project and Pay Box migration safe so the WordPress admin can load.
