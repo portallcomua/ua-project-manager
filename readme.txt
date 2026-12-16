@@ -1,3 +1,9 @@
+= 1.4.2 =
+* Enable authenticated Playwright browser checks from Cloud Agent for mobile, desktop or both viewports.
+* Require a strong Worker Bearer token and enforce same-origin public DNS checks for every browser request, including redirects and subresources.
+* Register the one-minute AI queue schedule explicitly and use an atomic database lease to prevent concurrent workers from claiming the same queue.
+* Publish the standalone Cloud Agent Bridge and Playwright Worker ZIP packages with each release.
+
 = 1.4.0 =
 * Show the repeat action for completed tasks and add it to task details.
 * Make task retries re-audit the live site and verify each requested change instead of trusting the previous report.
