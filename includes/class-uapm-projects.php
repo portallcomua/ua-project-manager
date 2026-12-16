@@ -74,13 +74,14 @@ final class UAPM_Projects {
         }
 
         $now = current_time('mysql');
+        $canonical_slug = self::unique_slug($prepared['slug']);
 
         $result = $wpdb->insert(
             self::table(),
             array(
                 'name' => $prepared['name'],
-                'slug' => self::unique_slug($prepared['slug']),
-                'project_key' => self::unique_slug($prepared['project_key'] ? $prepared['project_key'] : $prepared['slug']),
+                'slug' => $canonical_slug,
+                'project_key' => $canonical_slug,
                 'description' => $prepared['description'],
                 'project_type' => $prepared['project_type'],
                 'status' => $prepared['status'],
