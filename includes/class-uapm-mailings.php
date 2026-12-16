@@ -357,7 +357,7 @@ class UAPM_Mailings {
             $mailing = self::get($mailing_id);
             if (!$mailing || $mailing->status === 'sent') return;
 
-            $recipients = self::get_recipients(absint($mailing->project_id), $mailing->target_filter ?? 'customers');
+            $recipients = self::get_mailing_recipients($mailing);
             $last_email = strtolower(sanitize_email((string) ($mailing->last_email ?? '')));
             $next = null;
             foreach ((array) $recipients as $recipient) {
@@ -593,7 +593,7 @@ class UAPM_Mailings {
             echo '<option value="cmsfc_list:' . (int) $lst->id . '">Список контактів Finder: ' . esc_html($lst->name) . '</option>';
         }
         echo '</select></td></tr>';
-        echo '<tr class="uapm-manual-recipients"><th><label for="uapm-manual-recipients">Список отримувачів</label></th><td><textarea class="large-text" rows="7" id="uapm-manual-recipients" name="manual_recipients" placeholder="Вставте текст, список email або вміст CSV/TXT"></textarea><p><input type="file" id="uapm-mailing-recipient-file" accept=".txt,.csv,.log,.md,text/plain,text/csv"> <button type="button" class="button" id="uapm-clean-mailing-recipients">Очистити від мотлоху</button> <span id="uapm-recipient-count"></span></p><p class="description">З файлу або тексту будуть вилучені унікальні email-адреси. Для власного списку використовується той самий механізм черги та звітів.</p></td></tr>';
+        echo '<tr class="uapm-manual-recipients"><th><label for="uapm-manual-recipients">Список отримувачів</label></th><td><textarea class="large-text" rows="7" id="uapm-manual-recipients" name="manual_recipients" placeholder="Вставте текст, список email або вміст CSV/TXT"></textarea><p><input type="file" id="uapm-mailing-recipient-file" accept=".txt,.csv,.log,.md,.html,.htm,.xml,.json,text/plain,text/csv" multiple> <button type="button" class="button" id="uapm-clean-mailing-recipients">Очистити від мотлоху</button> <span id="uapm-recipient-count"></span></p><p class="description">З файлу або тексту будуть вилучені унікальні email-адреси. Для власного списку використовується той самий механізм черги та звітів.</p></td></tr>';
         echo '<tr><th><label for="uapm-mailing-message">Текст (HTML або текст)</label></th><td><div style="margin-bottom:6px;display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="button" id="uapm-mailing-media">🖼️ Вставити фото з медіатеки</button><button type="button" class="button" id="uapm-mailing-img-url">🔗 Картинка за URL</button></div><textarea required class="large-text" rows="10" id="uapm-mailing-message" name="message"></textarea><p class="description">Мітки: {{name}}, {{email}}, {domain}, {url}, {site_title}. Можна вставляти HTML-теги та зображення &lt;img&gt;.</p></td></tr>';
         echo '</table>';
 
@@ -602,17 +602,17 @@ class UAPM_Mailings {
 
         echo '<p><a class="button button-secondary" href="' . esc_url(admin_url('admin.php?page=uapm-mailing-reports')) . '">📊 Окрема сторінка звітів розсилок</a></p>';
         echo '<h2>Історія розсилок</h2>';
-        echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Надіслано</th><th>Помилки</th><th>Дія</th></tr></thead><tbody>';
+        echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Надіслано</th><th>Помилки</th><th>Прогрес</th><th>Дія</th></tr></thead><tbody>';
 
         if ($mailings) {
             foreach ($mailings as $mailing) {
                 echo '<tr>';
                 echo '<td>' . esc_html($mailing->name) . '</td>';
                 echo '<td>' . esc_html($mailing->subject) . '</td>';
-                echo '<td>' . esc_html($mailing->status) . '</td>';
+                echo '<td data-uapm-mailing-status="' . esc_attr($mailing->status) . '">' . esc_html($mailing->status) . '</td>';
                 echo '<td>' . absint($mailing->recipient_count) . '</td>';
                 echo '<td>' . absint($mailing->sent_count) . '</td>';
-                echo '<td>' . absint($mailing->failed_count) . '</td>';
+                echo '<td>' . absint($mailing->failed_count) . '</td>';\n                $progress_total = max(0, absint($mailing->recipient_count));\n                $progress_done = min($progress_total, absint($mailing->sent_count) + absint($mailing->failed_count));\n                $progress_pct = $progress_total ? (int) floor(($progress_done / $progress_total) * 100) : 0;\n                echo '<td style="min-width:140px"><div style="height:10px;background:#e5e7eb;border-radius:8px;overflow:hidden"><span style="display:block;height:10px;width:' . $progress_pct . '%;background:#2271b1"></span></div><small>' . $progress_pct . '% (' . $progress_done . '/' . $progress_total . ')</small></td>';
                 echo '<td>';
 
                 if ($mailing->status === 'queued') {
@@ -631,11 +631,12 @@ class UAPM_Mailings {
                 echo '</td></tr>';
             }
         } else {
-            echo '<tr><td colspan="7">Розсилок поки немає.</td></tr>';
+            echo '<tr><td colspan="8">Розсилок поки немає.</td></tr>';
         }
 
         echo '</tbody></table>';
-        echo '<script>(function(){var source=document.getElementById("uapm-mailing-source"),row=document.querySelector(".uapm-manual-recipients"),ta=document.getElementById("uapm-manual-recipients"),file=document.getElementById("uapm-mailing-recipient-file"),clean=document.getElementById("uapm-clean-mailing-recipients"),count=document.getElementById("uapm-recipient-count");function toggle(){if(row)row.style.display=source&&source.value==="manual"?"":"none";}function extract(raw){var m=String(raw||"").match(/[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}/gi)||[];var seen={};return m.map(function(x){return x.toLowerCase();}).filter(function(x){if(seen[x])return false;seen[x]=1;return true;});}if(source){source.addEventListener("change",toggle);toggle();}if(clean&&ta)clean.addEventListener("click",function(){var list=extract(ta.value);ta.value=list.join("\\n");if(count)count.textContent="Знайдено: "+list.length;});if(file&&ta)file.addEventListener("change",function(){var f=file.files&&file.files[0];if(!f)return;var reader=new FileReader();reader.onload=function(){var list=extract(String(reader.result||""));var existing=extract(ta.value);var all=extract(existing.concat(list).join("\\n"));ta.value=all.join("\\n");if(count)count.textContent="Знайдено: "+all.length;};reader.readAsText(f);});})();</script>';
+        echo '<script>(function(){if(document.querySelector("[data-uapm-mailing-status=\\\"queued\\\"]")){window.setTimeout(function(){window.location.reload();},15000);}})();</script>';
+        echo '<script>(function(){var source=document.getElementById("uapm-mailing-source"),row=document.querySelector(".uapm-manual-recipients"),ta=document.getElementById("uapm-manual-recipients"),file=document.getElementById("uapm-mailing-recipient-file"),clean=document.getElementById("uapm-clean-mailing-recipients"),count=document.getElementById("uapm-recipient-count");function toggle(){if(row)row.style.display=source&&source.value==="manual"?"":"none";}function extract(raw){var m=String(raw||"").match(/[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}/gi)||[];var seen={};return m.map(function(x){return x.toLowerCase();}).filter(function(x){if(seen[x])return false;seen[x]=1;return true;});}if(source){source.addEventListener("change",toggle);toggle();}if(clean&&ta)clean.addEventListener("click",function(){var list=extract(ta.value);ta.value=list.join("\\n");if(count)count.textContent="Знайдено: "+list.length;});if(file&&ta)file.addEventListener("change",function(){var files=Array.prototype.slice.call(file.files||[]);if(!files.length)return;Promise.all(files.map(function(f){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result||""));};reader.onerror=function(){reject(new Error("Не вдалося прочитати "+f.name));};reader.readAsText(f);});})).then(function(contents){var list=extract(contents.join("\\n"));var existing=extract(ta.value);var all=extract(existing.concat(list).join("\\n"));ta.value=all.join("\\n");if(count)count.textContent="Знайдено: "+all.length+" унікальних адрес із "+files.length+" файлів";}).catch(function(error){if(count)count.textContent=error.message;});});})();</script>';
         echo '<script>(function(){var tpls=' . wp_json_encode($saved_templates) . ';var sel=document.getElementById("uapm-mailing-template");var btn=document.getElementById("uapm-apply-mailing-template");function applyTpl(){if(!sel||!sel.value||!tpls[sel.value])return;var t=tpls[sel.value];var n=document.getElementById("uapm-mailing-name");var s=document.getElementById("uapm-mailing-subject");var m=document.getElementById("uapm-mailing-message");if(n&&!n.value)n.value=t.name||"";if(s)s.value=t.subject||"";if(m)m.value=t.body||"";}if(btn)btn.addEventListener("click",applyTpl);if(sel)sel.addEventListener("change",applyTpl);function ins(html){var m=document.getElementById("uapm-mailing-message");if(!m)return;var st=m.selectionStart||m.value.length,en=m.selectionEnd||m.value.length;m.value=m.value.slice(0,st)+html+m.value.slice(en);}var mb=document.getElementById("uapm-mailing-media");if(mb)mb.addEventListener("click",function(){if(!window.wp||!wp.media){alert("Медіатека недоступна.");return;}var f=wp.media({title:"Зображення для розсилки",button:{text:"Вставити"},multiple:false,library:{type:"image"}});f.on("select",function(){var a=f.state().get("selection").first().toJSON();ins("<img src=\""+a.url+"\" alt=\""+(a.alt||"")+"\" style=\"max-width:100%;height:auto;\" />");});f.open();});var ub=document.getElementById("uapm-mailing-img-url");if(ub)ub.addEventListener("click",function(){var u=prompt("URL зображення (https://...):","https://");if(u&&/^https?:\/\//i.test(u.trim()))ins("<img src=\""+u.trim()+"\" alt=\"\" style=\"max-width:100%;height:auto;\" />");});})();</script>';
         echo '<script>(function(){var projectTemplates=' . wp_json_encode($project_template_ids) . ';var projectSelect=document.getElementById("uapm-mailing-project");var templateSelect=document.getElementById("uapm-mailing-template");function applyProjectTemplate(){if(!projectSelect||!templateSelect)return;var id=Number(projectTemplates[projectSelect.value]||0);if(!id)return;var key="cmsf:"+id;var found=Array.prototype.some.call(templateSelect.options,function(option){return option.value===key;});if(found){templateSelect.value=key;templateSelect.dispatchEvent(new Event("change",{bubbles:true}));}}if(projectSelect){projectSelect.addEventListener("change",applyProjectTemplate);applyProjectTemplate();}})();</script>';
         echo '</div>';
