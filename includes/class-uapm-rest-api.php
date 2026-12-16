@@ -175,13 +175,17 @@ final class UAPM_REST_API {
             foreach ((array) UAPM_Projects::get_all(array('limit' => 300, 'orderby' => 'name', 'order' => 'ASC')) as $p) {
                 $projects[] = array(
                     'id' => (int) $p->id,
-                    'project_key' => (string) ($p->project_key ?? $p->slug),
+                    'project_key' => (string) ($p->slug ?? $p->project_key),
+                    'slug' => (string) ($p->slug ?? ''),
+
                     'name' => (string) $p->name,
                     'description' => (string) ($p->description ?? ''),
                     'project_type' => (string) ($p->project_type ?? 'plugin'),
                     'status' => (string) ($p->status ?? 'active'),
                     'version' => (string) ($p->version ?? '1.0.0'),
                     'website_url' => (string) ($p->website_url ?? ''),
+                    'main_website_url' => (string) ($p->website_url ?? ''),
+                    'demo_url' => (string) UAPM_Projects::get_meta((int) $p->id, 'demo_url', ''),
                     'github_url' => (string) ($p->github_repository ?? ''),
                     'github_repository' => (string) ($p->github_repository ?? ''),
                     'site_page_url' => (string) UAPM_Projects::get_meta((int) $p->id, 'product_page_url', ''),
