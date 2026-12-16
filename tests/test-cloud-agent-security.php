@@ -103,10 +103,14 @@ check(is_string($cron_token) && strlen($cron_token) >= 40, 'persistent Cron toke
 $stored_token = invoke_private('UAPM_Cloud_Agent_AI', 'get_cron_token', array(false));
 check(hash_equals($cron_token, $stored_token), 'persistent Cron token decrypts consistently');
 
+$legacy_backup_dir = WP_CONTENT_DIR . '/uploads/uapm-backups';
+wp_mkdir_p($legacy_backup_dir);
+file_put_contents($legacy_backup_dir . '/legacy-test.zip', 'legacy-backup');
 $project_backup_dir = UAPM_Backups::get_backup_directory();
 check(!is_wp_error($project_backup_dir), 'project ZIP backup directory is created');
 $real_project_backup = realpath($project_backup_dir);
 check($real_project_backup && strpos(str_replace('\\\\', '/', $real_project_backup), str_replace('\\\\', '/', realpath($_SERVER['DOCUMENT_ROOT'])) . '/') !== 0, 'project ZIP backups are stored outside web document root');
+check(file_exists($project_backup_dir . '/legacy-test.zip') && !file_exists($legacy_backup_dir . '/legacy-test.zip'), 'legacy uploads backup is migrated into private storage');
 $backup_dir = invoke_private('UAPM_Cloud_Agent', 'private_backup_dir');
 check(!is_wp_error($backup_dir), 'private backup directory is created');
 $real_backup = realpath($backup_dir);
