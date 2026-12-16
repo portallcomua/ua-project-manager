@@ -926,16 +926,7 @@ final class UAPM_Cloud_Agent {
         if ($action === 'wp_rest_write' && preg_match('/\\.php(?:$|[?&#])/i', (string) ($params['path'] ?? ''))) {
             return true;
         }
-        if ($policy === 'strict_approval') {
-            return true;
-        }
         $critical = array('delete_post','delete_page','activate_plugin','deactivate_plugin','mailings_launch','github_write','uapm_sync');
-        if ($policy === 'full_autonomous') {
-            if ($action === 'github_write' && strtoupper((string) ($params['method'] ?? 'POST')) === 'DELETE') {
-                return true;
-            }
-            return false;
-        }
         if (in_array($action, $critical, true)) {
             return true;
         }
@@ -945,6 +936,12 @@ final class UAPM_Cloud_Agent {
             if ($method === 'DELETE' || strpos($path, 'plugins') !== false || strpos($path, 'users') !== false) {
                 return true;
             }
+        }
+        if ($policy === 'strict_approval') {
+            return true;
+        }
+        if ($policy === 'full_autonomous') {
+            return false;
         }
         return false;
     }
@@ -1077,8 +1074,12 @@ final class UAPM_Cloud_Agent {
             return new WP_Error('uapm_file_scope_missing', 'Каталог wp-content/' . $scope . ' відсутній або є символічним посиланням.');
         }
         $real_scope = rtrim(str_replace('\\', '/', $real_scope), '/');
-        $rel = trim(str_replace('\\', '/', (string) $rel_path), '/');
-        if ($rel !== '' && (strpos($rel, "\0") !== false || $rel[0] === '/' || preg_match('#(^|/)\\.{1,2}(/|$)#', $rel))) {
+        $raw_rel = str_replace('\\', '/', (string) $rel_path);
+        if ($raw_rel !== '' && ($raw_rel[0] === '/' || preg_match('/^[A-Za-z]:\\//', $raw_rel))) {
+            return new WP_Error('uapm_file_traversal', 'Абсолютні шляхи файлів заборонені.');
+        }
+        $rel = trim($raw_rel, '/');
+        if ($rel !== '' && (strpos($rel, "\0") !== false || preg_match('#(^|/)\\.{1,2}(/|$)#', $rel))) {
             return new WP_Error('uapm_file_traversal', 'Некоректний відносний шлях файлу.');
         }
         $segments = $rel === '' ? array() : explode('/', $rel);
