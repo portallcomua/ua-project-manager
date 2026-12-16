@@ -393,7 +393,7 @@ final class UAPM_Admin {
             'uapm-hub-projects' => array('uapm-projects', 'uapm-project-report', 'uapm-clients', 'uapm-customers', 'uapm-calendar', 'uapm-notes', 'uapm-comments', 'uapm-attachments', 'uapm-project-activity', 'uapm-activity-feed'),
             'uapm-hub-advertising' => array('uapm-advertisers', 'uapm-ad-blocks', 'uapm-browzira', 'uapm-ad-reports', 'uacc', 'uacc_new', 'uacc_newsletter'),
             'uapm-hub-payments' => array('uapm-payments', 'uapm-licenses', 'uapm-paybox-services', 'uapm-paybox-premiums', 'uapm-paybox-settings'),
-            'uapm-hub-finder' => array('uapm-finder-search', 'uapm-finder-import', 'uapm-finder-lists', 'uapm-finder-contacts', 'uapm-finder-templates', 'uapm-finder-settings', 'uapm-mailings', 'uapp', 'uapp-resources', 'uapp-campaigns', 'uapp-settings'),
+            'uapm-hub-finder' => array('uapm-finder-search', 'uapm-finder-import', 'uapm-finder-lists', 'uapm-finder-contacts', 'uapm-finder-templates', 'uapm-finder-settings', 'uapm-mailings', 'ens-newsletter', 'uapp', 'uapp-resources', 'uapp-campaigns', 'uapp-settings'),
             'uapm-hub-tasks' => array('uapm-tasks', 'uapm-milestones', 'uapm-task-sync'),
             'uapm-hub-statistics' => array('uapm-analytics', 'uapm-reports'),
             'uapm-hub-referrals' => array('uapm-referrals', 'uapm-referral', 'uapm-referral-system'),
@@ -430,6 +430,7 @@ final class UAPM_Admin {
             'uapm-finder-templates' => 'Шаблони листів',
             'uapm-finder-settings' => 'Налаштування Web Finder',
             'uapm-mailings' => 'Розсилки клієнтам',
+            'ens-newsletter' => 'Email розсилка',
             'uapp' => 'Promo Publisher: Огляд',
             'uapp-resources' => 'Promo Publisher: Майданчики',
             'uapp-campaigns' => 'Promo Publisher: Кампанії',
@@ -571,6 +572,7 @@ final class UAPM_Admin {
                 array('Шаблони листів', 'uapm-finder-templates', 'Шаблони для Finder.'),
                 array('Налаштування Finder', 'uapm-finder-settings', 'Параметри пошуку та збору контактів.'),
                 array('Розсилки', 'uapm-mailings', 'Кампанії для клієнтів проєктів.'),
+                array('Email розсилка', 'ens-newsletter', 'Окрема розсилка довільним спискам email, очищення тексту та імпорт TXT/CSV.'),
                 array('Promo Publisher', 'uapp', 'Майданчики та промо-кампанії просування.')
             )),
             'uapm-hub-tasks' => array('title' => 'Задачі', 'description' => 'Планування та контроль виконання.', 'links' => array(
