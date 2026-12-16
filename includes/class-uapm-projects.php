@@ -145,7 +145,6 @@ final class UAPM_Projects {
         if (!array_key_exists('github_branch', $data)) {
             $data['github_branch'] = (string) $existing->github_branch !== '' ? (string) $existing->github_branch : 'main';
         }
-        $has_explicit_project_key = array_key_exists('project_key', $data);
         $prepared = self::sanitize_project_data($data);
 
         if (is_wp_error($prepared)) {
@@ -163,9 +162,8 @@ final class UAPM_Projects {
             array(
                 'name' => $prepared['name'],
                 'slug' => $slug,
-                'project_key' => $has_explicit_project_key && $prepared['project_key'] !== ''
-                    ? self::unique_slug($prepared['project_key'], $project_id)
-                    : $existing->project_key,
+                // The system slug is the single canonical identifier across UAPM, product pages and Pay Box.
+                'project_key' => self::unique_slug($slug, $project_id),
                 'description' => $prepared['description'],
                 'project_type' => $prepared['project_type'],
                 'status' => $prepared['status'],
@@ -419,10 +417,6 @@ final class UAPM_Projects {
             'meta_value' => maybe_serialize($value),
             'updated_at' => current_time('mysql'),
         ), array('%d', '%s', '%s', '%s'));
-        // Product page URL is the canonical website URL shown in project cards.
-        if ($saved && $key === 'product_page_url') {
-            $wpdb->update(self::table(), array('website_url' => esc_url_raw((string) $value)), array('id' => $project_id), array('%s'), array('%d'));
-        }
         return $saved;
     }
 
@@ -1078,8 +1072,8 @@ final class UAPM_Projects {
             $current_project = self::get($saved_project_id);
             if ($current_project) {
                 self::sync_paybox_service_slug(
-                    $previous_project ? $previous_project->slug : '',
-                    $current_project->slug,
+                    $previous_project ? ($previous_project->project_key ?: $previous_project->slug) : '',
+                    $current_project->project_key ?: $current_project->slug,
                     (string) $current_project->name
                 );
             }
@@ -1089,6 +1083,9 @@ final class UAPM_Projects {
             if (array_key_exists('product_page_url', $data) || array_key_exists('site_page_url', $data)) {
                 $raw_page_url = array_key_exists('site_page_url', $data) ? $data['site_page_url'] : $data['product_page_url'];
                 self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(trim((string) $raw_page_url)));
+            }
+            if (array_key_exists('demo_url', $data)) {
+                self::save_meta($saved_project_id, 'demo_url', esc_url_raw(trim((string) $data['demo_url'])));
             }
             if (array_key_exists('email_template_id', $data)) {
                 self::save_meta($saved_project_id, 'email_template_id', absint($data['email_template_id']));
