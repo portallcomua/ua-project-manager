@@ -151,7 +151,7 @@ function sync_existing_projects_to_paybox() {
     global $wpdb;
     $offset = 0;
     do {
-        $projects = \\UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset));
+        $projects = \UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset));
         foreach ((array) $projects as $project) {
             $project_id = absint($project->id ?? 0);
             if (!$project_id) { continue; }
