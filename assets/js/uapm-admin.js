@@ -103,23 +103,26 @@
     }
 
     document.addEventListener('pointerover', function(e){
-        var link = e.target.closest('.uapm-table a[href*="edit_project="], .upb-wrap table a[href*="action=edit"][href*="id="]');
+        var link = e.target.closest('.upb-wrap table a[href*="action=edit"][href*="id="]');
         if (link) preloadEditor(link);
     }, true);
     document.addEventListener('focusin', function(e){
-        var link = e.target.closest('.uapm-table a[href*="edit_project="], .upb-wrap table a[href*="action=edit"][href*="id="]');
+        var link = e.target.closest('.upb-wrap table a[href*="action=edit"][href*="id="]');
         if (link) preloadEditor(link);
     }, true);
 
     document.addEventListener('click', function(e){
-        var projectLink = e.target.closest('.uapm-table a[href*="edit_project="]');
+        // Project editing must use the complete PHP-rendered page. The former
+        // inline extraction copied only the main .uapm-form wrapper and silently
+        // omitted the sibling product-page, advertiser, Pay Box, click-counter
+        // and PRO panels. Let project links navigate normally so every field,
+        // footer/advertising setting and the Save button remain available.
         var serviceLink = e.target.closest('.upb-wrap table a[href*="action=edit"][href*="id="]');
-        var link = projectLink || serviceLink;
-        if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
-        var row = link.closest('tr');
+        if (!serviceLink || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+        var row = serviceLink.closest('tr');
         if (!row) return;
         e.preventDefault();
-        loadEditor(link, projectLink ? 'project' : 'paybox', row);
+        loadEditor(serviceLink, 'paybox', row);
     });
 
     document.addEventListener('change', function(e){

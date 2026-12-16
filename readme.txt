@@ -1,3 +1,8 @@
+= 1.4.5 =
+* Restore the complete project editor by using the full PHP-rendered edit page instead of extracting a partial inline form.
+* Keep project descriptions, product-page links, advertising/footer settings, Pay Box, click counter, PRO panels and the Save button available.
+* Preserve existing project data and the slug / URL / GitHub / Pay Box validation logic.
+
 = 1.4.4 =
 * Harden inline project editing so the full main form and its save handler are targeted consistently.
 * Correct the saved product-page URL field refresh and generated link replacement after saving.
