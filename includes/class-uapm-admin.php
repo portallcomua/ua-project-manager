@@ -1276,7 +1276,7 @@ JS;
 
         echo '<div class="uapm-field"><label for="uapm-project-site-page-url">' . esc_html(self::t('Сторінка продукту на uaserver.pp.ua (URL)', 'Product page on uaserver.pp.ua (URL)')) . '</label>';
         echo '<input type="url" id="uapm-project-site-page-url" name="project[site_page_url]" class="large-text" style="width:100%;' . ($site_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($site_page_url) . '" placeholder="https://uaserver.pp.ua/?page_id=123">';
-        if ($site_page_url) echo '<p><a href="' . esc_url($site_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку продукту</a></p>';
+        if ($site_page_url) echo '<p class="uapm-generated-page-link"><a href="' . esc_url($site_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку продукту</a></p>';
         if ($site_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас сторінки (' . esc_html($site_page_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Потрібна перевірка перед синхронізацією.</p>';
         echo '</div>';
         echo '<div class="uapm-field"><label for="uapm-project-main-website">' . esc_html(self::t('Основний сайт проєкту (не сторінка продукту)', 'Main project website (not the product page)')) . '</label><input type="url" id="uapm-project-main-website" name="project[website_url]" class="large-text" style="width:100%" value="' . esc_attr($main_website_url) . '" placeholder="https://example.com"></div>';
