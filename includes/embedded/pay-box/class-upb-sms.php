@@ -15,6 +15,7 @@ class UPB_SMS {
         add_action('uapm_payment_request_created', array(__CLASS__, 'on_konvert_payment'), 10, 2);
         add_action('uapm_freemius_payment_received', array(__CLASS__, 'on_freemius_payment'), 10, 8);
         add_action('uapm_cloud_agent_approval_required', array(__CLASS__, 'on_cloud_agent_approval'), 10, 3);
+        add_action('rest_api_init', array(__CLASS__, 'register_telegram_approval_route'));
         add_action('admin_post_uapm_test_telegram', array(__CLASS__, 'handle_telegram_test'));
     }
 
@@ -305,6 +306,78 @@ class UPB_SMS {
         exit;
     }
 
+
+    public static function register_telegram_approval_route() {
+        register_rest_route('uapm-cloud-agent/v1', '/telegram/approval', array('methods'=>'POST','callback'=>array(__CLASS__,'handle_telegram_approval_webhook'),'permission_callback'=>'__return_true'));
+    }
+    private static function telegram_approval_signature($task_id, $decision) {
+        return substr(hash_hmac('sha256', absint($task_id) . ':' . $decision, wp_salt('auth')), 0, 16);
+    }
+    private static function telegram_approval_callback_data($task_id, $decision) {
+        return 'uapm:' . ($decision === 'approve' ? 'a' : 'r') . ':' . absint($task_id) . ':' . self::telegram_approval_signature($task_id, $decision);
+    }
+    private static function ensure_telegram_approval_webhook($token) {
+        $endpoint = rest_url('uapm-cloud-agent/v1/telegram/approval');
+        $cache_key = 'uapm_tg_approval_webhook_' . md5($token);
+        if (get_transient($cache_key)) { return true; }
+        $info_response = wp_remote_get('https://api.telegram.org/bot' . $token . '/getWebhookInfo', array('timeout'=>8,'sslverify'=>true));
+        if (is_wp_error($info_response) || (int)wp_remote_retrieve_response_code($info_response) !== 200) { return false; }
+        $info = json_decode((string)wp_remote_retrieve_body($info_response), true);
+        $current_url = (string)($info['result']['url'] ?? '');
+        if ($current_url !== '' && untrailingslashit($current_url) !== untrailingslashit($endpoint)) { return false; }
+        $secret = (string)get_option('uapm_tg_approval_webhook_secret', '');
+        if (strlen($secret) < 32) {
+            $secret = wp_generate_password(48, false, false);
+            update_option('uapm_tg_approval_webhook_secret', $secret, false);
+        }
+        $response = wp_remote_post('https://api.telegram.org/bot' . $token . '/setWebhook', array(
+            'timeout'=>10,'sslverify'=>true,
+            'body'=>array('url'=>$endpoint,'secret_token'=>$secret,'allowed_updates'=>wp_json_encode(array('callback_query'))),
+        ));
+        if (is_wp_error($response) || (int)wp_remote_retrieve_response_code($response) !== 200) { return false; }
+        $body = json_decode((string)wp_remote_retrieve_body($response), true);
+        if (empty($body['ok'])) { return false; }
+        set_transient($cache_key, 1, 6 * HOUR_IN_SECONDS);
+        return true;
+    }
+    public static function handle_telegram_approval_webhook($request) {
+        $saved = (string)get_option('uapm_tg_approval_webhook_secret', '');
+        $given = (string)$request->get_header('x-telegram-bot-api-secret-token');
+        if ($saved === '' || $given === '' || !hash_equals($saved, $given)) {
+            return new WP_Error('uapm_tg_webhook_unauthorized','Unauthorized Telegram webhook.',array('status'=>401));
+        }
+        $update = $request->get_json_params();
+        $callback = is_array($update['callback_query'] ?? null) ? $update['callback_query'] : array();
+        $callback_id = sanitize_text_field($callback['id'] ?? '');
+        $chat_id = (string)($callback['message']['chat']['id'] ?? '');
+        $data = (string)($callback['data'] ?? '');
+        $allowed = array_map('strval', self::telegram_chat_ids());
+        if ($callback_id === '' || $chat_id === '' || !in_array($chat_id, $allowed, true)) {
+            return new WP_Error('uapm_tg_callback_denied','Telegram chat is not authorized.',array('status'=>403));
+        }
+        if (!preg_match('/^uapm:(a|r):([0-9]{1,12}):([a-f0-9]{16})$/',$data,$m)) {
+            return new WP_Error('uapm_tg_callback_invalid','Invalid approval callback.',array('status'=>400));
+        }
+        $task_id = absint($m[2]);
+        $decision = $m[1] === 'a' ? 'approve' : 'reject';
+        if (!hash_equals(self::telegram_approval_signature($task_id,$decision),$m[3])) {
+            return new WP_Error('uapm_tg_callback_signature','Invalid approval signature.',array('status'=>403));
+        }
+        if (!class_exists('UAPM_Cloud_Agent_AI')) { return new WP_Error('uapm_tg_agent_unavailable','Cloud Agent unavailable.',array('status'=>503)); }
+        $result = UAPM_Cloud_Agent_AI::resolve_telegram_approval($task_id,$decision === 'approve');
+        $ok = !is_wp_error($result);
+        $message = $ok ? ($decision === 'approve' ? 'Підтверджено. Агент продовжить виконання.' : 'Операцію відхилено.') : $result->get_error_message();
+        $token = trim((string)get_option('uapm_tg_bot_token',''));
+        if ($token !== '') {
+            wp_remote_post('https://api.telegram.org/bot' . $token . '/answerCallbackQuery',array('timeout'=>5,'sslverify'=>true,'body'=>array('callback_query_id'=>$callback_id,'text'=>$message,'show_alert'=>!$ok)));
+            if ($ok && !empty($callback['message']['message_id'])) {
+                wp_remote_post('https://api.telegram.org/bot' . $token . '/editMessageReplyMarkup',array('timeout'=>5,'sslverify'=>true,'body'=>array('chat_id'=>$chat_id,'message_id'=>absint($callback['message']['message_id']),'reply_markup'=>wp_json_encode(array('inline_keyboard'=>array())))));
+            }
+        }
+        if (!$ok) { return new WP_Error('uapm_tg_approval_failed',$message,array('status'=>409)); }
+        return rest_ensure_response(array('ok'=>true,'task_id'=>$task_id,'status'=>$decision === 'approve' ? 'approved' : 'rejected'));
+    }
+
     /** Send a Telegram alert when a Cloud Agent task is waiting for administrator approval. */
     public static function on_cloud_agent_approval($task_id, $action, $target = '') {
         if (!get_option('uapm_tg_enabled', 0)) { return; }
@@ -316,22 +389,31 @@ class UPB_SMS {
         $dedupe = 'uapm_tg_agent_approval_' . $task_id;
         if (get_transient($dedupe)) { return; }
 
-        $url = admin_url('admin.php?page=uapm-cloud-agent');
+        $url = add_query_arg(array('page'=>'uapm-cloud-agent-ai','view_task'=>$task_id), admin_url('admin.php'));
         $text = sprintf(
-            "⚠️ UA Cloud Agent: потрібне підтвердження\nЗавдання #%d\nДія: %s\nСайт: %s\nВідкрити та підтвердити: %s",
+            "⚠️ UA Cloud Agent: потрібне підтвердження\\nЗавдання #%d\\nДія: %s\\nСайт: %s\\nПереглянути: %s",
             $task_id,
             sanitize_text_field($action),
             sanitize_text_field($target !== '' ? $target : home_url('/')),
             esc_url_raw($url)
         );
+        $webhook_ready = self::ensure_telegram_approval_webhook($token);
+        $reply_markup = $webhook_ready ? wp_json_encode(array('inline_keyboard'=>array(
+            array(
+                array('text'=>'Підтвердити','callback_data'=>self::telegram_approval_callback_data($task_id,'approve')),
+                array('text'=>'Відхилити','callback_data'=>self::telegram_approval_callback_data($task_id,'reject')),
+            ),
+            array(array('text'=>'Переглянути завдання','url'=>$url)),
+        ))) : '';
 
         $all_sent = true;
         foreach ($chats as $chat_id) {
+            $body = array('chat_id'=>$chat_id,'text'=>$text,'disable_web_page_preview'=>1);
+            if ($reply_markup !== '') { $body['reply_markup'] = $reply_markup; }
             $response = wp_remote_post('https://api.telegram.org/bot' . $token . '/sendMessage', array(
-                'timeout' => 12,
-                'blocking' => true,
-                'headers' => array('Content-Type' => 'application/x-www-form-urlencoded; charset=utf-8'),
-                'body' => array('chat_id' => $chat_id, 'text' => $text, 'disable_web_page_preview' => 1),
+                'timeout'=>12,'blocking'=>true,'sslverify'=>true,
+                'headers'=>array('Content-Type'=>'application/x-www-form-urlencoded; charset=utf-8'),
+                'body'=>$body,
             ));
             if (is_wp_error($response)) {
                 $all_sent = false;
