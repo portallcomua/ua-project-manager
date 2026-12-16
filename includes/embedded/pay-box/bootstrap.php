@@ -141,26 +141,41 @@ function sync_project_to_paybox($project_id, $project_data = array()) {
 }
 
 function sync_existing_projects_to_paybox() {
-    if (!current_user_can('manage_options') || get_option('uapm_paybox_projects_synced_v4')) {
+    if (!current_user_can('manage_options') || get_option('uapm_paybox_projects_synced_v5')) {
         return;
     }
     if (!class_exists('UAPM_Projects')) {
         return;
     }
 
+    global $wpdb;
     $offset = 0;
     do {
-        $projects = \UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset));
+        $projects = \\UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset));
         foreach ((array) $projects as $project) {
-            if (!empty($project->id)) {
-                sync_project_to_paybox((int) $project->id, (array) $project);
+            $project_id = absint($project->id ?? 0);
+            if (!$project_id) { continue; }
+            $canonical_slug = sanitize_title((string) ($project->slug ?? ''));
+            if ($canonical_slug !== '' && (string) ($project->project_key ?? '') !== $canonical_slug) {
+                $wpdb->update(
+                    $wpdb->prefix . 'uapm_projects',
+                    array('project_key' => $canonical_slug, 'updated_at' => current_time('mysql')),
+                    array('id' => $project_id),
+                    array('%s', '%s'),
+                    array('%d')
+                );
+            }
+            sync_project_to_paybox($project_id, (array) $project);
+            // Queue the product-page/menu refresh so existing projects adopt the canonical system slug.
+            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'schedule_project_sync'))) {
+                UAPM_Project_Automation::schedule_project_sync($project_id);
             }
         }
         $count = count((array) $projects);
         $offset += $count;
     } while ($count === 200);
 
-    update_option('uapm_paybox_projects_synced_v4', 1, false);
+    update_option('uapm_paybox_projects_synced_v5', 1, false);
 }
 
 add_action('uapm_project_created', __NAMESPACE__ . '\\sync_project_to_paybox', 10, 2);
