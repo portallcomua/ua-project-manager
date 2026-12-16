@@ -1176,7 +1176,8 @@ JS;
         }
         $site_alias_mismatch = ($site_page_alias !== '' && $page_slug !== '' && $site_page_alias !== $page_slug);
         $repo_value = trim((string) $value('github_repository'));
-        $repo_parts = preg_split('#/#', preg_replace('#\\.git$#i', '', preg_replace('#^https?://github\\.com/#i', '', $repo_value)));
+        $repo_normalized = trim(preg_replace('#\\.git$#i', '', preg_replace('#^https?://github\\.com/#i', '', $repo_value)), '/');
+        $repo_parts = preg_split('#/#', $repo_normalized);
         $repo_alias = $repo_parts ? sanitize_title(end($repo_parts)) : '';
         $repo_alias_mismatch = ($repo_alias !== '' && $page_slug !== '' && $repo_alias !== $page_slug);
         $payment_service = null;
