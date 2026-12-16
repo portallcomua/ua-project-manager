@@ -4,6 +4,11 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.View
 import android.widget.*
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.work.*
 import java.util.concurrent.TimeUnit
 
@@ -26,7 +31,7 @@ class MainActivity : Activity() {
         username = EditText(this).apply { hint = "WordPress логін" }
         password = EditText(this).apply { hint = "Пароль застосунку WordPress"; inputType = 129 }
         val prefs = SecurePrefs.get(this)
-        site.setText(prefs.getString("site","")); username.setText(prefs.getString("user",""))
+        site.setText(prefs.getString("site","")); username.setText(prefs.getString("user","")); password.setText(prefs.getString("pass",""))
         root.addView(site); root.addView(username); root.addView(password)
         root.addView(Button(this).apply { text = "Зберегти доступ і синхронізувати"; setOnClickListener {
             if (!site.text.toString().startsWith("https://")) { status.text = "Потрібна HTTPS-адреса сайту."; return@setOnClickListener }
@@ -36,6 +41,7 @@ class MainActivity : Activity() {
         }})
         root.addView(Button(this).apply { text = "Додати задачу"; setOnClickListener { addTask() } })
         root.addView(Button(this).apply { text = "Синхронізувати зараз"; setOnClickListener { status.text = "Запускаю перевірку з'єднання…"; scheduleSync() } })
+        root.addView(Button(this).apply { text = "Завдання Cloud Agent · підтвердження"; setOnClickListener { loadCloudAgentTasks() } })
         val scroll = ScrollView(this)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(list); root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
@@ -96,6 +102,92 @@ class MainActivity : Activity() {
             card.addView(Button(this).apply { text = "Редагувати"; setOnClickListener { editTask(task) } })
             card.addView(TextView(this).apply { text = if(task.pending) "Очікує синхронізації" else "Синхронізовано"; textSize = 12f })
             list.addView(card); list.addView(View(this).apply { setBackgroundColor(0xFFDDDDDD.toInt()) }, LinearLayout.LayoutParams(-1,1))
+        }
+    }
+
+
+    private fun cloudAgentRequest(path: String, method: String = "GET", body: JSONObject? = null, done: (Int, String) -> Unit) {
+        val prefs = SecurePrefs.get(this)
+        val base = prefs.getString("site", "")?.trimEnd('/') ?: ""
+        val user = prefs.getString("user", "") ?: ""
+        val pass = prefs.getString("pass", "") ?: ""
+        if (!base.startsWith("https://") || user.isBlank() || pass.isBlank()) {
+            status.text = "Спочатку збережи HTTPS-сайт, адміністратора та Application Password."
+            return
+        }
+        Thread {
+            var code = 0
+            var response = ""
+            try {
+                val connection = URL("$base/wp-json/uapm-cloud-agent/v1/ai/$path").openConnection() as HttpURLConnection
+                connection.requestMethod = method
+                connection.connectTimeout = 12000
+                connection.readTimeout = 20000
+                connection.setRequestProperty("Authorization", "Basic " + Base64.encodeToString("$user:$pass".toByteArray(), Base64.NO_WRAP))
+                connection.setRequestProperty("Accept", "application/json")
+                if (body != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                }
+                code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                connection.disconnect()
+            } catch (e: Exception) { response = e.message ?: "Помилка з'єднання" }
+            runOnUiThread { done(code, response) }
+        }.start()
+    }
+
+    private fun loadCloudAgentTasks() {
+        status.text = "Завантажую завдання Cloud Agent…"
+        list.removeAllViews()
+        cloudAgentRequest("tasks?limit=40") { code, response ->
+            if (code !in 200..299) {
+                status.text = "Не вдалося завантажити завдання Cloud Agent (HTTP $code): $response"
+                return@cloudAgentRequest
+            }
+            try {
+                val tasks = JSONArray(response)
+                status.text = "Завдань Cloud Agent: ${tasks.length()}"
+                for (i in 0 until tasks.length()) {
+                    val task = tasks.getJSONObject(i)
+                    val id = task.optInt("id")
+                    val state = task.optString("status", "pending")
+                    val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(10,14,10,14) }
+                    card.addView(TextView(this).apply { text = "Завдання #$id — $state"; textSize = 18f })
+                    card.addView(TextView(this).apply { text = "Сайт: ${task.optString("site_id")} · ${task.optString("provider")} / ${task.optString("model")} · токени: ${task.optInt("total_tokens")}" })
+                    card.addView(TextView(this).apply { text = task.optString("prompt"); setPadding(0,8,0,8) })
+                    val pending = task.optJSONObject("pending_approval")
+                    if (state == "awaiting_approval" && pending != null) {
+                        card.addView(TextView(this).apply { text = "Очікує дозволу: ${pending.optString("action")} · ${pending.optString("site")}"; setPadding(0,4,0,8) })
+                        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        controls.addView(Button(this@MainActivity).apply {
+                            text = "Підтвердити"
+                            setOnClickListener {
+                                isEnabled = false
+                                cloudAgentRequest("tasks/$id/approve", "POST", JSONObject()) { resultCode, result ->
+                                    status.text = if (resultCode in 200..299) "Завдання #$id підтверджено. Агент продовжує роботу." else "Не вдалося підтвердити #$id: $result"
+                                    loadCloudAgentTasks()
+                                }
+                            }
+                        })
+                        controls.addView(Button(this@MainActivity).apply {
+                            text = "Відхилити"
+                            setOnClickListener {
+                                isEnabled = false
+                                cloudAgentRequest("tasks/$id/reject", "POST", JSONObject()) { resultCode, result ->
+                                    status.text = if (resultCode in 200..299) "Завдання #$id відхилено." else "Не вдалося відхилити #$id: $result"
+                                    loadCloudAgentTasks()
+                                }
+                            }
+                        })
+                        card.addView(controls)
+                    }
+                    list.addView(card)
+                    list.addView(View(this).apply { setBackgroundColor(0xFFDDDDDD.toInt()) }, LinearLayout.LayoutParams(-1,1))
+                }
+            } catch (e: Exception) { status.text = "Помилка читання завдань Cloud Agent: ${e.message}" }
         }
     }
 
