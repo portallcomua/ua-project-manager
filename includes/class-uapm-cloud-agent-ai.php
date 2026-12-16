@@ -66,6 +66,37 @@ final class UAPM_Cloud_Agent_AI {
         return is_array($s) ? $s : array();
     }
 
+    /** Persistent cPanel Cron credential; the database stores only encrypted text. */
+    private static function get_cron_token($create = true) {
+        $s = self::settings();
+        if (!empty($s['cron_token'])) {
+            $token = self::decrypt_key($s['cron_token']);
+            if (!is_wp_error($token) && strlen((string) $token) >= 40) {
+                return (string) $token;
+            }
+        }
+        if (!$create) { return ''; }
+        $token = wp_generate_password(64, false, false);
+        $encrypted = self::encrypt_key($token);
+        if (is_wp_error($encrypted)) { return $encrypted; }
+        $s['cron_token'] = $encrypted;
+        update_option(self::OPTION, $s, false);
+        return $token;
+    }
+
+    /** Only the primary and explicitly selected fallback may receive prompts. */
+    private static function provider_candidates($settings) {
+        $catalog = self::provider_catalog();
+        $candidates = array();
+        $primary = sanitize_key($settings['provider'] ?? 'openai');
+        if (isset($catalog[$primary])) { $candidates[] = $primary; }
+        $fallback = sanitize_key($settings['fallback_provider'] ?? '');
+        if ($fallback && isset($catalog[$fallback]) && !in_array($fallback, $candidates, true)) {
+            $candidates[] = $fallback;
+        }
+        return $candidates;
+    }
+
     private static function provider_catalog() {
         return array(
             'openai' => array(
@@ -256,6 +287,8 @@ final class UAPM_Cloud_Agent_AI {
         $daily_used = absint(get_option($daily_key, 0));
         $daily_limit = absint($s['daily_token_limit'] ?? 500000);
         $tick_url = rest_url('uapm-cloud-agent/v1/ai/worker-tick');
+        $cron_token = self::get_cron_token(true);
+        $cron_command = is_wp_error($cron_token) ? '' : "curl --connect-timeout 10 --max-time 50 -fsS -X POST -H 'X-UAPM-AI-Cron: " . $cron_token . "' '" . $tick_url . "' >/dev/null 2>&1";
         ?>
         <div class="wrap uapm-wrap uapm-cloud-agent-ai">
             <style>
@@ -281,10 +314,20 @@ final class UAPM_Cloud_Agent_AI {
 
             <div class="uapm-panel" style="padding:18px 20px;margin:18px 0">
                 <h2>Стан серверного воркера та Cron (24/7 без ПК)</h2>
-                <p><strong>Останній heartbeat воркера:</strong> <?php echo esc_html(!empty($heartbeat['timestamp']) ? $heartbeat['timestamp'] . ' (' . ($heartbeat['note'] ?? '') . ')' : 'Ще не запускався'); ?></p>
+                <p><strong>Останній heartbeat AI-воркера:</strong> <?php echo esc_html(!empty($heartbeat['timestamp']) ? $heartbeat['timestamp'] . ' (' . ($heartbeat['note'] ?? '') . ')' : 'Ще не запускався'); ?></p>
+                <p><strong>Статус:</strong> <?php
+                    $hb_time = !empty($heartbeat['timestamp']) ? strtotime((string) $heartbeat['timestamp']) : 0;
+                    echo esc_html($hb_time && (time() - $hb_time) <= 180 ? 'Активний (heartbeat за останні 3 хвилини)' : 'Немає свіжого heartbeat — перевір Cron у cPanel');
+                ?></p>
                 <p><strong>Використано токенів сьогодні:</strong> <?php echo esc_html(number_format_i18n($daily_used)); ?> / <?php echo $daily_limit ? esc_html(number_format_i18n($daily_limit)) : 'без ліміту'; ?></p>
-                <p><strong>Системний Cron (cPanel → Cron Jobs, щохвилини <code>* * * * *</code>):</strong></p>
-                <p><code>curl -fsS -X POST -H 'Authorization: Bearer YOUR_AGENT_KEY' '<?php echo esc_url($tick_url); ?>' &gt;/dev/null 2&gt;&amp;1</code></p>
+                <p><strong>Системний Cron у cPanel (щохвилини <code>* * * * *</code>):</strong></p>
+                <?php if (is_wp_error($cron_token)) : ?>
+                    <p class="notice notice-error inline">Не вдалося створити Cron-токен: <?php echo esc_html($cron_token->get_error_message()); ?></p>
+                <?php else : ?>
+                    <p>Скопіюй команду повністю та встав у поле Command у cPanel → Cron Jobs. Це окремий ключ Cron, не API-ключ AI і не Bearer-ключ підключення сайтів.</p>
+                    <p><code style="display:block;padding:10px;white-space:normal;overflow-wrap:anywhere;user-select:all"><?php echo esc_html($cron_command); ?></code></p>
+                <?php endif; ?>
+                <p><strong>Розклад:</strong> <code>* * * * *</code> (кожну хвилину).</p>
                 <p style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
                     <a class="button button-secondary" href="<?php echo esc_url(admin_url('admin.php?page=uapm-cloud-agent')); ?>">Сайти, Bearer-ключ і підтвердження змін</a>
                 </p>
@@ -317,8 +360,8 @@ final class UAPM_Cloud_Agent_AI {
                             </select></p>
                             <p><label for="uapm-ai-policy"><strong>Політика автономності</strong></label><br>
                             <select id="uapm-ai-policy" name="autonomy_policy" class="regular-text">
-                                <option value="autonomous_safe" <?php selected($policy, 'autonomous_safe'); ?>>Автономно з бекапами (рекомендовано: сторінки/CSS/файли відразу, видалення/розсилки з підтвердженням)</option>
-                                <option value="full_autonomous" <?php selected($policy, 'full_autonomous'); ?>>Повна автономність (усі дії з черги без паузи)</option>
+                                <option value="autonomous_safe" <?php selected($policy, 'autonomous_safe'); ?>>Автономно з бекапами (CSS/JS/HTML і контент автоматично; PHP, видалення та розсилки — після підтвердження)</option>
+                                <option value="full_autonomous" <?php selected($policy, 'full_autonomous'); ?>>Повна автономність дозволених дій (PHP і критичні операції все одно потребують підтвердження)</option>
                                 <option value="strict_approval" <?php selected($policy, 'strict_approval'); ?>>Суворе підтвердження (пауза перед кожною зміною)</option>
                             </select></p>
                             <p><label for="uapm-ai-daily-limit"><strong>Денний ліміт токенів (0 = без ліміту)</strong></label><br>
@@ -339,8 +382,9 @@ final class UAPM_Cloud_Agent_AI {
                         </div>
                     </div>
                     <hr>
-                    <h3>Опційний Playwright Browser Worker (headless Chromium)</h3>
-                    <p><label for="uapm-browser-url"><strong>URL воркера браузера</strong></label><br>
+                    <h3>Playwright Browser Worker (тимчасово вимкнений до перевірки його серверного коду)</h3>
+                    <p>Зовнішній Worker не запускається, доки його код не перевірено на SSRF, заборону приватних IP та контроль перенаправлень. Поки доступний безпечний same-origin HTTP/DOM аудит.</p>
+                    <p><label for="uapm-browser-url"><strong>URL воркера браузера (для майбутнього підключення)</strong></label><br>
                     <input id="uapm-browser-url" type="url" name="browser_worker_url" class="regular-text" value="<?php echo esc_attr($s['browser_worker_url'] ?? ''); ?>" placeholder="https://worker.example.com/inspect"></p>
                     <p><label for="uapm-browser-token"><strong>Bearer-токен воркера браузера</strong></label><br>
                     <input id="uapm-browser-token" type="password" name="browser_worker_token" class="regular-text" autocomplete="new-password" placeholder="<?php echo !empty($s['browser_worker_token']) ? 'Токен збережено' : 'Опційно'; ?>"></p>
@@ -505,7 +549,7 @@ final class UAPM_Cloud_Agent_AI {
         }
         if (!$known) { return new WP_Error('uapm_ai_site', 'Вибраний сайт не зареєстрований у Cloud Agent.'); }
         $now = current_time('mysql');
-        $system_prompt = 'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй завдання користувача покроково до реального підтвердженого результату на вибраному сайті. Доступні інструменти включають читання/запис контенту, REST discovery/read/write, аудит сторінок та SEO/адаптивності (wordpress_site_audit), перевірку браузером (wordpress_browser_check), Additional CSS (wordpress_custom_css_get/set), безпечне редагування файлів у wp-content/ з автоматичним бекапом і відкатом (wordpress_file_list/read/write/rollback), GitHub та розсилки. Спочатку збери факти потрібними read-інструментами. Після будь-якої зміни обов’язково виконай перевірку результату (wordpress_site_audit, wordpress_get_content або wordpress_file_read). Не вигадуй дані чи виконані дії. Видалення, зміна статусу плагінів, запуск масових розсилок, GitHub-запис і небезпечні операції можуть вимагати підтвердження адміністратора. Ніколи не розкривай паролі чи токени. Лише коли ВСІ вимоги виконані та підтверджені після фінальної зміни, заверши звіт українською й додай UAPM_TASK_COMPLETE окремим останнім рядком.';
+        $system_prompt = 'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй завдання користувача покроково до реального підтвердженого результату на вибраному сайті. Доступні інструменти включають читання/запис контенту, REST discovery/read/write, аудит сторінок та SEO/адаптивності (wordpress_site_audit), перевірку браузером (wordpress_browser_check), Additional CSS (wordpress_custom_css_get/set), безпечне редагування файлів у wp-content/ з автоматичним приватним бекапом і відкатом (wordpress_file_list/read/write/rollback), GitHub та розсилки. Спочатку збери факти потрібними read-інструментами. Після будь-якої зміни обов’язково виконай перевірку результату (wordpress_site_audit, wordpress_get_content або wordpress_file_read). PHP-файли завжди змінюй лише після явного підтвердження адміністратора, незалежно від політики автономності. Не обходь блокування PHP-запису через REST або інші інструменти. Не вигадуй дані чи виконані дії. Видалення, зміна статусу плагінів, запуск масових розсилок, GitHub-запис і небезпечні операції можуть вимагати підтвердження адміністратора. Ніколи не розкривай паролі чи токени. Лише коли ВСІ вимоги виконані та підтверджені після фінальної зміни, заверши звіт українською й додай UAPM_TASK_COMPLETE окремим останнім рядком.';
         $ok = $wpdb->insert(self::table(), array(
             'user_id'=>$task_user_id, 'progress_note'=>'Завдання додано до черги',
             'prompt'=>$prompt, 'client_uuid'=>$client_uuid, 'site_id'=>$site_id, 'status'=>'pending',
@@ -594,10 +638,10 @@ final class UAPM_Cloud_Agent_AI {
             wp_schedule_single_event(time(), 'uapm_cloud_agent_process');
         }
         wp_remote_post(rest_url('uapm-cloud-agent/v1/ai/worker-tick'), array(
-            'timeout'=>0.5,
+            'timeout'=>3,
             'blocking'=>false,
             'redirection'=>0,
-            'sslverify'=>false,
+            'sslverify'=>true,
             'headers'=>array('X-UAPM-AI-Tick'=>$token, 'Accept'=>'application/json')
         ));
         if (function_exists('spawn_cron')) { @spawn_cron(time()); }
@@ -605,6 +649,11 @@ final class UAPM_Cloud_Agent_AI {
 
     public static function rest_worker_auth($request) {
         if (is_user_logged_in() && current_user_can('manage_options')) { return true; }
+        $cron_token = (string) $request->get_header('x-uapm-ai-cron');
+        $saved_cron_token = self::get_cron_token(false);
+        if ($cron_token !== '' && $saved_cron_token !== '' && hash_equals($saved_cron_token, $cron_token)) {
+            return true;
+        }
         $token = (string) $request->get_header('x-uapm-ai-tick');
         if ($token !== '' && get_transient('uapm_ai_worker_tick_' . hash('sha256', $token))) {
             delete_transient('uapm_ai_worker_tick_' . hash('sha256', $token));
@@ -886,14 +935,7 @@ final class UAPM_Cloud_Agent_AI {
         }
 
         $catalog = self::provider_catalog();
-        $candidates = array();
-        $primary = sanitize_key($s['provider'] ?? 'openai');
-        if (isset($catalog[$primary])) { $candidates[] = $primary; }
-        $fallback = sanitize_key($s['fallback_provider'] ?? '');
-        if ($fallback && isset($catalog[$fallback]) && !in_array($fallback, $candidates, true)) { $candidates[] = $fallback; }
-        foreach (array_keys($catalog) as $pk) {
-            if (!in_array($pk, $candidates, true)) { $candidates[] = $pk; }
-        }
+        $candidates = self::provider_candidates($s);
 
         $last_err = new WP_Error('uapm_ai_no_key', 'Додай API-ключ у налаштуваннях UA Cloud Agent AI.');
         foreach ($candidates as $prov) {
@@ -906,10 +948,7 @@ final class UAPM_Cloud_Agent_AI {
                 return $res;
             }
             $last_err = $res;
-            // Only failover automatically when configured fallback/another provider exists
-            if ($prov === $primary && $fallback === '') {
-                break;
-            }
+            // The candidate list contains only the primary and explicitly selected fallback.
         }
         return $last_err;
     }
@@ -1091,11 +1130,6 @@ final class UAPM_Cloud_Agent_AI {
             }
 
             $state['tool_rounds'] = absint($state['tool_rounds'] ?? 0) + 1;
-            if ($state['tool_rounds'] > 18) {
-                $wpdb->update($table, array('status'=>'failed','error'=>'Досягнуто ліміт 18 циклів інструментів.','state'=>wp_json_encode($state),'progress_note'=>'Перевищено ліміт циклів','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                self::release_lease($lease_token);
-                return;
-            }
 
             foreach (array_slice($message['tool_calls'], 0, 3) as $call) {
                 $call_id = sanitize_text_field($call['id'] ?? '');
