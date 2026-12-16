@@ -54,6 +54,7 @@ function sync_project_to_paybox($project_id, $project_data = array()) {
 
     $service = null;
     $service_id = isset($map[$project_id]) ? absint($map[$project_id]) : 0;
+    $all_services = UPB_Services::all();
     if ($service_id) {
         $service = UPB_Services::get($service_id);
         if ($service && (($service['service_type'] ?? 'license') !== 'license')) {
@@ -76,18 +77,54 @@ function sync_project_to_paybox($project_id, $project_data = array()) {
         // Keep the Pay Box record aligned with the main project while preserving its Freemius credentials and price.
         $service_data = wp_parse_args($service, UPB_Services::defaults());
         $service_data['name'] = sanitize_text_field($project->name);
-        if (empty($service_data['slug'])) {
+        $slug_conflict = false;
+        foreach ((array) $all_services as $other_id => $other_service) {
+            if ((int) $other_id === $service_id || (($other_service['service_type'] ?? 'license') !== 'license')) continue;
+            if (sanitize_title((string) ($other_service['slug'] ?? '')) === $slug) { $slug_conflict = true; break; }
+        }
+        if (!$slug_conflict) {
             $service_data['slug'] = $slug;
+        } else {
+            update_option('uapm_paybox_project_sync_warning_' . (int) $project_id, 'Аліас Pay Box зайнятий іншим продуктом; автоматичне перейменування зупинено для захисту чужого продукту.', false);
         }
         $service_data['description'] = sanitize_textarea_field((string) $project->description);
+        if (!$slug_conflict) {
+            delete_option('uapm_paybox_project_sync_warning_' . (int) $project_id);
+        }
         if ($project->status === 'archived') { $service_data['enabled'] = 0; }
         UPB_Services::save($service_id, $service_data);
     } else {
+        // Reuse an existing service by its old slug or unique name, then align its slug to the canonical project slug.
+        if (!$service) {
+            if (!empty($project->slug) && $project->slug !== $slug) {
+                $service = UPB_Services::by_slug($project->slug);
+            }
+            if (!$service) {
+                $service = UPB_Services::by_name($project->name);
+            }
+        }
+        if ($service && !empty($service['id'])) {
+            $service_id = (int) $service['id'];
+            $conflict = false;
+            foreach ((array) $all_services as $other_id => $other_service) {
+                if ((int) $other_id !== $service_id && (($other_service['service_type'] ?? 'license') === 'license') && sanitize_title((string) ($other_service['slug'] ?? '')) === $slug) { $conflict = true; break; }
+            }
+            if (!$conflict) {
+                $service_data = wp_parse_args($service, UPB_Services::defaults());
+                $service_data['slug'] = $slug;
+                $service_data['name'] = sanitize_text_field($project->name);
+                $service_data['description'] = sanitize_textarea_field((string) $project->description);
+                UPB_Services::save($service_id, $service_data);
+            } else {
+                update_option('uapm_paybox_project_sync_warning_' . (int) $project_id, 'Аліас Pay Box зайнятий іншим продуктом; автоматичне перейменування зупинено для захисту чужого продукту.', false);
+            }
+        } else {
         // Create one service for a genuinely new project name; repeated names reuse the same record.
         $service_id = UPB_Services::register($slug, $project->name, array(
             'description' => (string) $project->description,
             'enabled' => 0,
         ));
+        }
     }
 
     if (!$service_id) {
