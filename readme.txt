@@ -1,3 +1,7 @@
+= 1.4.3 =
+* Restore reliable inline project editor form targeting and refresh the saved product-page URL field.
+* Keep the existing project descriptions, promotion banner/footer output, advertising settings and save controls available in the full editor.
+
 = 1.4.2 =
 * Enable authenticated Playwright browser checks from Cloud Agent for mobile, desktop or both viewports.
 * Require a strong Worker Bearer token and enforce same-origin public DNS checks for every browser request, including redirects and subresources.
