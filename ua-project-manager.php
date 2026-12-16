@@ -24,7 +24,7 @@ if (!defined('UAPM_VERSION')) {
 }
 
 if (!defined('UAPM_DB_VERSION')) {
-    define('UAPM_DB_VERSION', '1.6.3');
+    define('UAPM_DB_VERSION', '1.6.4');
 }
 
 if (!defined('UAPM_FILE')) {
