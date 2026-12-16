@@ -5,6 +5,13 @@ on:
     branches: [main]
     paths:
       - "ua-project-manager.php"
+      - "includes/**"
+      - "assets/**"
+      - "languages/**"
+      - "extras/**"
+      - "readme.txt"
+      - "README.md"
+      - ".github/workflows/auto-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -49,6 +56,7 @@ jobs:
           node --check includes/embedded/web-finder/assets/admin.js
           node --check includes/embedded/web-finder/assets/contacts.js
           node --check includes/embedded/pay-box/assets/js/frontend.js
+          node --check extras/uapm-playwright-worker/server.mjs
 
       - name: Build installable ZIP files
         shell: bash
@@ -93,6 +101,8 @@ jobs:
           files: |
             ua-project-manager-${{ steps.meta.outputs.version }}.zip
             ua-project-manager.zip
+            ua-cloud-agent-bridge.zip
+            uapm-playwright-worker.zip
           make_latest: true
           overwrite_files: true
 
@@ -100,6 +110,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ua-project-manager-${{ steps.meta.outputs.version }}
-          path: ua-project-manager-${{ steps.meta.outputs.version }}.zip
+          path: |
+            ua-project-manager-${{ steps.meta.outputs.version }}.zip
+            ua-cloud-agent-bridge.zip
+            uapm-playwright-worker.zip
           if-no-files-found: error
           retention-days: 14
