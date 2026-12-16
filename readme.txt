@@ -1,3 +1,8 @@
+= 1.4.4 =
+* Harden inline project editing so the full main form and its save handler are targeted consistently.
+* Correct the saved product-page URL field refresh and generated link replacement after saving.
+* Preserve project descriptions, automatic footer promotion banner, advertising toggles and existing project slug/URL/GitHub/Pay Box validation.
+
 = 1.4.3 =
 * Restore reliable inline project editor form targeting and refresh the saved product-page URL field.
 * Keep the existing project descriptions, promotion banner/footer output, advertising settings and save controls available in the full editor.
