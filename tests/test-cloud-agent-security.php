@@ -1,0 +1,95 @@
+<?php
+/**
+ * UA Cloud Agent security regression tests.
+ * Run with: php tests/test-cloud-agent-security.php
+ */
+$root = sys_get_temp_dir() . '/uapm-cloud-agent-security-' . uniqid('', true);
+@mkdir($root . '/public', 0777, true);
+@mkdir($root . '/wp-content/themes', 0777, true);
+@mkdir($root . '/wp-content/plugins/ua-project-manager', 0777, true);
+@mkdir($root . '/wp-content/uploads', 0777, true);
+@mkdir($root . '/outside', 0777, true);
+define('ABSPATH', $root . '/public/');
+define('WP_CONTENT_DIR', $root . '/wp-content');
+define('WP_PLUGIN_DIR', $root . '/wp-content/plugins');
+$_SERVER['DOCUMENT_ROOT'] = $root . '/public';
+
+class WP_Error {
+    public $code;
+    public $message;
+    public function __construct($code = '', $message = '') { $this->code = $code; $this->message = $message; }
+}
+$GLOBALS['uapm_test_options'] = array();
+function add_action($hook, $callback, $priority = 10) {}
+function add_filter($hook, $callback, $priority = 10) {}
+function get_option($key, $default = false) { return array_key_exists($key, $GLOBALS['uapm_test_options']) ? $GLOBALS['uapm_test_options'][$key] : $default; }
+function update_option($key, $value, $autoload = null) { $GLOBALS['uapm_test_options'][$key] = $value; return true; }
+function get_users($args = array()) { return array(1); }
+function absint($value) { return abs((int) $value); }
+function sanitize_key($value) { return preg_replace('/[^a-z0-9_\\-]/', '', strtolower((string) $value)); }
+function wp_next_scheduled($hook) { return 1; }
+function wp_parse_url($url) { return parse_url($url); }
+function esc_url_raw($url) { return filter_var($url, FILTER_SANITIZE_URL); }
+function is_wp_error($value) { return $value instanceof WP_Error; }
+function wp_mkdir_p($path) { return is_dir($path) || mkdir($path, 0777, true); }
+function wp_generate_password($length = 12, $special = true, $extra = false) { return substr(bin2hex(random_bytes((int) ceil($length / 2))), 0, $length); }
+function wp_salt($scheme = 'auth') { return 'uapm-test-fixed-salt-' . $scheme; }
+require dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php';
+require dirname(__DIR__) . '/includes/class-uapm-cloud-agent-ai.php';
+
+function check($ok, $message) {
+    if (!$ok) { fwrite(STDERR, "FAIL: " . $message . PHP_EOL); exit(1); }
+}
+function invoke_private($class, $method, $args = array()) {
+    $ref = new ReflectionMethod($class, $method);
+    $ref->setAccessible(true);
+    return $ref->invokeArgs(null, $args);
+}
+
+$approval = new ReflectionMethod('UAPM_Cloud_Agent', 'should_require_approval');
+$approval->setAccessible(true);
+check($approval->invoke(null, 'file_write', array('path'=>'theme/functions.php'), 'autonomous_safe') === true, 'PHP write requires approval in autonomous_safe');
+check($approval->invoke(null, 'file_write', array('path'=>'theme/functions.php'), 'full_autonomous') === true, 'PHP write requires approval in full_autonomous');
+check($approval->invoke(null, 'file_write', array('path'=>'theme/custom.css'), 'autonomous_safe') === false, 'CSS write remains autonomous in autonomous_safe');
+check($approval->invoke(null, 'wp_rest_write', array('path'=>'/wp/v2/plugin/editor.php'), 'full_autonomous') === true, 'REST PHP route requires approval');
+
+$valid = invoke_private('UAPM_Cloud_Agent', 'safe_content_path', array('themes', 'custom.css', false));
+check(!is_wp_error($valid), 'normal theme path is accepted');
+$traversal = invoke_private('UAPM_Cloud_Agent', 'safe_content_path', array('themes', '../outside/secret.php', false));
+check(is_wp_error($traversal), 'path traversal is rejected');
+file_put_contents($root . '/outside/secret.css', 'secret');
+if (@symlink($root . '/outside/secret.css', WP_CONTENT_DIR . '/themes/outside-link.css')) {
+    $symlink = invoke_private('UAPM_Cloud_Agent', 'safe_content_path', array('themes', 'outside-link.css', false));
+    check(is_wp_error($symlink) && $symlink->code === 'uapm_file_symlink', 'final symlink target is rejected');
+}
+$core = invoke_private('UAPM_Cloud_Agent', 'is_uapm_core_path', array(WP_PLUGIN_DIR . '/ua-project-manager/ua-project-manager.php'));
+check($core === true, 'canonical active plugin root is recognized for self-edit protection');
+
+$same_origin = invoke_private('UAPM_Cloud_Agent', 'validate_browser_target_url', array('https://example.test/about', 'https://example.test'));
+check(!is_wp_error($same_origin), 'same-origin browser URL is accepted');
+$foreign = invoke_private('UAPM_Cloud_Agent', 'validate_browser_target_url', array('https://evil.example/', 'https://example.test'));
+check(is_wp_error($foreign), 'foreign browser domain is rejected');
+$private_ip = invoke_private('UAPM_Cloud_Agent', 'validate_browser_target_url', array('https://127.0.0.1/', 'https://127.0.0.1'));
+check(is_wp_error($private_ip), 'literal IP browser target is rejected');
+
+$candidates = invoke_private('UAPM_Cloud_Agent_AI', 'provider_candidates', array(array('provider'=>'openai','fallback_provider'=>'groq')));
+check($candidates === array('openai','groq'), 'provider failover is restricted to primary and explicit fallback');
+
+$cron_token = invoke_private('UAPM_Cloud_Agent_AI', 'get_cron_token', array(true));
+check(is_string($cron_token) && strlen($cron_token) >= 40, 'persistent Cron token is generated');
+$stored_token = invoke_private('UAPM_Cloud_Agent_AI', 'get_cron_token', array(false));
+check(hash_equals($cron_token, $stored_token), 'persistent Cron token decrypts consistently');
+
+$backup_dir = invoke_private('UAPM_Cloud_Agent', 'private_backup_dir');
+check(!is_wp_error($backup_dir), 'private backup directory is created');
+$real_backup = realpath($backup_dir);
+$real_docroot = realpath($_SERVER['DOCUMENT_ROOT']);
+check($real_backup && strpos(str_replace('\\', '/', $real_backup), str_replace('\\', '/', $real_docroot) . '/') !== 0, 'backup directory is outside web document root');
+
+$agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
+$ai_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent-ai.php');
+check(strpos($agent_source, "'sslverify' => false") === false, 'PHP homepage probe does not disable TLS verification');
+check(strpos($ai_source, "'sslverify'=>false") === false, 'internal worker request does not disable TLS verification');
+check(strpos($ai_source, 'Досягнуто ліміт 18 циклів інструментів') === false, '18-cycle limit no longer fails tasks permanently');
+
+echo "UA Cloud Agent security regression tests passed." . PHP_EOL;
