@@ -260,6 +260,23 @@ class UAPM_Mailings {
         );
     }
 
+    private static function resolve_saved_template($template_id) {
+        global $wpdb;
+        if (preg_match('/^cmsf:(\d+)$/', (string) $template_id, $m)) {
+            $table = $wpdb->prefix . 'cmsf_templates';
+            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) return false;
+            $row = $wpdb->get_row($wpdb->prepare("SELECT subject, body FROM {$table} WHERE id = %d", absint($m[1])), ARRAY_A);
+            return is_array($row) ? $row : false;
+        }
+        if (preg_match('/^uapm:(.+)$/', (string) $template_id, $m)) {
+            $templates = class_exists('UAPM_Email_Templates') ? UAPM_Email_Templates::get_all() : get_option('uapm_email_templates', array());
+            if (!is_array($templates)) return false;
+            $key = $m[1];
+            return isset($templates[$key]) && is_array($templates[$key]) ? $templates[$key] : false;
+        }
+        return false;
+    }
+
     public static function save_mailing() {
         global $wpdb;
         if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
@@ -271,9 +288,11 @@ class UAPM_Mailings {
         $project_id = absint($_POST['project_id'] ?? 0);
         $recipient_source = sanitize_text_field(wp_unslash($_POST['recipient_source'] ?? 'customers'));
         $manual_recipients = isset($_POST['manual_recipients']) ? wp_unslash($_POST['manual_recipients']) : '';
-        $template_message = wp_unslash($_POST['message'] ?? '');
-        $template_subject = sanitize_text_field(wp_unslash($_POST['subject'] ?? ''));
-        if (trim(wp_strip_all_tags($template_message)) === '' || $template_subject === '') {
+        $template_id = sanitize_text_field(wp_unslash($_POST['template_id'] ?? ''));
+        $template = self::resolve_saved_template($template_id);
+        $template_message = is_array($template) ? (string) ($template['body'] ?? '') : '';
+        $template_subject = is_array($template) ? sanitize_text_field($template['subject'] ?? '') : '';
+        if (!$template || trim(wp_strip_all_tags($template_message)) === '' || $template_subject === '') {
             wp_safe_redirect(add_query_arg('uapm_error', rawurlencode('Спочатку виберіть готовий шаблон листа.'), admin_url('admin.php?page=uapm-mailings')));
             exit;
         }
@@ -518,7 +537,7 @@ class UAPM_Mailings {
             $fingerprint = md5(trim((string) ($template_item['subject'] ?? '')) . "\n" . trim((string) ($template_item['body'] ?? '')));
             if (isset($template_fingerprints[$fingerprint])) continue;
             $template_fingerprints[$fingerprint] = true;
-            $template_item['label'] = (string) ($template_item['name'] ?? '');
+            $template_item['label'] = preg_replace('/^\\[[^\\]]+\\]\\s*/u', '', (string) ($template_item['name'] ?? ''));
             $unique_templates[$template_key] = $template_item;
         }
         $saved_templates = $unique_templates;
@@ -532,7 +551,7 @@ class UAPM_Mailings {
                 $template_fingerprints[$fingerprint] = true;
                 $saved_templates['uapm:' . $tid] = array(
                     'id' => 'uapm:' . $tid,
-                    'label' => (string) $tpl['name'],
+                    'label' => preg_replace('/^\\[[^\\]]+\\]\\s*/u', '', (string) $tpl['name']),
                     'name' => (string) $tpl['name'],
                     'subject' => (string) ($tpl['subject'] ?? ''),
                     'body' => (string) ($tpl['body'] ?? ''),
@@ -595,13 +614,13 @@ class UAPM_Mailings {
         wp_nonce_field('uapm_save_mailing');
 
         echo '<table class="form-table">';
-        echo '<tr><th><label for="uapm-mailing-template">Готовий шаблон листа</label></th><td><select id="uapm-mailing-template" class="regular-text"><option value="">— Оберіть збережений шаблон (необов’язково) —</option>';
+        echo '<tr><th><label for="uapm-mailing-template">Готовий шаблон листа</label></th><td><select required id="uapm-mailing-template" class="regular-text"><option value="">— Оберіть готовий шаблон —</option>';
         foreach ($saved_templates as $tid => $tpl) {
             echo '<option value="' . esc_attr($tid) . '">' . esc_html($tpl['label']) . '</option>';
         }
         echo '</select> <button type="button" class="button" id="uapm-apply-mailing-template">Застосувати шаблон</button> <a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-finder-templates')) . '">Керувати шаблонами</a></td></tr>';
         echo '<tr><th><label for="uapm-mailing-name">Назва</label></th><td><input required class="regular-text" id="uapm-mailing-name" name="name"></td></tr>';
-        echo '<tr><th><label for="uapm-mailing-subject">Тема листа</label></th><td><input required class="regular-text" id="uapm-mailing-subject" name="subject"></td></tr>';
+        echo '<tr><th><label for="uapm-mailing-subject">Тема листа</label></th><td><input required readonly class="regular-text" id="uapm-mailing-subject" aria-readonly="true"><input type="hidden" id="uapm-mailing-template-id" name="template_id" value=""></td></tr>';
         $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
         $project_template_ids = array();
         foreach ((array) $projects as $project_item) {
