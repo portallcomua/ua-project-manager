@@ -1,3 +1,6 @@
+= 1.3.9 =
+* Fix fatal errors in Telegram approval handling by explicitly referencing the global Cloud Agent classes from the UAPM\\PayBox namespace.
+
 = 1.3.8 =
 * Re-send existing pending Cloud Agent approval requests once so Telegram messages receive the new inline approve/reject buttons after upgrade.
 
