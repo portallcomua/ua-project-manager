@@ -6,6 +6,8 @@ on:
       - 'includes/class-uapm-email-templates.php'
       - 'includes/class-uapm-mailings.php'
       - 'includes/class-uapm-product-pages.php'
+      - 'includes/class-uapm-admin.php'
+      - 'ua-project-manager.php'
       - '.github/workflows/validate-mailings.yml'
   workflow_dispatch:
 permissions:
