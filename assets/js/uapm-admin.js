@@ -75,7 +75,7 @@
                     oldScript.parentNode.replaceChild(liveScript, oldScript);
                 });
                 markRequiredLabels(editor.box);
-                var editorForm = editor.box.querySelector('form');
+                var editorForm = kind === 'project' ? editor.box.querySelector('.uapm-project-main-form') : editor.box.querySelector('.upb-wrap form');
                 if (editorForm) editorForm.noValidate = true;
                 editor.box.querySelectorAll('input[required],select[required],textarea[required]').forEach(function(field){
                     var label = field.id ? editor.box.querySelector('label[for="' + field.id.replace(/"/g, '\\"') + '"]') : null;
