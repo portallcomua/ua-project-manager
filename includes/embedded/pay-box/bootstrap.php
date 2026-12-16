@@ -179,8 +179,8 @@ function sync_existing_projects_to_paybox() {
             }
             sync_project_to_paybox($project_id, (array) $project);
             // Queue the product-page/menu refresh so existing projects adopt the canonical system slug.
-            if (class_exists('\\UAPM_Project_Automation') && is_callable(array('\\UAPM_Project_Automation', 'schedule_project_sync'))) {
-                \\UAPM_Project_Automation::schedule_project_sync($project_id);
+            if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'schedule_project_sync'))) {
+                \UAPM_Project_Automation::schedule_project_sync($project_id);
             }
         }
         $count = count((array) $projects);
