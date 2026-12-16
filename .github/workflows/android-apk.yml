@@ -80,5 +80,5 @@ jobs:
             Перша тестова Android-версія UA Project Manager.
             Додано керування локальними задачами та перегляд/підтвердження/відхилення завдань UA Cloud Agent через захищений WordPress REST API. Підключення — HTTPS і Application Password адміністратора.
             Це debug APK для тестування, не реліз Google Play.
-          files: ua-project-manager-android-tasks-0.1.0.apk
+          files: ua-project-manager-android-tasks-0.1.1.apk
           make_latest: false
