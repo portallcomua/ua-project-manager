@@ -1,3 +1,6 @@
+= 1.3.7 =
+* Restrict Telegram approval callbacks to the configured private administrator chat as an additional identity check.
+
 = 1.3.6 =
 * Add approve/reject controls to Cloud Agent AI task details and task list, resuming the exact queued operation.
 * Add authenticated Cloud Agent AI task review and approval to the Android app.
