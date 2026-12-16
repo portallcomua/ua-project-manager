@@ -434,7 +434,7 @@ final class UAPM_Projects {
         $old_slug = sanitize_title($old_slug);
         $new_slug = sanitize_title($new_slug);
         if (!$old_slug || !$new_slug || $old_slug === $new_slug || !class_exists('\\UAPM\\PayBox\\UPB_Services')) return true;
-        $services = \\UAPM\\PayBox\\UPB_Services::all();
+        $services = \UAPM\PayBox\UPB_Services::all();
         $source_id = 0;
         foreach ($services as $service_id => $service) {
             if (($service['service_type'] ?? 'license') !== 'license') continue;
@@ -445,7 +445,7 @@ final class UAPM_Projects {
         if (!$source_id || empty($services[$source_id])) return true;
         $service = $services[$source_id];
         $service['slug'] = $new_slug;
-        \\UAPM\\PayBox\\UPB_Services::save($source_id, $service);
+        \UAPM\PayBox\UPB_Services::save($source_id, $service);
         return true;
     }
 
