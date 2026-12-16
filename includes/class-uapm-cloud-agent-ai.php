@@ -443,6 +443,13 @@ final class UAPM_Cloud_Agent_AI {
                         <?php endif; ?>
                         <?php if ($view_task->result) : ?><p><strong>Звіт / результат:</strong></p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto"><?php echo esc_html($view_task->result); ?></pre><?php endif; ?>
                         <?php self::render_pending_approval_controls((int) $view_task->id); ?>
+                        <?php if (self::is_retry_allowed($view_task)) : ?>
+                            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline-block;margin:0 8px 8px 0">
+                                <?php wp_nonce_field('uapm_cloud_agent_ai_retry_' . (int) $view_task->id); ?>
+                                <input type="hidden" name="action" value="uapm_cloud_agent_ai_retry"><input type="hidden" name="task_id" value="<?php echo (int) $view_task->id; ?>">
+                                <button type="submit" class="button button-primary" onclick="return confirm('Створити нове завдання для повторної перевірки фактичного стану сайту?')">Повторити</button>
+                            </form>
+                        <?php endif; ?>
                         <a class="button" href="<?php echo esc_url(add_query_arg(array_filter(array('page'=>'uapm-cloud-agent-ai','task_search'=>$search)), admin_url('admin.php'))); ?>">Закрити</a>
                     </div>
                 <?php endif; ?>
@@ -463,7 +470,7 @@ final class UAPM_Cloud_Agent_AI {
                     <td><?php echo $tool_ok . ' / ' . $tool_failed; ?></td>
                     <td><?php if ($task->error) : ?><span style="color:#b32d2e"><?php echo esc_html($task->error); ?></span><?php elseif ($task->result) : ?><details><summary>Переглянути</summary><pre style="white-space:pre-wrap;max-width:520px"><?php echo esc_html($task->result); ?></pre></details><?php else : ?>—<?php endif; ?></td>
                     <td><?php echo esc_html($task->updated_at); ?></td>
-                    <td><?php if ($task->status === 'awaiting_approval') : self::render_pending_approval_controls((int) $task->id, true); elseif ($task->status === 'failed' && self::is_retry_allowed($task)) : ?><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:0"><?php wp_nonce_field('uapm_cloud_agent_ai_retry_' . (int) $task->id); ?><input type="hidden" name="action" value="uapm_cloud_agent_ai_retry"><input type="hidden" name="task_id" value="<?php echo (int) $task->id; ?>"><button type="submit" class="button button-secondary">Повторити</button></form><?php else : ?>—<?php endif; ?></td>
+                    <td><?php if ($task->status === 'awaiting_approval') : self::render_pending_approval_controls((int) $task->id, true); elseif (self::is_retry_allowed($task)) : ?><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:0"><?php wp_nonce_field('uapm_cloud_agent_ai_retry_' . (int) $task->id); ?><input type="hidden" name="action" value="uapm_cloud_agent_ai_retry"><input type="hidden" name="task_id" value="<?php echo (int) $task->id; ?>"><button type="submit" class="button button-secondary" onclick="return confirm('Створити нове завдання для повторної перевірки фактичного стану сайту?')">Повторити</button></form><?php else : ?>—<?php endif; ?></td>
                     </tr>
                 <?php endforeach; ?></tbody></table><?php else : ?><p>Завдань поки немає.</p><?php endif; ?>
             </div>
@@ -572,7 +579,9 @@ final class UAPM_Cloud_Agent_AI {
         if (in_array($id, array(101, 102), true)) { return false; }
         $prompt = (string) ($task->prompt ?? '');
         if (stripos($prompt, 'mailings_launch') !== false || preg_match('/task_id\s*[:=]\s*999999/i', $prompt)) { return false; }
-        return ($task->status ?? '') === 'failed';
+        // Completed tasks can be repeated when their reported result was not actually achieved.
+        // A retry always creates a NEW task and instructs the agent to inspect the live state first.
+        return in_array(($task->status ?? ''), array('failed', 'completed'), true);
     }
 
     public static function retry_admin_task() {
@@ -582,7 +591,7 @@ final class UAPM_Cloud_Agent_AI {
         global $wpdb;
         $task = $wpdb->get_row($wpdb->prepare('SELECT id,prompt,site_id,status FROM ' . self::table() . ' WHERE id=%d', $task_id));
         if (!$task || !self::is_retry_allowed($task)) { wp_die('Це завдання не можна повторити.', 400); }
-        $retry_prompt = "Це обережний повтор завдання #" . (int) $task->id . ". Спочатку перевір фактичний поточний стан сайту та не дублюй уже виконані зміни.\n\nПочаткове завдання:\n" . (string) $task->prompt;
+        $retry_prompt = "Це повторне виконання завдання #" . (int) $task->id . ". Попередній звіт НЕ вважай доказом виконання. Спочатку самостійно перевір фактичний поточний стан живого сайту відповідними інструментами читання та браузерної перевірки. Зістав кожну вимогу початкового завдання з реальним станом. Не дублюй те, що вже справді працює; виправ усе, чого фактично немає. Після кожної зміни перевір її результат на сайті, зокрема головну, внутрішню сторінку, мобільний вигляд і прокручування, якщо це стосується меню. Не пиши «виконано» лише на підставі успішного запису файлу. Якщо змінити або перевірити щось не вдалося — чесно зазнач це та НЕ додавай UAPM_TASK_COMPLETE.\n\nПочаткове завдання:\n" . (string) $task->prompt;
         $new_id = self::insert_task($retry_prompt, (string) $task->site_id);
         if (is_wp_error($new_id)) { wp_die(esc_html($new_id->get_error_message()), 500); }
         wp_safe_redirect(add_query_arg(array('queued'=>'1','retried'=>(int)$new_id), admin_url('admin.php?page=uapm-cloud-agent-ai')));
