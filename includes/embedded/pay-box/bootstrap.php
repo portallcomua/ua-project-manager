@@ -156,14 +156,26 @@ function sync_existing_projects_to_paybox() {
             $project_id = absint($project->id ?? 0);
             if (!$project_id) { continue; }
             $canonical_slug = sanitize_title((string) ($project->slug ?? ''));
+            $project_updates = array();
             if ($canonical_slug !== '' && (string) ($project->project_key ?? '') !== $canonical_slug) {
-                $wpdb->update(
-                    $wpdb->prefix . 'uapm_projects',
-                    array('project_key' => $canonical_slug, 'updated_at' => current_time('mysql')),
-                    array('id' => $project_id),
-                    array('%s', '%s'),
-                    array('%d')
-                );
+                $project_updates['project_key'] = $canonical_slug;
+            }
+            $product_page_url = (string) \\UAPM_Projects::get_meta($project_id, 'product_page_url', '');
+            $main_website_url = (string) ($project->website_url ?? '');
+            $same_page_url = $product_page_url !== '' && $main_website_url !== ''
+                && untrailingslashit($product_page_url) === untrailingslashit($main_website_url);
+            if (!$same_page_url && $product_page_url !== '' && $main_website_url !== '' && function_exists('url_to_postid')) {
+                $product_page_id = url_to_postid($product_page_url);
+                $website_page_id = url_to_postid($main_website_url);
+                $same_page_url = $product_page_id > 0 && $product_page_id === $website_page_id;
+            }
+            // Old versions mirrored product_page_url into website_url; remove only confirmed duplicates.
+            if ($same_page_url) {
+                $project_updates['website_url'] = '';
+            }
+            if ($project_updates) {
+                $project_updates['updated_at'] = current_time('mysql');
+                $wpdb->update($wpdb->prefix . 'uapm_projects', $project_updates, array('id' => $project_id));
             }
             sync_project_to_paybox($project_id, (array) $project);
             // Queue the product-page/menu refresh so existing projects adopt the canonical system slug.
