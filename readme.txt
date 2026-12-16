@@ -1,3 +1,6 @@
+= 1.3.8 =
+* Re-send existing pending Cloud Agent approval requests once so Telegram messages receive the new inline approve/reject buttons after upgrade.
+
 = 1.3.7 =
 * Restrict Telegram approval callbacks to the configured private administrator chat as an additional identity check.
 
