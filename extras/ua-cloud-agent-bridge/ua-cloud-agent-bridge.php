@@ -47,6 +47,7 @@ final class UAPM_Cloud_Agent_Bridge {
             // is ignored and source backups could become directly downloadable.
             return new WP_Error('uapm_bridge_backup_dir', 'Не вдалося створити приватний каталог резервних копій поза публічним web-root.');
         }
+        @chmod($root, 0700);
         if (!file_exists($root . '/index.php')) {
             @file_put_contents($root . '/index.php', "<?php\n// Silence is golden.\n");
         }
@@ -198,8 +199,15 @@ final class UAPM_Cloud_Agent_Bridge {
             $bid = gmdate('Ymd_His') . '_' . substr(hash('sha256', $res['rel'] . microtime(true)), 0, 10);
             $existed = is_file($res['abs']);
             $before = $existed ? (string) @file_get_contents($res['abs']) : '';
-            @file_put_contents($bdir . '/' . $bid . '.bak', $before, LOCK_EX);
-            @file_put_contents($bdir . '/' . $bid . '.meta.json', wp_json_encode(array('backup_id' => $bid, 'rel_path' => $res['rel'], 'existed' => $existed)), LOCK_EX);
+            $backup_ok = @file_put_contents($bdir . '/' . $bid . '.bak', $before, LOCK_EX);
+            $meta_ok = @file_put_contents($bdir . '/' . $bid . '.meta.json', wp_json_encode(array('backup_id' => $bid, 'rel_path' => $res['rel'], 'existed' => $existed)), LOCK_EX);
+            if ($backup_ok === false || $meta_ok === false) {
+                @unlink($bdir . '/' . $bid . '.bak');
+                @unlink($bdir . '/' . $bid . '.meta.json');
+                return new WP_Error('uapm_backup_write', 'Не вдалося зберегти приватну резервну копію; файл не змінено.');
+            }
+            @chmod($bdir . '/' . $bid . '.bak', 0600);
+            @chmod($bdir . '/' . $bid . '.meta.json', 0600);
             if (!is_dir(dirname($res['abs'])) && !wp_mkdir_p(dirname($res['abs']))) {
                 return new WP_Error('uapm_mkdir', 'Не вдалося створити каталог.');
             }
@@ -226,14 +234,48 @@ final class UAPM_Cloud_Agent_Bridge {
         if ($request->get_method() === 'GET') {
             return rest_ensure_response(array('stylesheet' => $stylesheet, 'css' => (string) wp_get_custom_css($stylesheet)));
         }
-        $css = (string) ($p['css'] ?? '');
         $mode = sanitize_key($p['mode'] ?? 'replace');
-        if ($mode === 'append') {
-            $css = rtrim((string) wp_get_custom_css($stylesheet)) . "\n\n" . ltrim($css);
+        $dir = self::backup_dir();
+        if (is_wp_error($dir)) { return $dir; }
+
+        if ($mode === 'rollback') {
+            $bid = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($p['backup_id'] ?? ''));
+            $meta_file = $dir . '/' . $bid . '.meta.json';
+            $backup_file = $dir . '/' . $bid . '.bak';
+            if ($bid === '' || !is_file($meta_file) || !is_file($backup_file)) {
+                return new WP_Error('uapm_css_backup_missing', 'Резервну копію CSS не знайдено.');
+            }
+            $meta = json_decode((string) file_get_contents($meta_file), true);
+            if (!is_array($meta) || ($meta['type'] ?? '') !== 'custom_css' || ($meta['stylesheet'] ?? '') !== $stylesheet) {
+                return new WP_Error('uapm_css_backup_invalid', 'Резервна копія не відповідає вибраній темі.');
+            }
+            $css = file_get_contents($backup_file);
+            if ($css === false) { return new WP_Error('uapm_css_backup_read', 'Не вдалося прочитати резервну копію CSS.'); }
+            $updated = wp_update_custom_css_post($css, array('stylesheet' => $stylesheet));
+            if (is_wp_error($updated)) { return $updated; }
+            return rest_ensure_response(array('updated' => true, 'rolled_back' => true, 'stylesheet' => $stylesheet, 'backup_id' => $bid));
         }
+
+        $current = (string) wp_get_custom_css($stylesheet);
+        $css = (string) ($p['css'] ?? '');
+        if ($mode === 'append') { $css = rtrim($current) . "\n\n" . ltrim($css); }
+        if (!in_array($mode, array('replace', 'append'), true)) {
+            return new WP_Error('uapm_css_mode', 'Невідомий режим CSS.');
+        }
+        $bid = gmdate('Ymd_His') . '_' . substr(hash('sha256', $stylesheet . microtime(true)), 0, 10);
+        $backup_file = $dir . '/' . $bid . '.bak';
+        $meta_file = $dir . '/' . $bid . '.meta.json';
+        if (@file_put_contents($backup_file, $current, LOCK_EX) === false ||
+            @file_put_contents($meta_file, wp_json_encode(array('backup_id' => $bid, 'type' => 'custom_css', 'stylesheet' => $stylesheet)), LOCK_EX) === false) {
+            @unlink($backup_file);
+            @unlink($meta_file);
+            return new WP_Error('uapm_css_backup_write', 'Не вдалося створити резервну копію CSS; стилі не змінено.');
+        }
+        @chmod($backup_file, 0600);
+        @chmod($meta_file, 0600);
         $updated = wp_update_custom_css_post($css, array('stylesheet' => $stylesheet));
         if (is_wp_error($updated)) { return $updated; }
-        return rest_ensure_response(array('updated' => true, 'stylesheet' => $stylesheet, 'bytes' => strlen((string) wp_get_custom_css($stylesheet))));
+        return rest_ensure_response(array('updated' => true, 'stylesheet' => $stylesheet, 'bytes' => strlen((string) wp_get_custom_css($stylesheet)), 'backup' => array('backup_id' => $bid, 'stylesheet' => $stylesheet)));
     }
 }
 UAPM_Cloud_Agent_Bridge::init();
