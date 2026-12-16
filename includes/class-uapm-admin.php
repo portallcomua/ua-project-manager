@@ -1181,7 +1181,7 @@ JS;
         $repo_alias_mismatch = ($repo_alias !== '' && $page_slug !== '' && $repo_alias !== $page_slug);
         $payment_service = null;
         if ($project_id && class_exists('\\UAPM\\PayBox\\UPB_Services')) {
-            foreach (\\UAPM\\PayBox\\UPB_Services::all() as $candidate_service) {
+            foreach (\UAPM\PayBox\UPB_Services::all() as $candidate_service) {
                 if (($candidate_service['service_type'] ?? 'license') !== 'license') continue;
                 if (sanitize_title((string) ($candidate_service['slug'] ?? '')) === $page_slug ||
                     sanitize_title((string) ($candidate_service['name'] ?? '')) === sanitize_title((string) $value('name'))) {
