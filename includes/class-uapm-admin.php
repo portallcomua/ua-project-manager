@@ -429,8 +429,7 @@ final class UAPM_Admin {
             'uapm-finder-contacts' => 'Збір email та контакти',
             'uapm-finder-templates' => 'Шаблони листів',
             'uapm-finder-settings' => 'Налаштування Web Finder',
-            'uapm-mailings' => 'Розсилки клієнтам',
-            'ens-newsletter' => 'Email розсилка',
+            'uapm-mailings' => 'Email розсилки',
             'uapp' => 'Promo Publisher: Огляд',
             'uapp-resources' => 'Promo Publisher: Майданчики',
             'uapp-campaigns' => 'Promo Publisher: Кампанії',
@@ -571,8 +570,7 @@ final class UAPM_Admin {
                 array('Списки email', 'uapm-finder-contacts', 'Збір адрес, збережені списки контактів і email-кампанії.'),
                 array('Шаблони листів', 'uapm-finder-templates', 'Шаблони для Finder.'),
                 array('Налаштування Finder', 'uapm-finder-settings', 'Параметри пошуку та збору контактів.'),
-                array('Розсилки', 'uapm-mailings', 'Кампанії для клієнтів проєктів.'),
-                array('Email розсилка', 'ens-newsletter', 'Окрема розсилка довільним спискам email, очищення тексту та імпорт TXT/CSV.'),
+                array('Email розсилки', 'uapm-mailings', 'Власні списки email, бази клієнтів, імпорт TXT/CSV, черга відправлення та шаблони.'),
                 array('Promo Publisher', 'uapp', 'Майданчики та промо-кампанії просування.')
             )),
             'uapm-hub-tasks' => array('title' => 'Задачі', 'description' => 'Планування та контроль виконання.', 'links' => array(
