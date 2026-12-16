@@ -1,6 +1,7 @@
 package ua.uaserver.projectmanager
 
 import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.os.Bundle
 import android.view.View
 import android.widget.*
@@ -12,7 +13,7 @@ import java.net.URL
 import androidx.work.*
 import java.util.concurrent.TimeUnit
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var store: TaskStore
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
