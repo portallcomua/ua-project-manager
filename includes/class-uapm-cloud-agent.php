@@ -919,6 +919,13 @@ final class UAPM_Cloud_Agent {
         if (!self::write_action($action)) {
             return false;
         }
+        // PHP code changes always require approval, including full_autonomous.
+        if ($action === 'file_write' && strtolower(pathinfo((string) ($params['path'] ?? ''), PATHINFO_EXTENSION)) === 'php') {
+            return true;
+        }
+        if ($action === 'wp_rest_write' && preg_match('/\\.php(?:$|[?&#])/i', (string) ($params['path'] ?? ''))) {
+            return true;
+        }
         if ($policy === 'strict_approval') {
             return true;
         }
@@ -1066,16 +1073,22 @@ final class UAPM_Cloud_Agent {
         $root = self::content_root_dir();
         $scope_dir = $root . '/' . $scope;
         $real_scope = realpath($scope_dir);
-        if (!$real_scope) {
-            return new WP_Error('uapm_file_scope_missing', 'Каталог wp-content/' . $scope . ' не знайдено.');
+        if (!$real_scope || is_link($scope_dir)) {
+            return new WP_Error('uapm_file_scope_missing', 'Каталог wp-content/' . $scope . ' відсутній або є символічним посиланням.');
         }
         $real_scope = rtrim(str_replace('\\', '/', $real_scope), '/');
         $rel = trim(str_replace('\\', '/', (string) $rel_path), '/');
-        if (strpos($rel, '..') !== false || strpos($rel, "\0") !== false) {
+        if ($rel !== '' && (strpos($rel, "\0") !== false || $rel[0] === '/' || preg_match('#(^|/)\\.{1,2}(/|$)#', $rel))) {
             return new WP_Error('uapm_file_traversal', 'Некоректний відносний шлях файлу.');
         }
+        $segments = $rel === '' ? array() : explode('/', $rel);
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return new WP_Error('uapm_file_traversal', 'Некоректний відносний шлях файлу.');
+            }
+        }
         $lower_rel = strtolower($rel);
-        foreach (array('.git/','.env','wp-config.php','.htaccess','php.ini','.user.ini','uapm-agent-backups') as $blocked) {
+        foreach (array('.git','.env','wp-config.php','.htaccess','php.ini','.user.ini','uapm-agent-backups') as $blocked) {
             if ($lower_rel !== '' && strpos($lower_rel, $blocked) !== false) {
                 return new WP_Error('uapm_file_protected', 'Цей файл або каталог захищений від змін.');
             }
@@ -1083,32 +1096,40 @@ final class UAPM_Cloud_Agent {
         if ($rel === '') {
             return array('abs' => $real_scope, 'rel' => $scope, 'scope' => $scope, 'subpath' => '');
         }
-        $candidate = $real_scope . '/' . $rel;
-        if ($must_exist) {
-            $real_file = realpath($candidate);
-            if (!$real_file) {
+
+        $cursor = $real_scope;
+        foreach ($segments as $index => $segment) {
+            $cursor .= '/' . $segment;
+            if (is_link($cursor)) {
+                return new WP_Error('uapm_file_symlink', 'Запис або читання через символічні посилання заборонено.');
+            }
+            if (file_exists($cursor)) {
+                $real_component = realpath($cursor);
+                if (!$real_component) {
+                    return new WP_Error('uapm_file_path', 'Не вдалося канонізувати шлях файлу.');
+                }
+                $real_component = str_replace('\\', '/', $real_component);
+                if ($real_component !== $real_scope && strpos($real_component, $real_scope . '/') !== 0) {
+                    return new WP_Error('uapm_file_escape', 'Вихід за межі wp-content/' . $scope . ' заблоковано.');
+                }
+                $cursor = $real_component;
+            } elseif ($must_exist) {
                 return new WP_Error('uapm_file_missing', 'Файл або каталог не знайдено: ' . $scope . '/' . $rel);
             }
-            $real_file = str_replace('\\', '/', $real_file);
-            if ($real_file !== $real_scope && strpos($real_file, $real_scope . '/') !== 0) {
-                return new WP_Error('uapm_file_escape', 'Вихід за межі wp-content/' . $scope . ' заблоковано.');
+        }
+        if ($must_exist && !file_exists($cursor)) {
+            return new WP_Error('uapm_file_missing', 'Файл або каталог не знайдено: ' . $scope . '/' . $rel);
+        }
+        if (file_exists($cursor) && is_link($cursor)) {
+            return new WP_Error('uapm_file_symlink', 'Цільовий файл є символічним посиланням.');
+        }
+        $candidate = $real_scope . '/' . $rel;
+        if (file_exists($candidate)) {
+            $real_candidate = realpath($candidate);
+            if (!$real_candidate || is_link($candidate)) {
+                return new WP_Error('uapm_file_symlink', 'Цільовий файл або каталог не пройшов перевірку.');
             }
-            return array('abs' => $real_file, 'rel' => $scope . '/' . $rel, 'scope' => $scope, 'subpath' => $rel);
-        }
-        $parent = dirname($candidate);
-        $probe = $parent;
-        while ($probe && $probe !== '/' && !file_exists($probe)) {
-            $next = dirname($probe);
-            if ($next === $probe) { break; }
-            $probe = $next;
-        }
-        $real_probe = $probe ? realpath($probe) : false;
-        if (!$real_probe) {
-            return new WP_Error('uapm_file_parent', 'Не вдалося перевірити батьківський каталог.');
-        }
-        $real_probe = rtrim(str_replace('\\', '/', $real_probe), '/');
-        if ($real_probe !== $real_scope && strpos($real_probe, $real_scope . '/') !== 0) {
-            return new WP_Error('uapm_file_escape', 'Вихід за межі wp-content/' . $scope . ' заблоковано.');
+            $candidate = str_replace('\\', '/', $real_candidate);
         }
         return array('abs' => $candidate, 'rel' => $scope . '/' . $rel, 'scope' => $scope, 'subpath' => $rel);
     }
@@ -1153,7 +1174,7 @@ final class UAPM_Cloud_Agent {
     }
 
     private static function verify_home_http() {
-        $resp = wp_remote_get(add_query_arg('uapm_agent_probe', time(), home_url('/')), array('timeout' => 10, 'redirection' => 2, 'sslverify' => false));
+        $resp = wp_remote_get(add_query_arg('uapm_agent_probe', time(), home_url('/')), array('timeout' => 10, 'redirection' => 2, 'sslverify' => true));
         if (is_wp_error($resp)) {
             return new WP_Error('uapm_http_probe', 'Не вдалося перевірити головну сторінку: ' . $resp->get_error_message());
         }
@@ -1165,15 +1186,34 @@ final class UAPM_Cloud_Agent {
         return array('http_status' => $code);
     }
 
+    private static function private_backup_dir() {
+        $docroot = !empty($_SERVER['DOCUMENT_ROOT']) ? realpath((string) $_SERVER['DOCUMENT_ROOT']) : realpath(ABSPATH);
+        if (!$docroot) { return new WP_Error('uapm_backup_root', 'Не вдалося визначити корінь вебсайту для приватного сховища резервних копій.'); }
+        $base = dirname($docroot) . '/.uapm-private/uapm-agent-backups';
+        if (is_link($base) || is_link(dirname($base))) {
+            return new WP_Error('uapm_backup_symlink', 'Приватний каталог резервних копій не може бути символічним посиланням.');
+        }
+        if (!is_dir($base) && !wp_mkdir_p($base)) {
+            return new WP_Error('uapm_backup_create', 'Не вдалося створити приватний каталог резервних копій поза web root.');
+        }
+        $real_base = realpath($base);
+        $real_base = $real_base ? rtrim(str_replace('\\', '/', $real_base), '/') : '';
+        $real_docroot = rtrim(str_replace('\\', '/', $docroot), '/');
+        if (!$real_base || $real_base === $real_docroot || strpos($real_base, $real_docroot . '/') === 0) {
+            return new WP_Error('uapm_backup_public', 'Резервні копії заблоковано: каталог не знаходиться поза web root. Перевір структуру хостингу.');
+        }
+        @chmod(dirname($base), 0700);
+        @chmod($base, 0700);
+        return $base;
+    }
+
     private static function create_file_backup($abs_file, $rel_path) {
-        $upload = wp_upload_dir();
-        $base = rtrim(str_replace('\\', '/', (string) ($upload['basedir'] ?? (self::content_root_dir() . '/uploads'))), '/') . '/uapm-agent-backups';
-        if (!is_dir($base)) {
-            wp_mkdir_p($base);
-            @file_put_contents($base . '/.htaccess', "Deny from all
-");
-            @file_put_contents($base . '/index.php', "<?php // Silence is golden
-");
+        $base = self::private_backup_dir();
+        if (is_wp_error($base)) { return $base; }
+        foreach ((array) glob($base . '/*') as $old_file) {
+            if (is_file($old_file) && @filemtime($old_file) < (time() - 30 * DAY_IN_SECONDS)) {
+                @unlink($old_file);
+            }
         }
         $backup_id = wp_date('Ymd-His') . '-' . substr(hash('sha256', $rel_path . microtime(true) . wp_rand()), 0, 10);
         $existed = file_exists($abs_file);
@@ -1183,9 +1223,10 @@ final class UAPM_Cloud_Agent {
         }
         $bak_file = $base . '/' . $backup_id . '.bak';
         $meta_file = $base . '/' . $backup_id . '.meta.json';
-        if (@file_put_contents($bak_file, (string) $content_before) === false) {
+        if (@file_put_contents($bak_file, (string) $content_before, LOCK_EX) === false) {
             return new WP_Error('uapm_backup_write', 'Не вдалося записати резервну копію файлу.');
         }
+        @chmod($bak_file, 0600);
         $meta = array(
             'backup_id' => $backup_id,
             'rel_path' => $rel_path,
@@ -1194,8 +1235,20 @@ final class UAPM_Cloud_Agent {
             'sha256_before' => $existed ? hash('sha256', (string) $content_before) : '',
             'created_at' => current_time('mysql'),
         );
-        @file_put_contents($meta_file, wp_json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        if (@file_put_contents($meta_file, wp_json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
+            @unlink($bak_file);
+            return new WP_Error('uapm_backup_meta', 'Не вдалося записати метадані резервної копії.');
+        }
+        @chmod($meta_file, 0600);
         return $meta;
+    }
+
+    private static function is_uapm_core_path($absolute_path) {
+        $plugin_root = defined('WP_PLUGIN_DIR') ? realpath(WP_PLUGIN_DIR . '/ua-project-manager') : false;
+        if (!$plugin_root) { return false; }
+        $plugin_root = rtrim(str_replace('\\', '/', $plugin_root), '/');
+        $absolute_path = str_replace('\\', '/', (string) $absolute_path);
+        return $absolute_path === $plugin_root || strpos($absolute_path, $plugin_root . '/') === 0;
     }
 
     private static function execute_file_action($site, $action, $p) {
@@ -1245,8 +1298,8 @@ final class UAPM_Cloud_Agent {
         if ($action === 'file_rollback') {
             $backup_id = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($p['backup_id'] ?? ''));
             if ($backup_id === '') { return new WP_Error('uapm_backup_id', 'Потрібен backup_id для відкату.'); }
-            $upload = wp_upload_dir();
-            $base = rtrim(str_replace('\\', '/', (string) ($upload['basedir'] ?? (self::content_root_dir() . '/uploads'))), '/') . '/uapm-agent-backups';
+            $base = self::private_backup_dir();
+            if (is_wp_error($base)) { return $base; }
             $meta_file = $base . '/' . $backup_id . '.meta.json';
             $bak_file = $base . '/' . $backup_id . '.bak';
             if (!is_file($meta_file) || !is_file($bak_file)) { return new WP_Error('uapm_backup_missing', 'Резервну копію не знайдено.'); }
@@ -1267,9 +1320,6 @@ final class UAPM_Cloud_Agent {
         }
         if ($action === 'file_write') {
             if ($path === '') { return new WP_Error('uapm_file_path_required', 'Вкажи path файлу.'); }
-            if ($scope === 'plugins' && strpos(strtolower($path), 'ua-project-manager/') === 0) {
-                return new WP_Error('uapm_self_edit_blocked', 'Самомодифікація файлів активного ядра UA Project Manager заблокована з міркувань безпеки.');
-            }
             $content = (string) ($p['content'] ?? '');
             if (strlen($content) > 300000) { return new WP_Error('uapm_file_write_limit', 'Розмір вмісту перевищує 300KB.'); }
             $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
@@ -1278,6 +1328,9 @@ final class UAPM_Cloud_Agent {
             }
             $resolved = self::safe_content_path($scope, $path, false);
             if (is_wp_error($resolved)) { return $resolved; }
+            if ($scope === 'plugins' && self::is_uapm_core_path($resolved['abs'])) {
+                return new WP_Error('uapm_self_edit_blocked', 'Самомодифікація файлів активного ядра UA Project Manager заблокована після канонізації шляху.');
+            }
             if ($ext === 'php') {
                 $syntax = self::php_syntax_check($content);
                 if (is_wp_error($syntax)) { return $syntax; }
@@ -1285,7 +1338,13 @@ final class UAPM_Cloud_Agent {
             $backup = self::create_file_backup($resolved['abs'], $resolved['rel']);
             if (is_wp_error($backup)) { return $backup; }
             $dir = dirname($resolved['abs']);
-            if (!is_dir($dir)) { wp_mkdir_p($dir); }
+            if (!is_dir($dir) && !wp_mkdir_p($dir)) {
+                return new WP_Error('uapm_file_mkdir', 'Не вдалося створити каталог для файлу.');
+            }
+            $recheck = self::safe_content_path($scope, $path, false);
+            if (is_wp_error($recheck) || $recheck['abs'] !== $resolved['abs'] || is_link($resolved['abs'])) {
+                return new WP_Error('uapm_file_path_changed', 'Шлях файлу змінився або став символічним посиланням під час операції; запис скасовано.');
+            }
             if (@file_put_contents($resolved['abs'], $content, LOCK_EX) === false) {
                 return new WP_Error('uapm_file_write_fail', 'Не вдалося записати файл: ' . $resolved['rel']);
             }
@@ -1293,7 +1352,8 @@ final class UAPM_Cloud_Agent {
             if ($ext === 'php') {
                 $probe = self::verify_home_http();
                 if (is_wp_error($probe)) {
-                    $bak_file = rtrim(str_replace('\\', '/', (string) (wp_upload_dir()['basedir'] ?? (self::content_root_dir() . '/uploads'))), '/') . '/uapm-agent-backups/' . $backup['backup_id'] . '.bak';
+                    $backup_dir = self::private_backup_dir();
+                    $bak_file = is_wp_error($backup_dir) ? '' : $backup_dir . '/' . $backup['backup_id'] . '.bak';
                     if (empty($backup['existed'])) { @unlink($resolved['abs']); }
                     elseif (is_file($bak_file)) { @file_put_contents($resolved['abs'], file_get_contents($bak_file), LOCK_EX); }
                     return new WP_Error('uapm_php_auto_rollback', 'Виконано автоматичний відкат через помилку після редагування PHP: ' . $probe->get_error_message());
@@ -1474,40 +1534,47 @@ final class UAPM_Cloud_Agent {
         );
     }
 
+    private static function validate_browser_target_url($target_url, $base_url) {
+        $target = wp_parse_url((string) $target_url);
+        $base = wp_parse_url((string) $base_url);
+        if (!is_array($target) || !is_array($base) || empty($target['scheme']) || empty($target['host']) || empty($base['scheme']) || empty($base['host'])) {
+            return new WP_Error('uapm_browser_target', 'Некоректна адреса сторінки для перевірки.');
+        }
+        if (!in_array(strtolower($target['scheme']), array('https','http'), true)
+            || strtolower($target['scheme']) !== strtolower($base['scheme'])
+            || strtolower($target['host']) !== strtolower($base['host'])
+            || (int) ($target['port'] ?? 0) !== (int) ($base['port'] ?? 0)
+            || !empty($target['user']) || !empty($target['pass']) || !empty($target['fragment'])) {
+            return new WP_Error('uapm_browser_target_domain', 'Перевірка дозволена лише для URL того самого origin, що й вибраний сайт.');
+        }
+        $host = strtolower(trim((string) $target['host'], '[]'));
+        if ($host === 'localhost' || filter_var($host, FILTER_VALIDATE_IP)) {
+            return new WP_Error('uapm_browser_target_private', 'Локальні адреси та IP-адреси заборонені для Browser Worker.');
+        }
+        return esc_url_raw((string) $target_url);
+    }
+
     private static function execute_browser_check($site, $p) {
         $ai_settings = get_option('uapm_cloud_agent_ai_settings', array());
         $worker_url = trim((string) ($ai_settings['browser_worker_url'] ?? ''));
         $base_url = $site ? untrailingslashit($site['url']) : untrailingslashit(home_url('/'));
         $target_url = trim((string) ($p['url'] ?? '')) ?: ($base_url . '/');
-        if ($worker_url === '') {
-            $audit = self::execute_site_audit($site, array('url' => $target_url, 'mobile' => true, 'check_links' => true));
-            return array(
-                'playwright_worker_configured' => false,
-                'note' => 'Зовнішній headless Chromium/Playwright воркер не підключений у налаштуваннях UA Cloud Agent AI. Виконано серверний HTTP + DOM/SEO/viewport аудит.',
-                'audit' => is_wp_error($audit) ? array('error' => $audit->get_error_message()) : $audit,
-            );
-        }
-        $headers = array('Content-Type' => 'application/json', 'Accept' => 'application/json');
-        if (!empty($ai_settings['browser_worker_token']) && class_exists('UAPM_Cloud_Agent_AI')) {
-            $token = UAPM_Cloud_Agent_AI::decrypt_secret_external($ai_settings['browser_worker_token']);
-            if (!is_wp_error($token) && $token !== '') { $headers['Authorization'] = 'Bearer ' . $token; }
-        }
-        $resp = wp_safe_remote_post($worker_url, array(
-            'timeout' => 45,
-            'headers' => $headers,
-            'body' => wp_json_encode(array(
-                'url' => $target_url,
-                'viewport' => sanitize_key($p['viewport'] ?? 'both'),
-                'actions' => is_array($p['actions'] ?? null) ? $p['actions'] : array(),
-            )),
-        ));
-        if (is_wp_error($resp)) { return $resp; }
-        $code = (int) wp_remote_retrieve_response_code($resp);
-        $data = json_decode((string) wp_remote_retrieve_body($resp), true);
-        if ($code < 200 || $code >= 300 || !is_array($data)) {
-            return new WP_Error('uapm_browser_worker_err', 'Playwright worker HTTP ' . $code);
-        }
-        return $data;
+        $target_url = self::validate_browser_target_url($target_url, $base_url);
+        if (is_wp_error($target_url)) { return $target_url; }
+
+        // The Playwright service is external and its source is not in this repo.
+        // Do not send it navigation requests until its own SSRF/redirect controls
+        // can be audited. Use the safe same-origin server-side audit meanwhile.
+        $audit = self::execute_site_audit($site, array('url' => $target_url, 'mobile' => true, 'check_links' => true));
+        return array(
+            'playwright_worker_configured' => $worker_url !== '',
+            'playwright_worker_used' => false,
+            'playwright_worker_blocked' => $worker_url !== '',
+            'note' => $worker_url !== ''
+                ? 'Зовнішній Playwright Worker тимчасово заблоковано: його серверний код не входить до цього репозиторію, тому захист від SSRF, приватних IP та перенаправлень не підтверджено. Виконано безпечний same-origin HTTP + DOM/SEO/viewport аудит.'
+                : 'Playwright Worker не налаштований. Виконано серверний same-origin HTTP + DOM/SEO/viewport аудит.',
+            'audit' => is_wp_error($audit) ? array('error' => $audit->get_error_message()) : $audit,
+        );
     }
 
 }
