@@ -62,7 +62,8 @@
         htmlPromise
             .then(function(html){
                 var doc = new DOMParser().parseFromString(html, 'text/html');
-                var root = kind === 'project' ? Array.prototype.slice.call(doc.querySelectorAll('.uapm-form')).find(function(node){ return node.querySelector('.uapm-project-main-form'); }) : doc.querySelector('.upb-wrap');
+                var projectForm = kind === 'project' ? doc.querySelector('.uapm-project-main-form') : null;
+                var root = kind === 'project' ? (projectForm && projectForm.closest('.uapm-form')) : doc.querySelector('.upb-wrap');
                 if (!root) throw new Error('Не вдалося знайти форму редагування.');
                 editor.box.innerHTML = root.outerHTML;
                 // Scripts inserted through innerHTML are inert. Recreate them as live
@@ -465,7 +466,7 @@
                 return {success:true};
             }).then(function(payload){
                 if (isProject && payload && payload.data) {
-                    var pageField = box.querySelector('#uapm-product-page-url');
+                    var pageField = box.querySelector('#uapm-project-site-page-url');
                     var pageUrl = payload.data.product_page_url || '';
                     if (pageField) {
                         pageField.value = pageUrl;
