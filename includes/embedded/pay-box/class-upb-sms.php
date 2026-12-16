@@ -367,7 +367,7 @@ class UPB_SMS {
             return new WP_Error('uapm_tg_callback_signature','Invalid approval signature.',array('status'=>403));
         }
         if (!class_exists('UAPM_Cloud_Agent_AI')) { return new WP_Error('uapm_tg_agent_unavailable','Cloud Agent unavailable.',array('status'=>503)); }
-        $result = UAPM_Cloud_Agent_AI::resolve_telegram_approval($task_id,$decision === 'approve');
+        $result = \UAPM_Cloud_Agent_AI::resolve_telegram_approval($task_id,$decision === 'approve');
         $ok = !is_wp_error($result);
         $message = $ok ? ($decision === 'approve' ? 'Підтверджено. Агент продовжить виконання.' : 'Операцію відхилено.') : $result->get_error_message();
         $token = trim((string)get_option('uapm_tg_bot_token',''));
@@ -388,8 +388,8 @@ class UPB_SMS {
         if (get_option('uapm_tg_approval_buttons_migrated', 0)) { return; }
         if (trim((string)get_option('uapm_tg_bot_token', '')) === '' || !class_exists('UAPM_Cloud_Agent_AI') || !class_exists('UAPM_Cloud_Agent')) { return; }
         global $wpdb;
-        $ai_table = $wpdb->prefix . UAPM_Cloud_Agent_AI::TABLE;
-        $child_table = $wpdb->prefix . UAPM_Cloud_Agent::TABLE;
+        $ai_table = $wpdb->prefix . \UAPM_Cloud_Agent_AI::TABLE;
+        $child_table = $wpdb->prefix . \UAPM_Cloud_Agent::TABLE;
         $rows = $wpdb->get_results("SELECT id,state,site_id FROM {$ai_table} WHERE status='awaiting_approval' ORDER BY id DESC LIMIT 30", ARRAY_A);
         foreach ((array)$rows as $row) {
             $state = json_decode((string)($row['state'] ?? ''), true);
