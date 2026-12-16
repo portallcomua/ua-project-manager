@@ -132,6 +132,8 @@ class UAPM_Mailings {
         if (($mailing->target_filter ?? '') === 'manual') {
             $emails = json_decode((string) ($mailing->recipients ?? '[]'), true);
             $emails = is_array($emails) ? $emails : array();
+            $emails = self::extract_emails(implode("\\n", $emails));
+            sort($emails, SORT_STRING);
             return array_map(static function ($email) {
                 return (object) array('email' => $email, 'name' => '', 'domain' => '', 'url' => '', 'site_title' => '');
             }, self::extract_emails(implode("\\n", $emails)));
