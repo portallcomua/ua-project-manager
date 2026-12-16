@@ -348,6 +348,7 @@ final class UAPM_Product_Pages {
         $release = self::release_data($repository);
         $repo_parts = explode('/', $repository);
         $repo_slug = sanitize_title(end($repo_parts));
+        $canonical_slug = sanitize_title((string) $project->slug);
         list($free_download, $pro_download) = self::project_download_urls($project, $repository, $repo_slug, $release['assets'] ?? array());
         $release_download_url = !empty($release['release_url']) ? $release['release_url'] : 'https://github.com/' . $repository . '/releases';
         $tracked_button_ids = array();
@@ -375,7 +376,7 @@ final class UAPM_Product_Pages {
         }
         // Reuse an existing page with the configured alias instead of creating a duplicate.
         if (!$existing) {
-            $alias = sanitize_title(UAPM_Projects::get_meta($project_id, 'product_page_slug', $project->slug));
+            $alias = $canonical_slug;
             $alias_page = $alias ? get_page_by_path($alias, OBJECT, 'page') : null;
             if (!$alias_page && $alias) {
                 $matches = get_posts(array(
@@ -403,6 +404,7 @@ final class UAPM_Product_Pages {
                 $updated_page = wp_update_post(wp_slash(array(
                     'ID' => $page_id,
                     'post_title' => sanitize_text_field($project->name),
+                    'post_name' => $canonical_slug,
                     'post_content' => $content,
                     'post_excerpt' => sanitize_textarea_field($project->description),
                 )), true);
@@ -411,6 +413,12 @@ final class UAPM_Product_Pages {
                 }
                 update_post_meta($page_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $page_id)));
             }
+            // Also update the URL slug for manually edited pages linked to this project.
+            $current_page = get_post($page_id);
+            if ($current_page && $current_page->post_name !== $canonical_slug) {
+                wp_update_post(array('ID' => $page_id, 'post_name' => $canonical_slug));
+            }
+            UAPM_Projects::save_meta($project_id, 'product_page_slug', $canonical_slug);
             UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
             self::cleanup_duplicate_generated_pages($project_id, $page_id);
             UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
@@ -428,7 +436,7 @@ final class UAPM_Product_Pages {
             'post_type' => 'page',
             'post_status' => 'draft',
             'post_title' => sanitize_text_field($project->name),
-            'post_name' => sanitize_title(UAPM_Projects::get_meta($project_id, 'product_page_slug', $project->slug)),
+            'post_name' => $canonical_slug,
             'post_content' => $content,
             'post_excerpt' => sanitize_textarea_field($project->description),
         );
@@ -452,6 +460,11 @@ final class UAPM_Product_Pages {
         if (is_wp_error($saved_id) || !$saved_id) {
             return is_wp_error($saved_id) ? $saved_id : new WP_Error('uapm_product_page_failed', 'Не вдалося створити сторінку продукту.');
         }
+        $current_page = get_post($saved_id);
+        if ($current_page && $current_page->post_name !== $canonical_slug) {
+            wp_update_post(array('ID' => $saved_id, 'post_name' => $canonical_slug));
+        }
+        UAPM_Projects::save_meta($project_id, 'product_page_slug', $canonical_slug);
         update_post_meta($saved_id, '_uapm_project_id', absint($project_id));
         update_post_meta($saved_id, '_uapm_generated_by', 'ua-project-manager');
         if (!$preserve_manual_page) update_post_meta($saved_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $saved_id)));
