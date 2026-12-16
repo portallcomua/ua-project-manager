@@ -25,8 +25,8 @@ class UAPM_Backups {
             return new WP_Error('uapm_backup_create', 'Не вдалося створити приватне сховище резервних копій поза web root.');
         }
         $real_directory = realpath($directory);
-        $real_docroot = rtrim(str_replace('\\\\', '/', $docroot), '/');
-        $real_directory = $real_directory ? rtrim(str_replace('\\\\', '/', $real_directory), '/') : '';
+        $real_docroot = rtrim(str_replace('\\', '/', $docroot), '/');
+        $real_directory = $real_directory ? rtrim(str_replace('\\', '/', $real_directory), '/') : '';
         if (!$real_directory || $real_directory === $real_docroot || strpos($real_directory, $real_docroot . '/') === 0) {
             return new WP_Error('uapm_backup_public', 'Сховище резервних копій має бути поза web root.');
         }
