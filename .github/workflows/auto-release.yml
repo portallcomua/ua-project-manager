@@ -3,6 +3,8 @@ name: Automatic plugin release
 on:
   push:
     branches: [main]
+    paths:
+      - "ua-project-manager.php"
   workflow_dispatch:
 
 permissions:
@@ -14,9 +16,8 @@ concurrency:
 
 jobs:
   release:
-    # Ordinary main-branch commits must never publish a ZIP/release.
-    # Release only after an explicit manual workflow_dispatch.
-    if: github.event_name == 'workflow_dispatch'
+    # Publish only for an explicit manual run or a plugin-version header change on main.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
