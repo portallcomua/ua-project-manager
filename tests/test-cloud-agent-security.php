@@ -36,10 +36,13 @@ function wp_parse_url($url) { return parse_url($url); }
 function esc_url_raw($url) { return filter_var($url, FILTER_SANITIZE_URL); }
 function is_wp_error($value) { return $value instanceof WP_Error; }
 function wp_mkdir_p($path) { return is_dir($path) || mkdir($path, 0777, true); }
+function wp_upload_dir() { return array('basedir'=>WP_CONTENT_DIR . '/uploads','error'=>false); }
+function trailingslashit($path) { return rtrim((string) $path, '/\\\\') . '/'; }
 function wp_generate_password($length = 12, $special = true, $extra = false) { return substr(bin2hex(random_bytes((int) ceil($length / 2))), 0, $length); }
 function wp_salt($scheme = 'auth') { return 'uapm-test-fixed-salt-' . $scheme; }
 require dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php';
 require dirname(__DIR__) . '/includes/class-uapm-cloud-agent-ai.php';
+require dirname(__DIR__) . '/includes/class-uapm-backups.php';
 
 function check($ok, $message) {
     if (!$ok) { fwrite(STDERR, "FAIL: " . $message . PHP_EOL); exit(1); }
@@ -69,6 +72,14 @@ if (@symlink($root . '/outside/secret.css', WP_CONTENT_DIR . '/themes/outside-li
     $symlink = invoke_private('UAPM_Cloud_Agent', 'safe_content_path', array('themes', 'outside-link.css', false));
     check(is_wp_error($symlink) && $symlink->code === 'uapm_file_symlink', 'final symlink target is rejected');
 }
+$absolute = invoke_private('UAPM_Cloud_Agent', 'safe_content_path', array('themes', '/etc/passwd', false));
+check(is_wp_error($absolute), 'absolute Unix paths are rejected');
+$windows_absolute = invoke_private('UAPM_Cloud_Agent', 'safe_content_path', array('themes', 'C:/Windows/win.ini', false));
+check(is_wp_error($windows_absolute), 'absolute Windows paths are rejected');
+if (@symlink($root . '/outside', WP_CONTENT_DIR . '/themes/nested-link')) {
+    $nested_symlink = invoke_private('UAPM_Cloud_Agent', 'safe_content_path', array('themes', 'nested-link/secret.css', false));
+    check(is_wp_error($nested_symlink), 'nested symlink directories are rejected');
+}
 $core = invoke_private('UAPM_Cloud_Agent', 'is_uapm_core_path', array(WP_PLUGIN_DIR . '/ua-project-manager/ua-project-manager.php'));
 check($core === true, 'canonical active plugin root is recognized for self-edit protection');
 
@@ -92,6 +103,10 @@ check(is_string($cron_token) && strlen($cron_token) >= 40, 'persistent Cron toke
 $stored_token = invoke_private('UAPM_Cloud_Agent_AI', 'get_cron_token', array(false));
 check(hash_equals($cron_token, $stored_token), 'persistent Cron token decrypts consistently');
 
+$project_backup_dir = UAPM_Backups::get_backup_directory();
+check(!is_wp_error($project_backup_dir), 'project ZIP backup directory is created');
+$real_project_backup = realpath($project_backup_dir);
+check($real_project_backup && strpos(str_replace('\\\\', '/', $real_project_backup), str_replace('\\\\', '/', realpath($_SERVER['DOCUMENT_ROOT'])) . '/') !== 0, 'project ZIP backups are stored outside web document root');
 $backup_dir = invoke_private('UAPM_Cloud_Agent', 'private_backup_dir');
 check(!is_wp_error($backup_dir), 'private backup directory is created');
 $real_backup = realpath($backup_dir);
