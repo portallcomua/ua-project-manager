@@ -25,7 +25,18 @@ final class UAPM_Cloud_Agent_AI {
         add_action('uapm_cloud_agent_queue_tick', array(__CLASS__, 'process_queue'));
         add_action('uapm_cloud_agent_process', array(__CLASS__, 'process_queue'));
         add_action('uapm_cloud_agent_ai_tick', array(__CLASS__, 'process_queue'));
+        add_filter('cron_schedules', array(__CLASS__, 'cron_schedules'));
         add_action('init', array(__CLASS__, 'schedule'));
+    }
+
+    public static function cron_schedules($schedules) {
+        if (!isset($schedules['uapm_agent_one_minute'])) {
+            $schedules['uapm_agent_one_minute'] = array(
+                'interval' => 60,
+                'display' => 'UA Project Manager: every minute',
+            );
+        }
+        return $schedules;
     }
 
     public static function schedule() {
@@ -1108,26 +1119,38 @@ final class UAPM_Cloud_Agent_AI {
     private static function acquire_lease($ttl = 70) {
         $now = time();
         $lease = get_option(self::LEASE_OPTION, array());
-        if (is_array($lease) && !empty($lease['token']) && (int) ($lease['expires_at'] ?? 0) > $now) {
-            return false;
+        if (is_array($lease) && !empty($lease['token'])) {
+            if ((int) ($lease['expires_at'] ?? 0) > $now) {
+                return false;
+            }
+            // Expired lease: remove it, then rely on add_option's unique-key
+            // insert as the atomic lock so concurrent PHP workers cannot both win.
+            delete_option(self::LEASE_OPTION);
         }
-        $token = wp_generate_password(24, false, false);
-        update_option(self::LEASE_OPTION, array('token' => $token, 'expires_at' => $now + $ttl), false);
-        set_transient('uapm_cloud_agent_ai_worker_lock', 1, $ttl);
+        $token = wp_generate_password(48, false, false);
+        $created = add_option(self::LEASE_OPTION, array('token' => $token, 'expires_at' => $now + $ttl), '', false);
+        if (!$created) { return false; }
+        set_transient('uapm_cloud_agent_ai_worker_lock', $token, $ttl);
         return $token;
     }
 
     private static function renew_lease($token, $ttl = 70) {
-        update_option(self::LEASE_OPTION, array('token' => $token, 'expires_at' => time() + $ttl), false);
-        set_transient('uapm_cloud_agent_ai_worker_lock', 1, $ttl);
+        $lease = get_option(self::LEASE_OPTION, array());
+        if (!is_array($lease) || !hash_equals((string) ($lease['token'] ?? ''), (string) $token)) {
+            return false;
+        }
+        $lease['expires_at'] = time() + $ttl;
+        update_option(self::LEASE_OPTION, $lease, false);
+        set_transient('uapm_cloud_agent_ai_worker_lock', $token, $ttl);
+        return true;
     }
 
     private static function release_lease($token) {
         $lease = get_option(self::LEASE_OPTION, array());
-        if (is_array($lease) && ($lease['token'] ?? '') === $token) {
+        if (is_array($lease) && hash_equals((string) ($lease['token'] ?? ''), (string) $token)) {
             delete_option(self::LEASE_OPTION);
+            delete_transient('uapm_cloud_agent_ai_worker_lock');
         }
-        delete_transient('uapm_cloud_agent_ai_worker_lock');
     }
 
     private static function record_heartbeat($note = '') {
