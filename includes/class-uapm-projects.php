@@ -430,18 +430,27 @@ final class UAPM_Projects {
      * Rename the linked Pay Box service slug while preserving its ID and credentials.
      * Historical payment rows remain linked by project/payment IDs.
      */
-    private static function sync_paybox_service_slug($old_slug, $new_slug) {
+    private static function sync_paybox_service_slug($old_slug, $new_slug, $project_name = '') {
         $old_slug = sanitize_title($old_slug);
         $new_slug = sanitize_title($new_slug);
-        if (!$old_slug || !$new_slug || $old_slug === $new_slug || !class_exists('\\UAPM\\PayBox\\UPB_Services')) return true;
+        if (!$new_slug || !class_exists('\\UAPM\\PayBox\\UPB_Services')) return true;
         $services = \UAPM\PayBox\UPB_Services::all();
         $source_id = 0;
+        $name_matches = array();
         foreach ($services as $service_id => $service) {
             if (($service['service_type'] ?? 'license') !== 'license') continue;
             $service_slug = sanitize_title((string) ($service['slug'] ?? ''));
             if ($service_slug === $new_slug) return true; // Never overwrite an existing target service.
-            if ($service_slug === $old_slug) $source_id = absint($service_id);
+            if ($old_slug && $service_slug === $old_slug) {
+                $source_id = absint($service_id);
+                break;
+            }
+            if ($project_name !== '' && sanitize_title((string) ($service['name'] ?? '')) === sanitize_title($project_name)) {
+                $name_matches[] = absint($service_id);
+            }
         }
+        // If the old slug is already inconsistent, only rename an unambiguous same-name service.
+        if (!$source_id && count($name_matches) === 1) $source_id = $name_matches[0];
         if (!$source_id || empty($services[$source_id])) return true;
         $service = $services[$source_id];
         $service['slug'] = $new_slug;
@@ -1067,8 +1076,12 @@ final class UAPM_Projects {
         $sync_warnings = array();
         if ($saved_project_id) {
             $current_project = self::get($saved_project_id);
-            if ($previous_project && $current_project && $previous_project->slug !== $current_project->slug) {
-                self::sync_paybox_service_slug($previous_project->slug, $current_project->slug);
+            if ($current_project) {
+                self::sync_paybox_service_slug(
+                    $previous_project ? $previous_project->slug : '',
+                    $current_project->slug,
+                    (string) $current_project->name
+                );
             }
             if (array_key_exists('wporg_url', $data)) {
                 self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
