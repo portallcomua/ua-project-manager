@@ -76,7 +76,8 @@
                 });
                 markRequiredLabels(editor.box);
                 var editorForm = kind === 'project' ? editor.box.querySelector('.uapm-project-main-form') : editor.box.querySelector('.upb-wrap form');
-                if (editorForm) editorForm.noValidate = true;
+                if (!editorForm) throw new Error('Не знайдено основну форму збереження проєкту.');
+                editorForm.noValidate = true;
                 editor.box.querySelectorAll('input[required],select[required],textarea[required]').forEach(function(field){
                     var label = field.id ? editor.box.querySelector('label[for="' + field.id.replace(/"/g, '\\"') + '"]') : null;
                     if (!label) label = field.closest('label');
