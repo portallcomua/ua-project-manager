@@ -1,3 +1,7 @@
+= 1.4.0 =
+* Show the repeat action for completed tasks and add it to task details.
+* Make task retries re-audit the live site and verify each requested change instead of trusting the previous report.
+
 = 1.3.9 =
 * Fix fatal errors in Telegram approval handling by explicitly referencing the global Cloud Agent classes from the UAPM\\PayBox namespace.
 
