@@ -350,9 +350,11 @@ class UPB_SMS {
         $callback = is_array($update['callback_query'] ?? null) ? $update['callback_query'] : array();
         $callback_id = sanitize_text_field($callback['id'] ?? '');
         $chat_id = (string)($callback['message']['chat']['id'] ?? '');
+        $from_id = (string)($callback['from']['id'] ?? '');
         $data = (string)($callback['data'] ?? '');
         $allowed = array_map('strval', self::telegram_chat_ids());
-        if ($callback_id === '' || $chat_id === '' || !in_array($chat_id, $allowed, true)) {
+        // Approval is accepted only in a configured private admin chat, not from arbitrary group members.
+        if ($callback_id === '' || $chat_id === '' || $from_id === '' || $from_id !== $chat_id || !in_array($chat_id, $allowed, true)) {
             return new WP_Error('uapm_tg_callback_denied','Telegram chat is not authorized.',array('status'=>403));
         }
         if (!preg_match('/^uapm:(a|r):([0-9]{1,12}):([a-f0-9]{16})$/',$data,$m)) {
