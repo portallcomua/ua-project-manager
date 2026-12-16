@@ -413,12 +413,40 @@ final class UAPM_Projects {
                 KEY project_id (project_id)
             ) {$charset};");
         }
-        return false !== $wpdb->replace($table, array(
+        $saved = false !== $wpdb->replace($table, array(
             'project_id' => $project_id,
             'meta_key'   => $key,
             'meta_value' => maybe_serialize($value),
             'updated_at' => current_time('mysql'),
         ), array('%d', '%s', '%s', '%s'));
+        // Product page URL is the canonical website URL shown in project cards.
+        if ($saved && $key === 'product_page_url') {
+            $wpdb->update(self::table(), array('website_url' => esc_url_raw((string) $value)), array('id' => $project_id), array('%s'), array('%d'));
+        }
+        return $saved;
+    }
+
+    /**
+     * Rename the linked Pay Box service slug while preserving its ID and credentials.
+     * Historical payment rows remain linked by project/payment IDs.
+     */
+    private static function sync_paybox_service_slug($old_slug, $new_slug) {
+        $old_slug = sanitize_title($old_slug);
+        $new_slug = sanitize_title($new_slug);
+        if (!$old_slug || !$new_slug || $old_slug === $new_slug || !class_exists('\\UAPM\\PayBox\\UPB_Services')) return true;
+        $services = \\UAPM\\PayBox\\UPB_Services::all();
+        $source_id = 0;
+        foreach ($services as $service_id => $service) {
+            if (($service['service_type'] ?? 'license') !== 'license') continue;
+            $service_slug = sanitize_title((string) ($service['slug'] ?? ''));
+            if ($service_slug === $new_slug) return true; // Never overwrite an existing target service.
+            if ($service_slug === $old_slug) $source_id = absint($service_id);
+        }
+        if (!$source_id || empty($services[$source_id])) return true;
+        $service = $services[$source_id];
+        $service['slug'] = $new_slug;
+        \\UAPM\\PayBox\\UPB_Services::save($source_id, $service);
+        return true;
     }
 
     public static function get($project_id) {
@@ -1025,6 +1053,7 @@ final class UAPM_Projects {
             ? absint($_POST['project_id'])
             : 0;
 
+        $previous_project = $project_id ? self::get($project_id) : null;
         $result = $project_id
             ? self::update($project_id, $data)
             : self::create($data);
@@ -1037,6 +1066,10 @@ final class UAPM_Projects {
         $saved_project_id = $project_id ? $project_id : absint($result);
         $sync_warnings = array();
         if ($saved_project_id) {
+            $current_project = self::get($saved_project_id);
+            if ($previous_project && $current_project && $previous_project->slug !== $current_project->slug) {
+                self::sync_paybox_service_slug($previous_project->slug, $current_project->slug);
+            }
             if (array_key_exists('wporg_url', $data)) {
                 self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
             }
