@@ -1147,7 +1147,52 @@ JS;
         $mailing_text_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'mailing_text_en', '') : '';
         $mailing_subject_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'mailing_subject_en', '') : '';
         $promo_title_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'promo_title_en', '') : '';
-        $page_slug = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_slug', $value('slug')) : $value('slug');
+        $page_slug = sanitize_title((string) $value('slug'));
+        $site_page_url = (string) $value('website_url');
+        if ($site_page_url === '' && $project_id) {
+            $site_page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
+        }
+        $page_post = null;
+        if ($project_id) {
+            $page_post_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
+            if ($page_post_id) $page_post = get_post($page_post_id);
+        }
+        if (!$page_post && $site_page_url) {
+            $site_query = wp_parse_url($site_page_url, PHP_URL_QUERY);
+            if ($site_query) {
+                parse_str($site_query, $site_query_args);
+                if (!empty($site_query_args['page_id'])) $page_post = get_post(absint($site_query_args['page_id']));
+            }
+        }
+        if ($page_post && strpos($site_page_url, '?') !== false) {
+            $pretty_page_url = get_permalink($page_post->ID);
+            if ($pretty_page_url) $site_page_url = $pretty_page_url;
+        }
+        $site_page_alias = $page_post ? (string) $page_post->post_name : '';
+        if (!$site_page_alias && $site_page_url) {
+            $site_path = trim((string) wp_parse_url($site_page_url, PHP_URL_PATH), '/');
+            $site_segments = $site_path !== '' ? explode('/', $site_path) : array();
+            $site_page_alias = $site_segments ? sanitize_title(end($site_segments)) : '';
+        }
+        $site_alias_mismatch = ($site_page_alias !== '' && $page_slug !== '' && $site_page_alias !== $page_slug);
+        $repo_value = trim((string) $value('github_repository'));
+        $repo_parts = preg_split('#/#', preg_replace('#\\.git$#i', '', preg_replace('#^https?://github\\.com/#i', '', $repo_value)));
+        $repo_alias = $repo_parts ? sanitize_title(end($repo_parts)) : '';
+        $repo_alias_mismatch = ($repo_alias !== '' && $page_slug !== '' && $repo_alias !== $page_slug);
+        $payment_service = null;
+        if ($project_id && class_exists('\\UAPM\\PayBox\\UPB_Services')) {
+            foreach (\\UAPM\\PayBox\\UPB_Services::all() as $candidate_service) {
+                if (($candidate_service['service_type'] ?? 'license') !== 'license') continue;
+                if (sanitize_title((string) ($candidate_service['slug'] ?? '')) === $page_slug ||
+                    sanitize_title((string) ($candidate_service['name'] ?? '')) === sanitize_title((string) $value('name'))) {
+                    $payment_service = $candidate_service;
+                    break;
+                }
+            }
+        }
+        $payment_alias = $payment_service ? sanitize_title((string) ($payment_service['slug'] ?? '')) : '';
+        $payment_alias_mismatch = ($payment_alias !== '' && $page_slug !== '' && $payment_alias !== $page_slug);
+        $demo_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'demo_url', '') : '';
         $description_shortcode = $project_id ? '[uapm_project_description id="' . $project_id . '"]' : '';
 
         echo '<div class="uapm-form">';
@@ -1216,15 +1261,22 @@ JS;
 
         echo '</select></div>';
 
-        self::field('project[website_url]', self::t('Основний сайт / демо (не сторінка продукту)', 'Main website / demo (not the product page)'), $value('website_url'), 'url');
-        self::field('project[github_repository]', self::t('GitHub репозиторій', 'GitHub repository'), $value('github_repository'), 'text', false, '(https?://)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\\.git)?/?|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+');
-        echo '<p class="description">' . esc_html(self::t('Для WordPress-проєкту після збереження посилання автоматично створиться чернетка сторінки продукту з актуальними посиланнями на ZIP останнього релізу.', 'For a WordPress project, saving the repository URL automatically creates a product-page draft with current ZIP links from the latest release.')) . '</p>';
+        echo '<div class="uapm-field"><label for="uapm-project-website-url">' . esc_html(self::t('Сторінка на сайті (URL)', 'Product page on this site (URL)')) . '</label>';
+        echo '<input type="url" id="uapm-project-website-url" name="project[website_url]" class="large-text" style="width:100%;' . ($site_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($site_page_url) . '" placeholder="https://uaserver.pp.ua/' . esc_attr($page_slug) . '">';
+        if ($site_page_url) echo '<p><a href="' . esc_url($site_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку проєкту</a></p>';
+        if ($site_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас сторінки (' . esc_html($site_page_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Під час наступної синхронізації сторінку буде приведено до системної назви.</p>';
+        echo '</div>';
+        echo '<div class="uapm-field"><label for="uapm-project-demo-url">' . esc_html(self::t('Демо-сайт (необов’язково)', 'Demo site (optional)')) . '</label><input type="url" id="uapm-project-demo-url" name="project[demo_url]" class="large-text" style="width:100%" value="' . esc_attr($demo_url) . '" placeholder="https://demo.example.com"></div>';
+        echo '<div class="uapm-field"><label for="uapm-project-github">' . esc_html(self::t('GitHub репозиторій', 'GitHub repository')) . '</label><input type="text" id="uapm-project-github" name="project[github_repository]" class="large-text" style="width:100%;' . ($repo_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($repo_value) . '" placeholder="https://github.com/owner/' . esc_attr($page_slug) . '">';
+        if ($repo_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Назва репозиторію (' . esc_html($repo_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Перейменуйте репозиторій у GitHub або виправте посилання після перевірки сумісності.</p>';
+        echo '<p class="description">' . esc_html(self::t('Системна назва є еталоном. Назва репозиторію має збігатися з нею; URL сторінки синхронізується за системною назвою.', 'The system slug is canonical. The repository name must match it; the product page URL is synchronized from the system slug.')) . '</p></div>';
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
         self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
-        self::field('project[product_page_slug]', self::t('Адреса сторінки продукту (аліас)', 'Product page address (slug)'), $page_slug);
-        $product_page_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '') : '';
-        echo '<div class="uapm-field"><label for="uapm-product-page-url">' . esc_html(self::t('Сторінка на сайті (URL)', 'Site page URL')) . '</label><input type="url" id="uapm-product-page-url" name="project[product_page_url]" class="large-text" value="' . esc_attr($product_page_url) . '" placeholder="https://uaserver.pp.ua/... (або з’явиться після синхронізації з GitHub)">';
-        if ($product_page_url) echo '<p><a href="' . esc_url($product_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку проєкту</a></p>';
+        if ($payment_service) {
+            echo '<div class="uapm-field"><label>' . esc_html(self::t('Аліас оплати Pay Box', 'Pay Box payment alias')) . '</label><input type="text" readonly class="large-text" style="width:100%;background:#f6f7f7;' . ($payment_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($payment_alias) . '">';
+            if ($payment_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас оплати не збігається із системною назвою. Після збереження проєкту UAPM спробує оновити його, зберігши ID та налаштування оплати.</p>';
+            echo '</div>';
+        }
         if ($project_id) {
             $sync_status = (string) UAPM_Projects::get_meta($project_id, 'project_sync_status', '');
             $page_status = (string) UAPM_Projects::get_meta($project_id, 'product_page_generation_status', '');
@@ -1530,7 +1582,8 @@ JS;
         wp_nonce_field('uacc_save');
         echo '<div><label>' . esc_html(self::t('Назва кнопки', 'Button label')) . '<br><input type="text" name="title" required value="' . esc_attr($project->name . ' Download') . '"></label></div>';
         echo '<div><label>' . esc_html(self::t('Текст на кнопці', 'Button text')) . '<br><input type="text" name="text" required value="Завантажити ' . esc_attr($project->name) . '"></label></div>';
-        echo '<div><label>' . esc_html(self::t('Посилання на файл / скачування', 'Download URL')) . '<br><input type="url" name="url" class="regular-text" required value="' . esc_attr((string) $project->website_url) . '" placeholder="https://...zip"></label></div>';
+        $download_url = (string) UAPM_Projects::get_meta($project->id, 'product_page_free_download', '');
+        echo '<div><label>' . esc_html(self::t('Посилання на файл / скачування', 'Download URL')) . '<br><input type="url" name="url" class="regular-text" required value="' . esc_attr($download_url) . '" placeholder="https://...zip"></label></div>';
         echo '<div><button type="submit" class="button button-secondary">+ ' . esc_html(self::t('Створити кнопку завантаження', 'Create Download Button')) . '</button></div>';
         echo '</form></div>';
     }
@@ -1595,7 +1648,11 @@ JS;
             echo '<td><strong><a href="' . esc_url($edit_url) . '" style="text-decoration:none">' . esc_html($project->name) . '</a></strong><br><span class="uapm-muted">' . esc_html($project->slug) . '</span>';
             $project_links = array();
             if (!empty($project->website_url)) {
-                $project_links[] = '<a href="' . esc_url($project->website_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::t('Сайт', 'Website')) . '</a>';
+                $project_links[] = '<a href="' . esc_url($project->website_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::t('Сторінка', 'Product page')) . '</a>';
+            }
+            $demo_url = UAPM_Projects::get_meta($project->id, 'demo_url', '');
+            if (!empty($demo_url)) {
+                $project_links[] = '<a href="' . esc_url($demo_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::t('Демо-сайт', 'Demo site')) . '</a>';
             }
             $wporg_url = UAPM_Projects::get_meta($project->id, 'wporg_url', '');
             if (!empty($wporg_url)) {
