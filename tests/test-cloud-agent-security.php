@@ -17,7 +17,11 @@ $_SERVER['DOCUMENT_ROOT'] = $root . '/public';
 class WP_Error {
     public $code;
     public $message;
-    public function __construct($code = '', $message = '') { $this->code = $code; $this->message = $message; }
+    public $data;
+    public function __construct($code = '', $message = '', $data = null) { $this->code = $code; $this->message = $message; $this->data = $data; }
+    public function get_error_code() { return $this->code; }
+    public function get_error_message() { return $this->message; }
+    public function get_error_data($key = '') { return $key === '' ? $this->data : ($this->data[$key] ?? null); }
 }
 $GLOBALS['uapm_test_options'] = array();
 function add_action($hook, $callback, $priority = 10) {}
@@ -74,6 +78,11 @@ $foreign = invoke_private('UAPM_Cloud_Agent', 'validate_browser_target_url', arr
 check(is_wp_error($foreign), 'foreign browser domain is rejected');
 $private_ip = invoke_private('UAPM_Cloud_Agent', 'validate_browser_target_url', array('https://127.0.0.1/', 'https://127.0.0.1'));
 check(is_wp_error($private_ip), 'literal IP browser target is rejected');
+
+$unsupported_model = new WP_Error('uapm_ai_api', 'The model does not exist or you do not have access to it.', array('status'=>404));
+check(invoke_private('UAPM_Cloud_Agent_AI', 'is_unsupported_model_error', array($unsupported_model)) === true, 'unsupported saved model is detected for same-provider recovery');
+$auth_error = new WP_Error('uapm_ai_api', 'Incorrect API key provided.', array('status'=>401));
+check(invoke_private('UAPM_Cloud_Agent_AI', 'is_unsupported_model_error', array($auth_error)) === false, 'authentication errors do not trigger model fallback');
 
 $candidates = invoke_private('UAPM_Cloud_Agent_AI', 'provider_candidates', array(array('provider'=>'openai','fallback_provider'=>'groq')));
 check($candidates === array('openai','groq'), 'provider failover is restricted to primary and explicit fallback');
