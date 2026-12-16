@@ -1150,6 +1150,11 @@ JS;
         $page_slug = sanitize_title((string) $value('slug'));
         // Keep the product's own UAServer page separate from the project's main website/demo.
         $site_page_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '') : '';
+        $main_website_url = (string) $value('website_url');
+        // Older releases mirrored the product-page URL into website_url; do not show that duplicate as the main site.
+        if ($site_page_url !== '' && untrailingslashit($main_website_url) === untrailingslashit($site_page_url)) {
+            $main_website_url = '';
+        }
         $page_post = null;
         if ($project_id) {
             $page_post_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
@@ -1180,7 +1185,16 @@ JS;
         $repo_alias_mismatch = ($repo_alias !== '' && $page_slug !== '' && $repo_alias !== $page_slug);
         $payment_service = null;
         if ($project_id && class_exists('\\UAPM\\PayBox\\UPB_Services')) {
-            foreach (\UAPM\PayBox\UPB_Services::all() as $candidate_service) {
+            $paybox_map = get_option('uapm_paybox_project_map', array());
+            $mapped_service_id = is_array($paybox_map) && !empty($paybox_map[$project_id]) ? absint($paybox_map[$project_id]) : 0;
+            if ($mapped_service_id) {
+                $mapped_service = \\UAPM\\PayBox\\UPB_Services::get($mapped_service_id);
+                if ($mapped_service && (($mapped_service['service_type'] ?? 'license') === 'license')) {
+                    $payment_service = $mapped_service;
+                }
+            }
+            foreach (\\UAPM\\PayBox\\UPB_Services::all() as $candidate_service) {
+                if ($payment_service) break;
                 if (($candidate_service['service_type'] ?? 'license') !== 'license') continue;
                 if (sanitize_title((string) ($candidate_service['slug'] ?? '')) === $page_slug ||
                     sanitize_title((string) ($candidate_service['name'] ?? '')) === sanitize_title((string) $value('name'))) {
@@ -1265,7 +1279,7 @@ JS;
         if ($site_page_url) echo '<p><a href="' . esc_url($site_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку продукту</a></p>';
         if ($site_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас сторінки (' . esc_html($site_page_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Потрібна перевірка перед синхронізацією.</p>';
         echo '</div>';
-        echo '<div class="uapm-field"><label for="uapm-project-main-website">' . esc_html(self::t('Основний сайт проєкту (не сторінка продукту)', 'Main project website (not the product page)')) . '</label><input type="url" id="uapm-project-main-website" name="project[website_url]" class="large-text" style="width:100%" value="' . esc_attr($value('website_url')) . '" placeholder="https://example.com"></div>';
+        echo '<div class="uapm-field"><label for="uapm-project-main-website">' . esc_html(self::t('Основний сайт проєкту (не сторінка продукту)', 'Main project website (not the product page)')) . '</label><input type="url" id="uapm-project-main-website" name="project[website_url]" class="large-text" style="width:100%" value="' . esc_attr($main_website_url) . '" placeholder="https://example.com"></div>';
         echo '<div class="uapm-field"><label for="uapm-project-demo-url">' . esc_html(self::t('Демо-сайт (необов’язково)', 'Demo site (optional)')) . '</label><input type="url" id="uapm-project-demo-url" name="project[demo_url]" class="large-text" style="width:100%" value="' . esc_attr($demo_url) . '" placeholder="https://demo.example.com"></div>';
         echo '<div class="uapm-field"><label for="uapm-project-github">' . esc_html(self::t('GitHub репозиторій', 'GitHub repository')) . '</label><input type="text" id="uapm-project-github" name="project[github_repository]" class="large-text" style="width:100%;' . ($repo_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($repo_value) . '" placeholder="https://github.com/owner/' . esc_attr($page_slug) . '">';
         if ($repo_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Назва репозиторію (' . esc_html($repo_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Перейменуйте репозиторій у GitHub або виправте посилання після перевірки сумісності.</p>';
