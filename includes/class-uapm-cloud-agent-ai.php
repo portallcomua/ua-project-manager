@@ -919,6 +919,22 @@ final class UAPM_Cloud_Agent_AI {
         );
     }
 
+    private static function is_unsupported_model_error($error) {
+        if (!is_wp_error($error) || $error->get_error_code() !== 'uapm_ai_api') {
+            return false;
+        }
+        $status = (int) $error->get_error_data('status');
+        $message = strtolower((string) $error->get_error_message());
+        return in_array($status, array(400, 404), true)
+            && strpos($message, 'model') !== false
+            && (
+                strpos($message, 'not found') !== false
+                || strpos($message, 'does not exist') !== false
+                || strpos($message, 'unsupported') !== false
+                || strpos($message, 'not supported') !== false
+            );
+    }
+
     private static function call_model($messages, $require_tool = false) {
         $messages = self::repair_tool_call_history(self::bound_context($messages));
         $s = self::settings();
@@ -942,8 +958,22 @@ final class UAPM_Cloud_Agent_AI {
             $key = self::provider_key($prov, $s);
             if ($key === '') { continue; }
             $model = sanitize_text_field((string) ($s['models'][$prov] ?? ($prov === 'openai' ? ($s['model'] ?? '') : '')));
-            if ($model === '') { $model = $catalog[$prov]['default_model']; }
+            $default_model = $catalog[$prov]['default_model'];
+            if ($model === '') { $model = $default_model; }
             $res = self::call_single_provider($prov, $key, $model, $messages, $tools, $require_tool);
+            if (is_wp_error($res) && $model !== $default_model && self::is_unsupported_model_error($res)) {
+                // Recover from stale/unsupported saved model names without silently switching providers.
+                $res = self::call_single_provider($prov, $key, $default_model, $messages, $tools, $require_tool);
+                if (!is_wp_error($res)) {
+                    if ($prov === 'openai') {
+                        $s['model'] = $default_model;
+                    } else {
+                        if (!isset($s['models']) || !is_array($s['models'])) { $s['models'] = array(); }
+                        $s['models'][$prov] = $default_model;
+                    }
+                    update_option(self::OPTION, $s, false);
+                }
+            }
             if (!is_wp_error($res)) {
                 return $res;
             }
