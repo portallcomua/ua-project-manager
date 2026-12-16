@@ -1188,12 +1188,12 @@ JS;
             $paybox_map = get_option('uapm_paybox_project_map', array());
             $mapped_service_id = is_array($paybox_map) && !empty($paybox_map[$project_id]) ? absint($paybox_map[$project_id]) : 0;
             if ($mapped_service_id) {
-                $mapped_service = \\UAPM\\PayBox\\UPB_Services::get($mapped_service_id);
+                $mapped_service = \UAPM\PayBox\UPB_Services::get($mapped_service_id);
                 if ($mapped_service && (($mapped_service['service_type'] ?? 'license') === 'license')) {
                     $payment_service = $mapped_service;
                 }
             }
-            foreach (\\UAPM\\PayBox\\UPB_Services::all() as $candidate_service) {
+            foreach (\UAPM\PayBox\UPB_Services::all() as $candidate_service) {
                 if ($payment_service) break;
                 if (($candidate_service['service_type'] ?? 'license') !== 'license') continue;
                 if (sanitize_title((string) ($candidate_service['slug'] ?? '')) === $page_slug ||
