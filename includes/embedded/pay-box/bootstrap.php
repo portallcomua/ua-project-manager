@@ -160,7 +160,7 @@ function sync_existing_projects_to_paybox() {
             if ($canonical_slug !== '' && (string) ($project->project_key ?? '') !== $canonical_slug) {
                 $project_updates['project_key'] = $canonical_slug;
             }
-            $product_page_url = (string) \\UAPM_Projects::get_meta($project_id, 'product_page_url', '');
+            $product_page_url = (string) \UAPM_Projects::get_meta($project_id, 'product_page_url', '');
             $main_website_url = (string) ($project->website_url ?? '');
             $same_page_url = $product_page_url !== '' && $main_website_url !== ''
                 && untrailingslashit($product_page_url) === untrailingslashit($main_website_url);
