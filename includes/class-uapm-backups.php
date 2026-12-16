@@ -12,30 +12,58 @@ class UAPM_Backups {
     }
 
     public static function get_backup_directory() {
+        $docroot = !empty($_SERVER['DOCUMENT_ROOT']) ? realpath((string) $_SERVER['DOCUMENT_ROOT']) : realpath(ABSPATH);
+        if (!$docroot) {
+            return new WP_Error('uapm_backup_root', 'Не вдалося визначити корінь сайту для приватного сховища резервних копій.');
+        }
+        $parent = dirname($docroot) . '/.uapm-private';
+        $directory = $parent . '/uapm-project-backups';
+        if (is_link($parent) || is_link($directory)) {
+            return new WP_Error('uapm_backup_symlink', 'Приватне сховище резервних копій не може бути символічним посиланням.');
+        }
+        if (!is_dir($directory) && !wp_mkdir_p($directory)) {
+            return new WP_Error('uapm_backup_create', 'Не вдалося створити приватне сховище резервних копій поза web root.');
+        }
+        $real_directory = realpath($directory);
+        $real_docroot = rtrim(str_replace('\\\\', '/', $docroot), '/');
+        $real_directory = $real_directory ? rtrim(str_replace('\\\\', '/', $real_directory), '/') : '';
+        if (!$real_directory || $real_directory === $real_docroot || strpos($real_directory, $real_docroot . '/') === 0) {
+            return new WP_Error('uapm_backup_public', 'Сховище резервних копій має бути поза web root.');
+        }
+        @chmod($parent, 0700);
+        @chmod($directory, 0700);
+
+        // Move archives created by older releases out of uploads. Keep their filenames
+        // so existing backup records and restore buttons continue to work.
         $uploads = wp_upload_dir();
-        $directory = trailingslashit($uploads['basedir']) . 'uapm-backups';
-
-        if (!file_exists($directory)) {
-            wp_mkdir_p($directory);
-        }
-
-        if (is_dir($directory)) {
-            $index = trailingslashit($directory) . 'index.php';
-
-            if (!file_exists($index)) {
-                file_put_contents($index, "<?php\n// Silence is golden.\n");
+        if (empty($uploads['error']) && !empty($uploads['basedir'])) {
+            $legacy = trailingslashit($uploads['basedir']) . 'uapm-backups';
+            if (is_dir($legacy) && !is_link($legacy)) {
+                foreach ((array) glob($legacy . '/*') as $old_file) {
+                    if (is_link($old_file)) {
+                        return new WP_Error('uapm_backup_legacy_symlink', 'У старій папці резервних копій знайдено символічне посилання; автоматичне перенесення зупинено.');
+                    }
+                    if (!is_file($old_file)) { continue; }
+                    $destination = $directory . '/' . basename($old_file);
+                    if (file_exists($destination)) { continue; }
+                    if (!@rename($old_file, $destination)) {
+                        if (!@copy($old_file, $destination) || !@unlink($old_file)) {
+                            @unlink($destination);
+                            return new WP_Error('uapm_backup_migration', 'Не вдалося безпечно перенести старі резервні копії з uploads.');
+                        }
+                    }
+                    @chmod($destination, 0600);
+                }
+                $remaining = glob($legacy . '/*');
+                if (empty($remaining)) {
+                    @rmdir($legacy);
+                } else {
+                    // Defense in depth for files that could not be moved by a prior host-level restriction.
+                    @file_put_contents($legacy . '/index.php', "<?php\\n// Silence is golden.\\n");
+                    @file_put_contents($legacy . '/.htaccess', "Require all denied\\n<IfModule !mod_authz_core.c>\\nDeny from all\\n</IfModule>\\n");
+                }
             }
-
-            $htaccess = trailingslashit($directory) . '.htaccess';
-
-            if (!file_exists($htaccess)) {
-                file_put_contents(
-                    $htaccess,
-                    "Require all denied\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n"
-                );
-            }
         }
-
         return $directory;
     }
 
@@ -69,6 +97,7 @@ class UAPM_Backups {
         }
 
         $directory = self::get_backup_directory();
+        if (is_wp_error($directory)) { return $directory; }
 
         if (!is_dir($directory) || !wp_is_writable($directory)) {
             return new WP_Error('backup_directory_error', 'Немає доступу до папки резервних копій.');
@@ -202,6 +231,7 @@ class UAPM_Backups {
         }
 
         $directory = self::get_backup_directory();
+        if (is_wp_error($directory)) { return $directory; }
         $archive = trailingslashit($directory) . $filename;
 
         if (!file_exists($archive) || !is_readable($archive)) {
@@ -321,7 +351,9 @@ class UAPM_Backups {
             return new WP_Error('backup_not_found', 'Резервну копію не знайдено.');
         }
 
-        $filepath = trailingslashit(self::get_backup_directory()) . $filename;
+        $directory = self::get_backup_directory();
+        if (is_wp_error($directory)) { return $directory; }
+        $filepath = trailingslashit($directory) . $filename;
 
         if (file_exists($filepath) && !@unlink($filepath)) {
             return new WP_Error('delete_failed', 'Не вдалося видалити архів.');
