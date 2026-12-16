@@ -1,3 +1,7 @@
+= 1.3.5 =
+* Fix the Pay Box migration fatal error by calling the global UAPM_Project_Automation class from its namespaced bootstrap.
+* Keep the one-time project and Pay Box migration safe so the WordPress admin can load.
+
 = 1.3.4 =
 * Enforce the canonical project slug for newly created projects, preventing project_key aliases from diverging at creation time.
 * Make project slug the canonical identifier for project_key and Pay Box aliases, and reconcile existing projects.
