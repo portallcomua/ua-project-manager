@@ -126,9 +126,9 @@ final class UAPM_Cloud_Agent {
             <p><strong>REST API endpoint:</strong> <code><?php echo esc_html(rest_url(self::REST_NS . '/tasks')); ?></code></p>
             <p>POST /tasks — нове завдання; GET /tasks — список; GET /tasks/ID — результат. Цей API залишено для сумісних зовнішніх інтеграцій.
             <p><strong>Автономний серверний запуск:</strong> <code><?php echo esc_html(rest_url(self::REST_NS . '/worker/run')); ?></code></p>
-            <p>Додай у Cron Jobs панелі хостингу запуск кожні 5 хвилин. Команда (заміни YOUR_KEY ключем, створеним вище):</p>
-            <p><code>curl -fsS -X POST -H 'Authorization: Bearer YOUR_KEY' '<?php echo esc_url(rest_url(self::REST_NS . '/worker/run')); ?>' &gt;/dev/null 2&gt;&amp;1</code></p>
-            <p>Цей запуск виконує чергу на WordPress-хостингу й не залежить від відкритого браузера, програми ChatGPT або твого комп’ютера. WP-Cron залишається резервним механізмом.</p></p>
+            <p><strong>Не створюй тут окреме Cron-завдання.</strong> Єдиний рекомендований розклад для UA Cloud Agent AI налаштовується на сторінці «UA Cloud Agent AI» — там уже формується захищена команда запуску щохвилини.</p>
+            <p>Цей URL залишено як резервний ручний запуск і для діагностики. Він не потребує окремого запису в Cron Jobs.</p>
+            <p><a class="button button-secondary" href="<?php echo esc_url(admin_url('admin.php?page=uapm-cloud-agent-ai')); ?>">Відкрити єдині налаштування Cron</a></p>
         </div>
 
         <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0;border-left:4px solid #2271b1">
