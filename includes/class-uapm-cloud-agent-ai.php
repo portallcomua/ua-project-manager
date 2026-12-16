@@ -395,8 +395,8 @@ final class UAPM_Cloud_Agent_AI {
                         </div>
                     </div>
                     <hr>
-                    <h3>Playwright Browser Worker (опційно — для скріншотів і рендер-перевірки)</h3>
-                    <p>Вкажіть HTTPS-адресу вашого Node/Playwright-воркера (пакет <code>uapm-playwright-worker.zip</code> з вбудованим захистом від SSRF і приватних IP). Якщо поле порожнє або сервіс недоступний, автоматично працює вбудований HTTP/SEO/viewport аудит.</p>
+                    <h3>Playwright Browser Worker (для реальної браузерної перевірки)</h3>
+                    <p>Вкажіть HTTPS-адресу вашого Node/Playwright-воркера (пакет <code>uapm-playwright-worker.zip</code> з вбудованим захистом від SSRF і приватних IP). Bearer-токен обов’язковий. Worker запускається окремо через Docker; якщо сервіс недоступний, використовується резервний HTTP/SEO/viewport аудит.</p>
                     <p><label for="uapm-browser-url"><strong>URL воркера браузера (для майбутнього підключення)</strong></label><br>
                     <input id="uapm-browser-url" type="url" name="browser_worker_url" class="regular-text" value="<?php echo esc_attr($s['browser_worker_url'] ?? ''); ?>" placeholder="https://worker.example.com/inspect"></p>
                     <p><label for="uapm-browser-token"><strong>Bearer-токен воркера браузера</strong></label><br>
