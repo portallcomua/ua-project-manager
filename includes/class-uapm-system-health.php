@@ -127,13 +127,23 @@ class UAPM_System_Health {
     }
 
     private static function check_cron() {
-        $scheduled = wp_next_scheduled('uapm_process_queue');
-
+        $scheduled = wp_next_scheduled('uapm_cloud_agent_ai_tick');
+        if (!$scheduled) { $scheduled = wp_next_scheduled('uapm_cloud_agent_process'); }
+        $heartbeat = get_option('uapm_cloud_agent_ai_heartbeat', array());
+        $last = !empty($heartbeat['timestamp']) ? strtotime((string) $heartbeat['timestamp']) : 0;
+        $fresh = $last > 0 && (time() - $last) <= 180;
+        $ai_settings = get_option('uapm_cloud_agent_ai_settings', array());
+        $token_configured = is_array($ai_settings) && !empty($ai_settings['cron_token']);
+        $ok = $scheduled && $fresh && $token_configured;
+        $details = array();
+        $details[] = $scheduled ? 'AI Cron event запланований.' : 'AI Cron event не запланований.';
+        $details[] = $fresh ? 'Останній heartbeat: ' . (string) $heartbeat['timestamp'] . '.' : 'Немає heartbeat за останні 3 хвилини.';
+        $details[] = $token_configured ? 'Cron-токен збережено.' : 'Cron-токен ще не створено.';
         return self::result(
-            'WP-Cron',
-            $scheduled ? 'success' : 'warning',
-            $scheduled ? 'Обробник черги запланований.' : 'Обробник черги не запланований.',
-            $scheduled ? wp_date('Y-m-d H:i:s', $scheduled) : 'Перевірте налаштування черги.'
+            'UA Cloud Agent AI Cron',
+            $ok ? 'success' : 'warning',
+            $ok ? 'Серверний AI-воркер активний.' : 'Не підтверджено регулярний запуск AI-воркера. Перевірте cPanel Cron Jobs.',
+            implode(' ', $details)
         );
     }
 
