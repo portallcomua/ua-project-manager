@@ -59,8 +59,8 @@ class UAPM_Backups {
                     @rmdir($legacy);
                 } else {
                     // Defense in depth for files that could not be moved by a prior host-level restriction.
-                    @file_put_contents($legacy . '/index.php', "<?php\\n// Silence is golden.\\n");
-                    @file_put_contents($legacy . '/.htaccess', "Require all denied\\n<IfModule !mod_authz_core.c>\\nDeny from all\\n</IfModule>\\n");
+                    @file_put_contents($legacy . '/index.php', "<?php\n// Silence is golden.\n");
+                    @file_put_contents($legacy . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n");
                 }
             }
         }
