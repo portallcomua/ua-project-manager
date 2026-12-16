@@ -253,6 +253,11 @@ Main capabilities:
 
 == Changelog ==
 
+= 1.4.6 =
+* Add live alias consistency checks for system slug, product page URL, GitHub repository, and Pay Box service.
+* Keep GitHub repository renames manual; product page and Pay Box use the existing safe synchronization flow.
+
+
 = 1.2.72 =
 * Restore the stable WordPress admin submenu behavior and accordion initialization.
 * Preserve current modules and the 1.2.71 submenu capability fallback.

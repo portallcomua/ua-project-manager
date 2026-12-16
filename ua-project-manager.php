@@ -4,7 +4,7 @@
  * Plugin URI: https://uaserver.pp.ua/
  * Update URI: https://github.com/portallcomua/ua-project-manager
  * Description: Central management system for UA projects, plugins, releases, licenses, payments and integrations.
- * Version: 1.4.5
+ * Version: 1.4.6
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Author: UAServer
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.4.5'); // Fix global Cloud Agent class references in the namespaced Telegram handler.
+    define('UAPM_VERSION', '1.4.6'); // Fix global Cloud Agent class references in the namespaced Telegram handler.
 }
 
 if (!defined('UAPM_DB_VERSION')) {

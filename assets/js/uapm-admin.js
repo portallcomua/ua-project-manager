@@ -17,6 +17,73 @@
     }
     markRequiredLabels(document);
 
+    // Live alias check. System slug is canonical; GitHub is never renamed implicitly.
+    function uapmNormalizeAlias(value) {
+        return String(value || '').trim().toLowerCase()
+            .replace(/[.]git$/i, '').replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+    }
+    function uapmAliasFromUrl(value, fallback) {
+        try {
+            var url = new URL(value, window.location.origin);
+            var parts = url.pathname.split('/').filter(Boolean);
+            return uapmNormalizeAlias(parts.length ? parts[parts.length - 1] : (fallback || ''));
+        } catch (e) { return uapmNormalizeAlias(fallback || ''); }
+    }
+    function uapmAliasFromRepo(value) {
+        var raw = String(value || '').trim();
+        raw = raw.replace(/^https?:\/\//i, '');
+        if (raw.indexOf('github.com/') === 0) raw = raw.substring(11);
+        raw = raw.replace(/[.]git$/i, '');
+        while (raw.charAt(raw.length - 1) === '/') raw = raw.slice(0, -1);
+        var parts = raw.split('/');
+        return parts.length >= 2 ? uapmNormalizeAlias(parts[parts.length - 1]) : '';
+    }
+    function uapmInstallAliasCheck(form) {
+        if (!form || form.dataset.uapmAliasCheckReady === '1') return;
+        var slug = form.querySelector('[name="project[slug]"]');
+        var page = form.querySelector('[name="project[site_page_url]"],[name="project[product_page_url]"]');
+        var github = form.querySelector('[name="project[github_repository]"]');
+        var paybox = form.querySelector('#uapm-project-paybox-slug');
+        if (!slug) return;
+        form.dataset.uapmAliasCheckReady = '1';
+        var panel = document.createElement('div');
+        panel.className = 'notice notice-info uapm-alias-audit';
+        panel.style.cssText = 'margin:12px 0 18px;padding:10px 14px;border-left-width:4px;';
+        panel.innerHTML = '<p style="margin:0 0 6px"><strong>Звірка системної назви та аліасів</strong></p><ul style="margin:0 0 0 18px"></ul><p class="description" style="margin:6px 0 0">Системний slug — головний. Сторінка та Pay Box синхронізуються після збереження; GitHub перевіряється без автоматичного перейменування репозиторію.</p>';
+        var list = panel.querySelector('ul');
+        var slugWrap = slug.closest('.uapm-field');
+        if (slugWrap && slugWrap.parentNode) slugWrap.parentNode.insertBefore(panel, slugWrap.nextSibling);
+        function state(label, actual, expected, target) {
+            var li = document.createElement('li');
+            var ok = actual !== '' && expected !== '' && actual === expected;
+            var unknown = actual === '';
+            li.style.cssText = unknown ? 'color:#646970' : (ok ? 'color:#008a20' : 'color:#b32d2e;font-weight:600');
+            li.textContent = label + ': ' + (unknown ? 'не визначено' : actual) + (unknown ? '' : (ok ? ' ✓' : ' — НЕ ЗБІГАЄТЬСЯ'));
+            if (target && !unknown) {
+                target.style.borderColor = ok ? '#008a20' : '#d63638';
+                target.style.boxShadow = ok ? '0 0 0 1px #008a20' : '0 0 0 1px #d63638';
+            }
+            if (!unknown && !ok) panel.className = 'notice notice-warning uapm-alias-audit';
+            return li;
+        }
+        function refresh() {
+            panel.className = 'notice notice-info uapm-alias-audit';
+            var expected = uapmNormalizeAlias(slug.value);
+            list.innerHTML = '';
+            list.appendChild(state('Сторінка продукту', page ? uapmAliasFromUrl(page.value, page.dataset.pageAlias || '') : '', expected, page));
+            list.appendChild(state('GitHub репозиторій', github ? uapmAliasFromRepo(github.value) : '', expected, github));
+            list.appendChild(state('Pay Box', paybox ? uapmNormalizeAlias(paybox.value) : '', expected, paybox));
+        }
+        [slug, page, github].forEach(function(field) {
+            if (!field) return;
+            field.addEventListener('input', refresh);
+            field.addEventListener('change', refresh);
+        });
+        refresh();
+    }
+    document.querySelectorAll('.uapm-project-main-form').forEach(uapmInstallAliasCheck);
+
     function addMessage(box, message, type) {
         var old = box.querySelector('.uapm-inline-message');
         if (old) old.remove();

@@ -1275,7 +1275,7 @@ JS;
         echo '</select></div>';
 
         echo '<div class="uapm-field"><label for="uapm-project-site-page-url">' . esc_html(self::t('Сторінка продукту на uaserver.pp.ua (URL)', 'Product page on uaserver.pp.ua (URL)')) . '</label>';
-        echo '<input type="url" id="uapm-project-site-page-url" name="project[site_page_url]" class="large-text" style="width:100%;' . ($site_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($site_page_url) . '" placeholder="https://uaserver.pp.ua/?page_id=123">';
+        echo '<input type="url" id="uapm-project-site-page-url" data-page-alias="' . esc_attr($site_page_alias) . '" name="project[site_page_url]" class="large-text" style="width:100%;' . ($site_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($site_page_url) . '" placeholder="https://uaserver.pp.ua/?page_id=123">';
         if ($site_page_url) echo '<p class="uapm-generated-page-link"><a href="' . esc_url($site_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку продукту</a></p>';
         if ($site_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас сторінки (' . esc_html($site_page_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Потрібна перевірка перед синхронізацією.</p>';
         echo '</div>';
@@ -1287,7 +1287,7 @@ JS;
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
         self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
         if ($payment_service) {
-            echo '<div class="uapm-field"><label>' . esc_html(self::t('Аліас оплати Pay Box', 'Pay Box payment alias')) . '</label><input type="text" readonly class="large-text" style="width:100%;background:#f6f7f7;' . ($payment_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($payment_alias) . '">';
+            echo '<div class="uapm-field"><label for="uapm-project-paybox-slug">' . esc_html(self::t('Аліас оплати Pay Box', 'Pay Box payment alias')) . '</label><input type="text" id="uapm-project-paybox-slug" readonly class="large-text" style="width:100%;background:#f6f7f7;' . ($payment_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($payment_alias) . '">';
             if ($payment_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас оплати не збігається із системною назвою. Після збереження проєкту UAPM спробує оновити його, зберігши ID та налаштування оплати.</p>';
             echo '</div>';
         }
