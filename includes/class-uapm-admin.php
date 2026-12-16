@@ -1223,7 +1223,7 @@ JS;
         self::field('project[documentation_url]', self::t('Посилання на документацію', 'Documentation URL'), $value('documentation_url'), 'url');
         self::field('project[product_page_slug]', self::t('Адреса сторінки продукту (аліас)', 'Product page address (slug)'), $page_slug);
         $product_page_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '') : '';
-        echo '<div class="uapm-field"><label for="uapm-product-page-url">' . esc_html(self::t('Посилання на сторінку проєкту на сайті (створюється автоматично)', 'Project page on website (generated automatically)')) . '</label><input type="url" id="uapm-product-page-url" class="large-text" readonly value="' . esc_attr($product_page_url) . '" placeholder="З’явиться після синхронізації з GitHub">';
+        echo '<div class="uapm-field"><label for="uapm-product-page-url">' . esc_html(self::t('Сторінка на сайті (URL)', 'Site page URL')) . '</label><input type="url" id="uapm-product-page-url" name="project[product_page_url]" class="large-text" value="' . esc_attr($product_page_url) . '" placeholder="https://uaserver.pp.ua/... (або з’явиться після синхронізації з GitHub)">';
         if ($product_page_url) echo '<p><a href="' . esc_url($product_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку проєкту</a></p>';
         if ($project_id) {
             $sync_status = (string) UAPM_Projects::get_meta($project_id, 'project_sync_status', '');

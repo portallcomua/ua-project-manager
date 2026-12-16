@@ -1040,6 +1040,10 @@ final class UAPM_Projects {
             if (array_key_exists('wporg_url', $data)) {
                 self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
             }
+            if (array_key_exists('product_page_url', $data) || array_key_exists('site_page_url', $data)) {
+                $raw_page_url = array_key_exists('site_page_url', $data) ? $data['site_page_url'] : $data['product_page_url'];
+                self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(trim((string) $raw_page_url)));
+            }
             if (array_key_exists('email_template_id', $data)) {
                 self::save_meta($saved_project_id, 'email_template_id', absint($data['email_template_id']));
             }

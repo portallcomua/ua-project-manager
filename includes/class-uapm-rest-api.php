@@ -182,6 +182,10 @@ final class UAPM_REST_API {
                     'status' => (string) ($p->status ?? 'active'),
                     'version' => (string) ($p->version ?? '1.0.0'),
                     'website_url' => (string) ($p->website_url ?? ''),
+                    'github_url' => (string) ($p->github_repository ?? ''),
+                    'github_repository' => (string) ($p->github_repository ?? ''),
+                    'site_page_url' => (string) UAPM_Projects::get_meta((int) $p->id, 'product_page_url', ''),
+                    'product_page_url' => (string) UAPM_Projects::get_meta((int) $p->id, 'product_page_url', ''),
                     'wporg_url' => UAPM_Projects::get_meta((int) $p->id, 'wporg_url', ''),
                     'price' => (string) UAPM_Projects::get_meta((int) $p->id, 'price', ''),
                     'support_email' => (string) UAPM_Projects::get_meta((int) $p->id, 'support_email', ''),
@@ -225,6 +229,8 @@ final class UAPM_REST_API {
                     'advertiser_id' => (int) ($row['advertiser_id'] ?? 0),
                     'advertiser_name' => (string) ($row['advertiser_name'] ?? ''),
                     'advertiser_email' => (string) ($row['advertiser_email'] ?? ''),
+                    'advertiser_website' => (string) ($row['advertiser_website'] ?? ''),
+                    'project_ids' => array_values(array_unique(array_filter(array_map('absint', (array) json_decode((string) ($row['project_ids'] ?? '[]'), true))))),
                     'target_url' => (string) ($row['target_url'] ?? ''),
                     'banner_image' => (string) ($row['banner_image'] ?? ''),
                     'banner_html' => (string) ($row['banner_html'] ?? ''),
@@ -620,6 +626,9 @@ final class UAPM_REST_API {
                     'version' => sanitize_text_field($p['version'] ?? '1.0.0'),
                     'website_url' => esc_url_raw($p['website_url'] ?? ''),
                 );
+                if (array_key_exists('github_url', $p) || array_key_exists('github_repository', $p)) {
+                    $data['github_repository'] = sanitize_text_field((string) ($p['github_url'] ?? $p['github_repository'] ?? ''));
+                }
                 $saved_project_id = 0;
                 if ($pid > 0 && UAPM_Projects::get($pid)) {
                     $saved = UAPM_Projects::update($pid, $data);
@@ -633,6 +642,9 @@ final class UAPM_REST_API {
                         UAPM_Projects::save_meta($saved_project_id, 'price', sanitize_text_field($p['price'] ?? ''));
                         UAPM_Projects::save_meta($saved_project_id, 'support_email', sanitize_email($p['support_email'] ?? ''));
                         UAPM_Projects::save_meta($saved_project_id, 'wporg_url', esc_url_raw($p['wporg_url'] ?? ''));
+                        if (array_key_exists('site_page_url', $p) || array_key_exists('product_page_url', $p)) {
+                            UAPM_Projects::save_meta($saved_project_id, 'product_page_url', esc_url_raw((string) ($p['site_page_url'] ?? $p['product_page_url'] ?? '')));
+                        }
                     }
                     $applied++;
                 }
@@ -726,7 +738,7 @@ final class UAPM_REST_API {
                 $adv_name = sanitize_text_field($ad['advertiser_name'] ?? '');
                 $target_url = esc_url_raw($ad['target_url'] ?? '');
                 if ($bid > 0) {
-                    $wpdb->update($ad_blocks, array(
+                    $block_update = array(
                         'target_url' => $target_url,
                         'banner_image' => esc_url_raw($ad['banner_image'] ?? ''),
                         'banner_html' => wp_kses_post($ad['banner_html'] ?? ''),
@@ -736,7 +748,11 @@ final class UAPM_REST_API {
                         'end_date' => !empty($ad['end_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $ad['end_date']) ? $ad['end_date'] : date('Y-m-d', strtotime('+30 days', current_time('timestamp'))),
                         'status' => in_array(($ad['status'] ?? 'active'), array('active', 'paused', 'expired'), true) ? $ad['status'] : 'active',
                         'updated_at' => $now,
-                    ), array('id' => $bid));
+                    );
+                    if (array_key_exists('project_ids', $ad) && is_array($ad['project_ids'])) {
+                        $block_update['project_ids'] = wp_json_encode(array_values(array_unique(array_filter(array_map('absint', $ad['project_ids'])))));
+                    }
+                    $wpdb->update($ad_blocks, $block_update, array('id' => $bid));
                     $advertiser_id = (int) $wpdb->get_var($wpdb->prepare("SELECT advertiser_id FROM {$ad_blocks} WHERE id=%d", $bid));
                     if ($advertiser_id > 0 && self::mobile_table_exists($ad_adv)) {
                         $advertiser_update = array('updated_at' => $now);
@@ -764,10 +780,6 @@ final class UAPM_REST_API {
                         }
                     }
                     $project_ids = array_values(array_unique(array_filter(array_map('absint', $project_ids))));
-                    if (!$project_ids) {
-                        $conflicts[] = array('source' => 'advertising', 'message' => 'Немає вільних проєктів для нового рекламного блоку.');
-                        continue;
-                    }
 
                     $start_date = !empty($ad['start_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $ad['start_date']) ? $ad['start_date'] : current_time('Y-m-d');
                     $end_date = !empty($ad['end_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $ad['end_date']) ? $ad['end_date'] : date('Y-m-d', strtotime('+30 days', current_time('timestamp')));
