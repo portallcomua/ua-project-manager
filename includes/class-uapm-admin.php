@@ -1148,10 +1148,8 @@ JS;
         $mailing_subject_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'mailing_subject_en', '') : '';
         $promo_title_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'promo_title_en', '') : '';
         $page_slug = sanitize_title((string) $value('slug'));
-        $site_page_url = (string) $value('website_url');
-        if ($site_page_url === '' && $project_id) {
-            $site_page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
-        }
+        // Keep the product's own UAServer page separate from the project's main website/demo.
+        $site_page_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '') : '';
         $page_post = null;
         if ($project_id) {
             $page_post_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
@@ -1262,11 +1260,12 @@ JS;
 
         echo '</select></div>';
 
-        echo '<div class="uapm-field"><label for="uapm-project-website-url">' . esc_html(self::t('Сторінка на сайті (URL)', 'Product page on this site (URL)')) . '</label>';
-        echo '<input type="url" id="uapm-project-website-url" name="project[website_url]" class="large-text" style="width:100%;' . ($site_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($site_page_url) . '" placeholder="https://uaserver.pp.ua/' . esc_attr($page_slug) . '">';
-        if ($site_page_url) echo '<p><a href="' . esc_url($site_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку проєкту</a></p>';
-        if ($site_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас сторінки (' . esc_html($site_page_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Під час наступної синхронізації сторінку буде приведено до системної назви.</p>';
+        echo '<div class="uapm-field"><label for="uapm-project-site-page-url">' . esc_html(self::t('Сторінка продукту на uaserver.pp.ua (URL)', 'Product page on uaserver.pp.ua (URL)')) . '</label>';
+        echo '<input type="url" id="uapm-project-site-page-url" name="project[site_page_url]" class="large-text" style="width:100%;' . ($site_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($site_page_url) . '" placeholder="https://uaserver.pp.ua/?page_id=123">';
+        if ($site_page_url) echo '<p><a href="' . esc_url($site_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку продукту</a></p>';
+        if ($site_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас сторінки (' . esc_html($site_page_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Потрібна перевірка перед синхронізацією.</p>';
         echo '</div>';
+        echo '<div class="uapm-field"><label for="uapm-project-main-website">' . esc_html(self::t('Основний сайт проєкту (не сторінка продукту)', 'Main project website (not the product page)')) . '</label><input type="url" id="uapm-project-main-website" name="project[website_url]" class="large-text" style="width:100%" value="' . esc_attr($value('website_url')) . '" placeholder="https://example.com"></div>';
         echo '<div class="uapm-field"><label for="uapm-project-demo-url">' . esc_html(self::t('Демо-сайт (необов’язково)', 'Demo site (optional)')) . '</label><input type="url" id="uapm-project-demo-url" name="project[demo_url]" class="large-text" style="width:100%" value="' . esc_attr($demo_url) . '" placeholder="https://demo.example.com"></div>';
         echo '<div class="uapm-field"><label for="uapm-project-github">' . esc_html(self::t('GitHub репозиторій', 'GitHub repository')) . '</label><input type="text" id="uapm-project-github" name="project[github_repository]" class="large-text" style="width:100%;' . ($repo_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($repo_value) . '" placeholder="https://github.com/owner/' . esc_attr($page_slug) . '">';
         if ($repo_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Назва репозиторію (' . esc_html($repo_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Перейменуйте репозиторій у GitHub або виправте посилання після перевірки сумісності.</p>';
@@ -1648,8 +1647,12 @@ JS;
             echo '<td>' . esc_html((int) $project->id) . '</td>';
             echo '<td><strong><a href="' . esc_url($edit_url) . '" style="text-decoration:none">' . esc_html($project->name) . '</a></strong><br><span class="uapm-muted">' . esc_html($project->slug) . '</span>';
             $project_links = array();
+            $product_page_url = UAPM_Projects::get_meta($project->id, 'product_page_url', '');
+            if (!empty($product_page_url)) {
+                $project_links[] = '<a href="' . esc_url($product_page_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::t('Сторінка продукту', 'Product page')) . '</a>';
+            }
             if (!empty($project->website_url)) {
-                $project_links[] = '<a href="' . esc_url($project->website_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::t('Сторінка', 'Product page')) . '</a>';
+                $project_links[] = '<a href="' . esc_url($project->website_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::t('Основний сайт', 'Main website')) . '</a>';
             }
             $demo_url = UAPM_Projects::get_meta($project->id, 'demo_url', '');
             if (!empty($demo_url)) {
