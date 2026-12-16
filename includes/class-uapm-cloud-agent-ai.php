@@ -18,6 +18,8 @@ final class UAPM_Cloud_Agent_AI {
         add_action('admin_post_uapm_cloud_agent_ai_save', array(__CLASS__, 'save_settings'));
         add_action('admin_post_uapm_cloud_agent_ai_submit', array(__CLASS__, 'submit_admin_task'));
         add_action('admin_post_uapm_cloud_agent_ai_retry', array(__CLASS__, 'retry_admin_task'));
+        add_action('admin_post_uapm_cloud_agent_ai_approve', array(__CLASS__, 'approve_admin_task'));
+        add_action('admin_post_uapm_cloud_agent_ai_reject', array(__CLASS__, 'reject_admin_task'));
         add_action('admin_post_uapm_cloud_agent_ai_process_now', array(__CLASS__, 'process_now'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
         add_action('uapm_cloud_agent_queue_tick', array(__CLASS__, 'process_queue'));
@@ -440,6 +442,7 @@ final class UAPM_Cloud_Agent_AI {
                             </div>
                         <?php endif; ?>
                         <?php if ($view_task->result) : ?><p><strong>Звіт / результат:</strong></p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto"><?php echo esc_html($view_task->result); ?></pre><?php endif; ?>
+                        <?php self::render_pending_approval_controls((int) $view_task->id); ?>
                         <a class="button" href="<?php echo esc_url(add_query_arg(array_filter(array('page'=>'uapm-cloud-agent-ai','task_search'=>$search)), admin_url('admin.php'))); ?>">Закрити</a>
                     </div>
                 <?php endif; ?>
@@ -460,7 +463,7 @@ final class UAPM_Cloud_Agent_AI {
                     <td><?php echo $tool_ok . ' / ' . $tool_failed; ?></td>
                     <td><?php if ($task->error) : ?><span style="color:#b32d2e"><?php echo esc_html($task->error); ?></span><?php elseif ($task->result) : ?><details><summary>Переглянути</summary><pre style="white-space:pre-wrap;max-width:520px"><?php echo esc_html($task->result); ?></pre></details><?php else : ?>—<?php endif; ?></td>
                     <td><?php echo esc_html($task->updated_at); ?></td>
-                    <td><?php if ($task->status === 'failed' && self::is_retry_allowed($task)) : ?><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:0"><?php wp_nonce_field('uapm_cloud_agent_ai_retry_' . (int) $task->id); ?><input type="hidden" name="action" value="uapm_cloud_agent_ai_retry"><input type="hidden" name="task_id" value="<?php echo (int) $task->id; ?>"><button type="submit" class="button button-secondary">Повторити</button></form><?php else : ?>—<?php endif; ?></td>
+                    <td><?php if ($task->status === 'awaiting_approval') : self::render_pending_approval_controls((int) $task->id, true); elseif ($task->status === 'failed' && self::is_retry_allowed($task)) : ?><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:0"><?php wp_nonce_field('uapm_cloud_agent_ai_retry_' . (int) $task->id); ?><input type="hidden" name="action" value="uapm_cloud_agent_ai_retry"><input type="hidden" name="task_id" value="<?php echo (int) $task->id; ?>"><button type="submit" class="button button-secondary">Повторити</button></form><?php else : ?>—<?php endif; ?></td>
                     </tr>
                 <?php endforeach; ?></tbody></table><?php else : ?><p>Завдань поки немає.</p><?php endif; ?>
             </div>
@@ -796,6 +799,60 @@ final class UAPM_Cloud_Agent_AI {
         }
         self::dispatch_worker_async();
         return rest_ensure_response(array('ok'=>true,'task_id'=>$id,'child_task_id'=>$child_id,'status'=>$approve ? 'approved' : 'rejected'));
+    }
+
+
+    private static function pending_approval_details($task_id) {
+        global $wpdb;
+        $parent = $wpdb->get_row($wpdb->prepare('SELECT status,state,site_id FROM ' . self::table() . ' WHERE id=%d', absint($task_id)), ARRAY_A);
+        if (!$parent || $parent['status'] !== 'awaiting_approval') { return null; }
+        $state = json_decode((string) ($parent['state'] ?? ''), true);
+        $child_id = absint($state['approval_task_id'] ?? 0);
+        if (!$child_id) { return null; }
+        $table = $wpdb->prefix . UAPM_Cloud_Agent::TABLE;
+        $child = $wpdb->get_row($wpdb->prepare("SELECT task,target,status FROM {$table} WHERE id=%d", $child_id), ARRAY_A);
+        if (!$child || $child['status'] !== 'awaiting_approval') { return null; }
+        $payload = json_decode((string) $child['task'], true);
+        if (!is_array($payload)) { return null; }
+        $params = is_array($payload['params'] ?? null) ? $payload['params'] : array();
+        return array('action'=>sanitize_key($payload['action'] ?? 'operation'),'target'=>(string)($child['target'] ?: ($parent['site_id'] ?? 'main')),'path'=>sanitize_text_field($params['path'] ?? ''),'child_id'=>$child_id);
+    }
+    private static function render_pending_approval_controls($task_id, $compact = false) {
+        if (!current_user_can('manage_options')) { return; }
+        $pending = self::pending_approval_details($task_id);
+        if (!$pending) { return; }
+        ?>
+        <div class="uapm-ai-approval-box" style="border:1px solid #dba617;border-left:4px solid #dba617;border-radius:6px;padding:12px;margin:10px 0;background:#fffdf5">
+            <p style="margin:0 0 8px"><strong>Потрібен дозвіл адміністратора</strong></p>
+            <p style="margin:0 0 10px">Операція: <code><?php echo esc_html($pending['action']); ?></code> · Сайт: <code><?php echo esc_html($pending['target']); ?></code><?php if ($pending['path'] !== '') : ?> · Шлях: <code><?php echo esc_html($pending['path']); ?></code><?php endif; ?></p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:0">
+                    <?php wp_nonce_field('uapm_cloud_agent_ai_approval_' . (int) $task_id); ?>
+                    <input type="hidden" name="action" value="uapm_cloud_agent_ai_approve"><input type="hidden" name="task_id" value="<?php echo (int) $task_id; ?>">
+                    <button type="submit" class="button button-primary" onclick="return confirm('Дозволити саме цю операцію Cloud Agent?')">Підтвердити</button>
+                </form>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:0">
+                    <?php wp_nonce_field('uapm_cloud_agent_ai_approval_' . (int) $task_id); ?>
+                    <input type="hidden" name="action" value="uapm_cloud_agent_ai_reject"><input type="hidden" name="task_id" value="<?php echo (int) $task_id; ?>">
+                    <button type="submit" class="button button-secondary" onclick="return confirm('Відхилити цю операцію?')">Відхилити</button>
+                </form>
+            </div>
+        </div>
+        <?php
+    }
+    private static function handle_admin_approval($approve) {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        $id = absint($_POST['task_id'] ?? 0);
+        check_admin_referer('uapm_cloud_agent_ai_approval_' . $id);
+        $result = self::resolve_pending_approval($id, (bool) $approve);
+        if (is_wp_error($result)) { wp_die(esc_html($result->get_error_message()), 409); }
+        wp_safe_redirect(add_query_arg(array('page'=>'uapm-cloud-agent-ai','view_task'=>$id,'approval'=>$approve ? 'approved' : 'rejected'), admin_url('admin.php')));
+        exit;
+    }
+    public static function approve_admin_task() { self::handle_admin_approval(true); }
+    public static function reject_admin_task() { self::handle_admin_approval(false); }
+    public static function resolve_telegram_approval($task_id, $approve) {
+        return self::resolve_pending_approval(absint($task_id), (bool) $approve);
     }
 
     private static function ai_tools() {
