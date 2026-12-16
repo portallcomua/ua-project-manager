@@ -402,6 +402,13 @@ class UAPM_Mailings {
             if (!$mailing || $mailing->status === 'sent') return;
 
             $recipients = self::get_mailing_recipients($mailing);
+            // A stable order makes resumption deterministic even when source queries return rows differently.
+            usort($recipients, static function ($a, $b) {
+                return strcmp(
+                    strtolower(sanitize_email((string) ($a->email ?? ''))),
+                    strtolower(sanitize_email((string) ($b->email ?? '')))
+                );
+            });
             $last_email = strtolower(sanitize_email((string) ($mailing->last_email ?? '')));
             $next = null;
             foreach ((array) $recipients as $recipient) {
