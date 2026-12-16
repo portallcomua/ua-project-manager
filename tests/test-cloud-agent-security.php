@@ -52,6 +52,9 @@ check($approval->invoke(null, 'file_write', array('path'=>'theme/functions.php')
 check($approval->invoke(null, 'file_write', array('path'=>'theme/functions.php'), 'full_autonomous') === true, 'PHP write requires approval in full_autonomous');
 check($approval->invoke(null, 'file_write', array('path'=>'theme/custom.css'), 'autonomous_safe') === false, 'CSS write remains autonomous in autonomous_safe');
 check($approval->invoke(null, 'wp_rest_write', array('path'=>'/wp/v2/plugin/editor.php'), 'full_autonomous') === true, 'REST PHP route requires approval');
+check($approval->invoke(null, 'delete_post', array(), 'full_autonomous') === true, 'critical delete action requires approval in full_autonomous');
+check($approval->invoke(null, 'github_write', array('method'=>'POST'), 'full_autonomous') === true, 'GitHub writes require approval in full_autonomous');
+check($approval->invoke(null, 'wp_rest_write', array('path'=>'/wp/v2/posts/5','method'=>'DELETE'), 'full_autonomous') === true, 'REST deletes require approval in full_autonomous');
 
 $valid = invoke_private('UAPM_Cloud_Agent', 'safe_content_path', array('themes', 'custom.css', false));
 check(!is_wp_error($valid), 'normal theme path is accepted');
