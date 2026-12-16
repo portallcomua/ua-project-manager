@@ -261,6 +261,7 @@ class UAPM_Mailings {
     }
 
     public static function save_mailing() {
+        global $wpdb;
         if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
             wp_die('Недостатньо прав.');
         }
@@ -512,11 +513,15 @@ class UAPM_Mailings {
         }
         // Keep one visible entry for identical templates shared by Finder/Projects and UAPM.
         $template_fingerprints = array();
+        $unique_templates = array();
         foreach ($saved_templates as $template_key => $template_item) {
             $fingerprint = md5(trim((string) ($template_item['subject'] ?? '')) . "\n" . trim((string) ($template_item['body'] ?? '')));
+            if (isset($template_fingerprints[$fingerprint])) continue;
             $template_fingerprints[$fingerprint] = true;
-            $saved_templates[$template_key]['label'] = (string) ($template_item['name'] ?? '');
+            $template_item['label'] = (string) ($template_item['name'] ?? '');
+            $unique_templates[$template_key] = $template_item;
         }
+        $saved_templates = $unique_templates;
 
         $uapm_tpls = class_exists('UAPM_Email_Templates') ? UAPM_Email_Templates::get_all() : get_option('uapm_email_templates', array());
         if (is_array($uapm_tpls)) {
@@ -634,7 +639,7 @@ class UAPM_Mailings {
 
         echo '<p class="description">Вміст листа буде взято лише з вибраного готового шаблону.</p>';
         submit_button('Зберегти чернетку', 'secondary', 'submit', false);
-        submit_button('Зберегти та розіслати', 'primary', 'submit', false, array('name' => 'send_now', 'value' => '1'));
+        echo ' <button type="submit" class="button button-primary" name="send_now" value="1">Зберегти та розіслати</button>';
         echo '</form>';
 
         echo '<p><a class="button button-secondary" href="' . esc_url(admin_url('admin.php?page=uapm-mailing-reports')) . '">📊 Окрема сторінка звітів розсилок</a></p>';
