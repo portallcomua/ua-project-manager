@@ -39,13 +39,21 @@ class UAPM_Backups {
         if (empty($uploads['error']) && !empty($uploads['basedir'])) {
             $legacy = trailingslashit($uploads['basedir']) . 'uapm-backups';
             if (is_dir($legacy) && !is_link($legacy)) {
+                @file_put_contents($legacy . '/index.php', "<?php\n// Silence is golden.\n");
+                @file_put_contents($legacy . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n");
                 foreach ((array) glob($legacy . '/*') as $old_file) {
                     if (is_link($old_file)) {
                         return new WP_Error('uapm_backup_legacy_symlink', 'У старій папці резервних копій знайдено символічне посилання; автоматичне перенесення зупинено.');
                     }
                     if (!is_file($old_file)) { continue; }
                     $destination = $directory . '/' . basename($old_file);
-                    if (file_exists($destination)) { continue; }
+                    if (file_exists($destination)) {
+                        if (hash_file('sha256', $destination) === hash_file('sha256', $old_file)) {
+                            @unlink($old_file);
+                            continue;
+                        }
+                        return new WP_Error('uapm_backup_migration_conflict', 'У приватному сховищі вже існує інший файл із таким ім’ям; старий архів залишено захищеним для ручної перевірки.');
+                    }
                     if (!@rename($old_file, $destination)) {
                         if (!@copy($old_file, $destination) || !@unlink($old_file)) {
                             @unlink($destination);
