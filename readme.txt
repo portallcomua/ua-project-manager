@@ -1,3 +1,9 @@
+= 1.3.3 =
+* Make project slug the canonical identifier for project_key and Pay Box aliases, and reconcile existing projects.
+* Separate product page URL, main website URL and optional demo URL in project editing and mobile synchronization.
+* Move project ZIP backups out of public uploads and migrate legacy archives into private storage.
+* Recover unsupported saved AI models using the selected provider's supported default; expand Cloud Agent security regression tests.
+
 = 1.2.116 =
 * Add authenticated remote-site capability diagnostics for the actual Application Password user; return WordPress/PHP versions and gated plugin/theme inventories, and use the diagnostic endpoint for remote plugin listing instead of the restricted core plugins REST route.
 
@@ -174,7 +180,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.2.118
+Stable tag: 1.3.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
