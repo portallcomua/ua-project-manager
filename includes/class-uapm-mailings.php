@@ -612,7 +612,11 @@ class UAPM_Mailings {
                 echo '<td data-uapm-mailing-status="' . esc_attr($mailing->status) . '">' . esc_html($mailing->status) . '</td>';
                 echo '<td>' . absint($mailing->recipient_count) . '</td>';
                 echo '<td>' . absint($mailing->sent_count) . '</td>';
-                echo '<td>' . absint($mailing->failed_count) . '</td>';\n                $progress_total = max(0, absint($mailing->recipient_count));\n                $progress_done = min($progress_total, absint($mailing->sent_count) + absint($mailing->failed_count));\n                $progress_pct = $progress_total ? (int) floor(($progress_done / $progress_total) * 100) : 0;\n                echo '<td style="min-width:140px"><div style="height:10px;background:#e5e7eb;border-radius:8px;overflow:hidden"><span style="display:block;height:10px;width:' . $progress_pct . '%;background:#2271b1"></span></div><small>' . $progress_pct . '% (' . $progress_done . '/' . $progress_total . ')</small></td>';
+                echo '<td>' . absint($mailing->failed_count) . '</td>';
+                $progress_total = max(0, absint($mailing->recipient_count));
+                $progress_done = min($progress_total, absint($mailing->sent_count) + absint($mailing->failed_count));
+                $progress_pct = $progress_total ? (int) floor(($progress_done / $progress_total) * 100) : 0;
+                echo '<td style="min-width:140px"><div style="height:10px;background:#e5e7eb;border-radius:8px;overflow:hidden"><span style="display:block;height:10px;width:' . $progress_pct . '%;background:#2271b1"></span></div><small>' . $progress_pct . '% (' . $progress_done . '/' . $progress_total . ')</small></td>';
                 echo '<td>';
 
                 if ($mailing->status === 'queued') {
