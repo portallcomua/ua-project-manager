@@ -75,6 +75,15 @@ jobs:
           unzip -t "../ua-project-manager-$VERSION.zip"
           cp "../ua-project-manager-$VERSION.zip" ../ua-project-manager.zip
 
+          # Build optional add-ons separately; they are not installed as part of the main plugin.
+          mkdir -p ua-cloud-agent-bridge uapm-playwright-worker
+          cp ../extras/ua-cloud-agent-bridge/ua-cloud-agent-bridge.php ua-cloud-agent-bridge/
+          cp ../extras/uapm-playwright-worker/server.mjs ../extras/uapm-playwright-worker/package.json ../extras/uapm-playwright-worker/Dockerfile ../extras/uapm-playwright-worker/README.md uapm-playwright-worker/
+          zip -qr ../ua-cloud-agent-bridge.zip ua-cloud-agent-bridge
+          zip -qr ../uapm-playwright-worker.zip uapm-playwright-worker
+          unzip -t ../ua-cloud-agent-bridge.zip
+          unzip -t ../uapm-playwright-worker.zip
+
       - name: Point the version tag at the exact source commit
         env:
           GH_TOKEN: ${{ github.token }}
