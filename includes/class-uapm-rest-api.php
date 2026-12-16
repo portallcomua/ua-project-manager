@@ -624,11 +624,12 @@ final class UAPM_REST_API {
                 if ($name === '') continue;
                 $data = array(
                     'name' => $name,
+                    'slug' => sanitize_title($p['slug'] ?? $p['project_key'] ?? $name),
                     'description' => sanitize_textarea_field($p['description'] ?? ''),
                     'project_type' => sanitize_key($p['project_type'] ?? 'plugin'),
                     'status' => sanitize_key($p['status'] ?? 'active'),
                     'version' => sanitize_text_field($p['version'] ?? '1.0.0'),
-                    'website_url' => esc_url_raw($p['website_url'] ?? ''),
+                    'website_url' => esc_url_raw($p['main_website_url'] ?? $p['website_url'] ?? ''),
                 );
                 if (array_key_exists('github_url', $p) || array_key_exists('github_repository', $p)) {
                     $data['github_repository'] = sanitize_text_field((string) ($p['github_url'] ?? $p['github_repository'] ?? ''));
@@ -648,6 +649,9 @@ final class UAPM_REST_API {
                         UAPM_Projects::save_meta($saved_project_id, 'wporg_url', esc_url_raw($p['wporg_url'] ?? ''));
                         if (array_key_exists('site_page_url', $p) || array_key_exists('product_page_url', $p)) {
                             UAPM_Projects::save_meta($saved_project_id, 'product_page_url', esc_url_raw((string) ($p['site_page_url'] ?? $p['product_page_url'] ?? '')));
+                        }
+                        if (array_key_exists('demo_url', $p)) {
+                            UAPM_Projects::save_meta($saved_project_id, 'demo_url', esc_url_raw((string) $p['demo_url']));
                         }
                     }
                     $applied++;
