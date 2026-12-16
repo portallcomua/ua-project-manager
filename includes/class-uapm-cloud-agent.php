@@ -1594,42 +1594,58 @@ final class UAPM_Cloud_Agent {
             if (is_wp_error($safe_worker)) {
                 $worker_error = $safe_worker->get_error_message();
             } else {
-                $headers = array('Content-Type' => 'application/json', 'Accept' => 'application/json');
+                $token = '';
                 if (!empty($ai_settings['browser_worker_token']) && class_exists('UAPM_Cloud_Agent_AI')) {
-                    $tok = UAPM_Cloud_Agent_AI::decrypt_secret_external($ai_settings['browser_worker_token']);
-                    if (!is_wp_error($tok) && $tok !== '') {
-                        $headers['Authorization'] = 'Bearer ' . $tok;
-                    }
+                    $token = UAPM_Cloud_Agent_AI::decrypt_secret_external($ai_settings['browser_worker_token']);
+                    if (is_wp_error($token)) { $token = ''; }
                 }
-                $viewport_mode = !empty($p['desktop']) ? 'desktop' : 'mobile';
-                $resp = wp_safe_remote_post($safe_worker, array(
-                    'timeout' => 35,
-                    'redirection' => 0,
-                    'headers' => $headers,
-                    'body' => wp_json_encode(array(
-                        'url' => $target_url,
-                        'allowed_origin' => $base_url,
-                        'viewport' => $viewport_mode,
-                        'check_console' => true,
-                        'check_overflow' => true,
-                    )),
-                ));
-                if (is_wp_error($resp)) {
-                    $worker_error = $resp->get_error_message();
+                if ($token === '') {
+                    $worker_error = 'Не задано або не вдалося розшифрувати обов’язковий Bearer-токен Playwright Worker.';
                 } else {
-                    $code = (int) wp_remote_retrieve_response_code($resp);
-                    $decoded = json_decode((string) wp_remote_retrieve_body($resp), true);
-                    if ($code >= 200 && $code < 300 && is_array($decoded) && !empty($decoded['ok'])) {
+                    $mode = sanitize_key($p['viewport'] ?? 'both');
+                    if (!in_array($mode, array('mobile', 'desktop', 'both'), true)) { $mode = 'both'; }
+                    $viewports = $mode === 'both' ? array('mobile', 'desktop') : array($mode);
+                    $reports = array();
+                    foreach ($viewports as $viewport) {
+                        $resp = wp_safe_remote_post($safe_worker, array(
+                            'timeout' => 45,
+                            'redirection' => 0,
+                            'headers' => array(
+                                'Content-Type' => 'application/json',
+                                'Accept' => 'application/json',
+                                'Authorization' => 'Bearer ' . $token,
+                            ),
+                            'body' => wp_json_encode(array(
+                                'url' => $target_url,
+                                'allowed_origin' => $base_url,
+                                'viewport' => $viewport,
+                                'check_console' => true,
+                                'check_overflow' => true,
+                            )),
+                        ));
+                        if (is_wp_error($resp)) {
+                            $worker_error = $resp->get_error_message();
+                            break;
+                        }
+                        $code = (int) wp_remote_retrieve_response_code($resp);
+                        $decoded = json_decode((string) wp_remote_retrieve_body($resp), true);
+                        if ($code < 200 || $code >= 300 || !is_array($decoded) || empty($decoded['ok'])) {
+                            $worker_error = is_array($decoded) && !empty($decoded['error'])
+                                ? sanitize_text_field($decoded['error'])
+                                : ('Playwright Worker HTTP ' . $code);
+                            break;
+                        }
+                        $reports[$viewport] = $decoded;
+                    }
+                    if (!$worker_error && count($reports) === count($viewports)) {
                         return array(
                             'playwright_worker_configured' => true,
                             'playwright_worker_used' => true,
                             'playwright_worker_blocked' => false,
-                            'browser_report' => $decoded,
+                            'viewport_mode' => $mode,
+                            'browser_reports' => $reports,
                         );
                     }
-                    $worker_error = is_array($decoded) && !empty($decoded['error'])
-                        ? sanitize_text_field($decoded['error'])
-                        : ('Playwright Worker HTTP ' . $code);
                 }
             }
         }
