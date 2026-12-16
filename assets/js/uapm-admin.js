@@ -62,7 +62,7 @@
         htmlPromise
             .then(function(html){
                 var doc = new DOMParser().parseFromString(html, 'text/html');
-                var root = kind === 'project' ? doc.querySelector('.uapm-form') : doc.querySelector('.upb-wrap');
+                var root = kind === 'project' ? Array.prototype.slice.call(doc.querySelectorAll('.uapm-form')).find(function(node){ return node.querySelector('.uapm-project-main-form'); }) : doc.querySelector('.upb-wrap');
                 if (!root) throw new Error('Не вдалося знайти форму редагування.');
                 editor.box.innerHTML = root.outerHTML;
                 // Scripts inserted through innerHTML are inert. Recreate them as live
