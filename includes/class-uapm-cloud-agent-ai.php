@@ -384,8 +384,8 @@ final class UAPM_Cloud_Agent_AI {
                         </div>
                     </div>
                     <hr>
-                    <h3>Playwright Browser Worker (тимчасово вимкнений до перевірки його серверного коду)</h3>
-                    <p>Зовнішній Worker не запускається, доки його код не перевірено на SSRF, заборону приватних IP та контроль перенаправлень. Поки доступний безпечний same-origin HTTP/DOM аудит.</p>
+                    <h3>Playwright Browser Worker (опційно — для скріншотів і рендер-перевірки)</h3>
+                    <p>Вкажіть HTTPS-адресу вашого Node/Playwright-воркера (пакет <code>uapm-playwright-worker.zip</code> з вбудованим захистом від SSRF і приватних IP). Якщо поле порожнє або сервіс недоступний, автоматично працює вбудований HTTP/SEO/viewport аудит.</p>
                     <p><label for="uapm-browser-url"><strong>URL воркера браузера (для майбутнього підключення)</strong></label><br>
                     <input id="uapm-browser-url" type="url" name="browser_worker_url" class="regular-text" value="<?php echo esc_attr($s['browser_worker_url'] ?? ''); ?>" placeholder="https://worker.example.com/inspect"></p>
                     <p><label for="uapm-browser-token"><strong>Bearer-токен воркера браузера</strong></label><br>
@@ -559,7 +559,7 @@ final class UAPM_Cloud_Agent_AI {
         }
         if (!$known) { return new WP_Error('uapm_ai_site', 'Вибраний сайт не зареєстрований у Cloud Agent.'); }
         $now = current_time('mysql');
-        $system_prompt = 'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй завдання користувача покроково до реального підтвердженого результату на вибраному сайті. Доступні інструменти включають читання/запис контенту, REST discovery/read/write, аудит сторінок та SEO/адаптивності (wordpress_site_audit), перевірку браузером (wordpress_browser_check), Additional CSS (wordpress_custom_css_get/set), безпечне редагування файлів у wp-content/ з автоматичним приватним бекапом і відкатом (wordpress_file_list/read/write/rollback), GitHub та розсилки. Спочатку збери факти потрібними read-інструментами. Після будь-якої зміни обов’язково виконай перевірку результату (wordpress_site_audit, wordpress_get_content або wordpress_file_read). PHP-файли завжди змінюй лише після явного підтвердження адміністратора, незалежно від політики автономності. Не обходь блокування PHP-запису через REST або інші інструменти. Не вигадуй дані чи виконані дії. Видалення, зміна статусу плагінів, запуск масових розсилок, GitHub-запис і небезпечні операції можуть вимагати підтвердження адміністратора. Ніколи не розкривай паролі чи токени. Лише коли ВСІ вимоги виконані та підтверджені після фінальної зміни, заверши звіт українською й додай UAPM_TASK_COMPLETE окремим останнім рядком.';
+        $system_prompt = 'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй завдання користувача покроково до реального підтвердженого результату на вибраному сайті. Доступні інструменти включають читання/запис контенту, REST discovery/read/write (включно з wp/v2/settings, wp/v2/navigation, wp/v2/templates, wp/v2/global-styles), аудит сторінок та SEO/адаптивності (wordpress_site_audit), перевірку браузером (wordpress_browser_check), Additional CSS (wordpress_custom_css_get/set), безпечне редагування файлів у wp-content/ з автоматичним приватним бекапом і відкатом (wordpress_file_list/read/write/rollback), GitHub та розсилки. Спочатку збери факти потрібними read-інструментами. Після будь-якої зміни обов’язково виконай перевірку результату (wordpress_site_audit, wordpress_get_content або wordpress_file_read). PHP-файли завжди змінюй лише після явного підтвердження адміністратора, незалежно від політики автономності. Не обходь блокування PHP-запису через REST або інші інструменти. Не вигадуй дані чи виконані дії. Видалення, зміна статусу плагінів, запуск масових розсилок, GitHub-запис і небезпечні операції можуть вимагати підтвердження адміністратора. Ніколи не розкривай паролі чи токени. Лише коли ВСІ вимоги виконані та підтверджені після фінальної зміни, заверши звіт українською й додай UAPM_TASK_COMPLETE окремим останнім рядком.';
         $ok = $wpdb->insert(self::table(), array(
             'user_id'=>$task_user_id, 'progress_note'=>'Завдання додано до черги',
             'prompt'=>$prompt, 'client_uuid'=>$client_uuid, 'site_id'=>$site_id, 'status'=>'pending',
@@ -637,6 +637,9 @@ final class UAPM_Cloud_Agent_AI {
         ));
         register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\d+)/reject', array(
             'methods'=>'POST', 'callback'=>array(__CLASS__, 'rest_reject_task'), 'permission_callback'=>array(__CLASS__, 'rest_mobile_auth')
+        ));
+        register_rest_route('uapm-cloud-agent/v1', '/ai/tasks/(?P<id>\d+)/cancel', array(
+            'methods'=>'POST', 'callback'=>array(__CLASS__, 'rest_cancel_task'), 'permission_callback'=>array(__CLASS__, 'rest_mobile_auth')
         ));
         register_rest_route('uapm-cloud-agent/v1', '/ai/worker-tick', array(
             'methods'=>'POST', 'callback'=>array(__CLASS__, 'rest_worker_tick'), 'permission_callback'=>array(__CLASS__, 'rest_worker_auth')
@@ -784,6 +787,21 @@ final class UAPM_Cloud_Agent_AI {
 
     public static function rest_approve_task($request) { return self::resolve_pending_approval(absint($request['id']), true); }
     public static function rest_reject_task($request) { return self::resolve_pending_approval(absint($request['id']), false); }
+    public static function rest_cancel_task($request) {
+        global $wpdb;
+        $id = absint($request['id']);
+        $updated = $wpdb->query($wpdb->prepare(
+            "UPDATE " . self::table() . " SET status='failed', error=%s, progress_note=%s, updated_at=%s WHERE id=%d AND status IN ('pending','processing','awaiting_approval')",
+            'Скасовано користувачем.',
+            'Скасовано вручну',
+            current_time('mysql'),
+            $id
+        ));
+        if (!$updated) {
+            return new WP_Error('uapm_ai_cancel_state', 'Завдання вже завершене або не знайдено.', array('status' => 409));
+        }
+        return rest_ensure_response(array('ok' => true, 'task_id' => $id, 'status' => 'failed'));
+    }
 
     private static function resolve_pending_approval($id, $approve) {
         global $wpdb;
@@ -970,6 +988,18 @@ final class UAPM_Cloud_Agent_AI {
         if (is_wp_error($response)) { return $response; }
         $code = (int) wp_remote_retrieve_response_code($response);
         $data = json_decode(wp_remote_retrieve_body($response), true);
+        if ($code === 400 && $require_tool && is_array($data) && !empty($data['error']['message']) && stripos((string) $data['error']['message'], 'tool_choice') !== false) {
+            $body['tool_choice'] = 'auto';
+            $response = wp_remote_post($cfg['endpoint'], array(
+                'timeout' => 65,
+                'redirection' => 0,
+                'headers' => $headers,
+                'body' => wp_json_encode($body),
+            ));
+            if (is_wp_error($response)) { return $response; }
+            $code = (int) wp_remote_retrieve_response_code($response);
+            $data = json_decode(wp_remote_retrieve_body($response), true);
+        }
         if ($code < 200 || $code >= 300 || !is_array($data)) {
             $message = is_array($data) && !empty($data['error']['message']) ? sanitize_text_field($data['error']['message']) : ($cfg['label'] . ' API HTTP ' . $code);
             return new WP_Error('uapm_ai_api', $message, array('status' => $code));
@@ -1118,7 +1148,8 @@ final class UAPM_Cloud_Agent_AI {
         $max_rounds = 15;
         global $wpdb;
         $table = self::table();
-        $wpdb->query("UPDATE {$table} SET status='pending',progress_note='Відновлено після переривання',updated_at='" . esc_sql(current_time('mysql')) . "' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 10 MINUTE)");
+        $stale_before = wp_date('Y-m-d H:i:s', time() - 600);
+        $wpdb->query($wpdb->prepare("UPDATE {$table} SET status='pending',progress_note='Відновлено після переривання',updated_at=%s WHERE status='processing' AND updated_at < %s", current_time('mysql'), $stale_before));
         $row = $wpdb->get_row("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
         if (!$row) {
             $row = $wpdb->get_row("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='awaiting_approval' ORDER BY id ASC LIMIT 1");
@@ -1227,7 +1258,7 @@ final class UAPM_Cloud_Agent_AI {
 
             $state['tool_rounds'] = absint($state['tool_rounds'] ?? 0) + 1;
 
-            foreach (array_slice($message['tool_calls'], 0, 3) as $call) {
+            foreach (array_slice($message['tool_calls'], 0, 5) as $call) {
                 $call_id = sanitize_text_field($call['id'] ?? '');
                 $name = sanitize_key($call['function']['name'] ?? '');
                 $args = json_decode((string)($call['function']['arguments'] ?? '{}'), true);

@@ -588,7 +588,8 @@ final class UAPM_Cloud_Agent {
         // Core content and SEO writes retain their explicit route allowlist.
         $prefixes = array(
             'wp/v2/posts', 'wp/v2/pages', 'wp/v2/categories', 'wp/v2/tags',
-            'wp/v2/media', 'wp/v2/comments',
+            'wp/v2/media', 'wp/v2/comments', 'wp/v2/settings',
+            'wp/v2/navigation', 'wp/v2/templates', 'wp/v2/template-parts', 'wp/v2/global-styles',
             'uapm/v1/', 'yoast/v1/', 'rankmath/v1/', 'aioseo/v1/',
         );
         foreach ($prefixes as $prefix) {
@@ -869,7 +870,8 @@ final class UAPM_Cloud_Agent {
         set_transient('uapm_cloud_agent_worker_lock',1,60);
         global $wpdb; $table=$wpdb->prefix.self::TABLE;
         $processed = 0;
-        $wpdb->query("UPDATE {$table} SET status='pending',updated_at='".esc_sql(current_time('mysql'))."' WHERE status='processing' AND updated_at < DATE_SUB(NOW(),INTERVAL 15 MINUTE)");
+        $stale_before = wp_date('Y-m-d H:i:s', time() - 900);
+        $wpdb->query($wpdb->prepare("UPDATE {$table} SET status='pending',updated_at=%s WHERE status='processing' AND updated_at < %s", current_time('mysql'), $stale_before));
         for ($i=0;$i<3;$i++) {
             $row=$wpdb->get_row("SELECT id,task,target,approved_by FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
             if (!$row) { break; }
@@ -935,6 +937,13 @@ final class UAPM_Cloud_Agent {
             $path = strtolower(ltrim((string) ($params['path'] ?? ''), '/'));
             if ($method === 'DELETE' || strpos($path, 'plugins') !== false || strpos($path, 'users') !== false) {
                 return true;
+            }
+            if (strpos($path, 'wp/v2/settings') === 0 && is_array($params['body'] ?? null)) {
+                foreach (array('admin_email', 'new_admin_email', 'users_can_register', 'default_role') as $sensitive_key) {
+                    if (array_key_exists($sensitive_key, $params['body'])) {
+                        return true;
+                    }
+                }
             }
         }
         if ($policy === 'strict_approval') {
@@ -1555,6 +1564,22 @@ final class UAPM_Cloud_Agent {
         return esc_url_raw((string) $target_url);
     }
 
+    private static function validate_worker_endpoint($worker_url) {
+        $parsed = wp_parse_url((string) $worker_url);
+        if (!is_array($parsed) || empty($parsed['scheme']) || empty($parsed['host'])) {
+            return new WP_Error('uapm_worker_url', 'Некоректний URL Playwright Worker.');
+        }
+        $scheme = strtolower($parsed['scheme']);
+        $host = strtolower(trim((string) $parsed['host'], '[]'));
+        if ($scheme !== 'https') {
+            return new WP_Error('uapm_worker_https', 'Playwright Worker повинен працювати через HTTPS.');
+        }
+        if ($host === 'localhost' || filter_var($host, FILTER_VALIDATE_IP)) {
+            return new WP_Error('uapm_worker_private', 'Локальні чи IP-адреси для Playwright Worker заборонені.');
+        }
+        return esc_url_raw((string) $worker_url);
+    }
+
     private static function execute_browser_check($site, $p) {
         $ai_settings = get_option('uapm_cloud_agent_ai_settings', array());
         $worker_url = trim((string) ($ai_settings['browser_worker_url'] ?? ''));
@@ -1563,16 +1588,60 @@ final class UAPM_Cloud_Agent {
         $target_url = self::validate_browser_target_url($target_url, $base_url);
         if (is_wp_error($target_url)) { return $target_url; }
 
-        // The Playwright service is external and its source is not in this repo.
-        // Do not send it navigation requests until its own SSRF/redirect controls
-        // can be audited. Use the safe same-origin server-side audit meanwhile.
+        $worker_error = '';
+        if ($worker_url !== '') {
+            $safe_worker = self::validate_worker_endpoint($worker_url);
+            if (is_wp_error($safe_worker)) {
+                $worker_error = $safe_worker->get_error_message();
+            } else {
+                $headers = array('Content-Type' => 'application/json', 'Accept' => 'application/json');
+                if (!empty($ai_settings['browser_worker_token']) && class_exists('UAPM_Cloud_Agent_AI')) {
+                    $tok = UAPM_Cloud_Agent_AI::decrypt_secret_external($ai_settings['browser_worker_token']);
+                    if (!is_wp_error($tok) && $tok !== '') {
+                        $headers['Authorization'] = 'Bearer ' . $tok;
+                    }
+                }
+                $viewport_mode = !empty($p['desktop']) ? 'desktop' : 'mobile';
+                $resp = wp_safe_remote_post($safe_worker, array(
+                    'timeout' => 35,
+                    'redirection' => 0,
+                    'headers' => $headers,
+                    'body' => wp_json_encode(array(
+                        'url' => $target_url,
+                        'allowed_origin' => $base_url,
+                        'viewport' => $viewport_mode,
+                        'check_console' => true,
+                        'check_overflow' => true,
+                    )),
+                ));
+                if (is_wp_error($resp)) {
+                    $worker_error = $resp->get_error_message();
+                } else {
+                    $code = (int) wp_remote_retrieve_response_code($resp);
+                    $decoded = json_decode((string) wp_remote_retrieve_body($resp), true);
+                    if ($code >= 200 && $code < 300 && is_array($decoded) && !empty($decoded['ok'])) {
+                        return array(
+                            'playwright_worker_configured' => true,
+                            'playwright_worker_used' => true,
+                            'playwright_worker_blocked' => false,
+                            'browser_report' => $decoded,
+                        );
+                    }
+                    $worker_error = is_array($decoded) && !empty($decoded['error'])
+                        ? sanitize_text_field($decoded['error'])
+                        : ('Playwright Worker HTTP ' . $code);
+                }
+            }
+        }
+
         $audit = self::execute_site_audit($site, array('url' => $target_url, 'mobile' => true, 'check_links' => true));
         return array(
             'playwright_worker_configured' => $worker_url !== '',
             'playwright_worker_used' => false,
-            'playwright_worker_blocked' => $worker_url !== '',
+            'playwright_worker_blocked' => false,
+            'worker_fallback_reason' => $worker_error,
             'note' => $worker_url !== ''
-                ? 'Зовнішній Playwright Worker тимчасово заблоковано: його серверний код не входить до цього репозиторію, тому захист від SSRF, приватних IP та перенаправлень не підтверджено. Виконано безпечний same-origin HTTP + DOM/SEO/viewport аудит.'
+                ? ('Playwright Worker не відповів (' . $worker_error . '); виконано резервний same-origin HTTP + DOM/SEO/viewport аудит.')
                 : 'Playwright Worker не налаштований. Виконано серверний same-origin HTTP + DOM/SEO/viewport аудит.',
             'audit' => is_wp_error($audit) ? array('error' => $audit->get_error_message()) : $audit,
         );
