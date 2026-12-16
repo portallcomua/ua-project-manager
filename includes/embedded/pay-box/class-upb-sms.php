@@ -16,6 +16,7 @@ class UPB_SMS {
         add_action('uapm_freemius_payment_received', array(__CLASS__, 'on_freemius_payment'), 10, 8);
         add_action('uapm_cloud_agent_approval_required', array(__CLASS__, 'on_cloud_agent_approval'), 10, 3);
         add_action('rest_api_init', array(__CLASS__, 'register_telegram_approval_route'));
+        add_action('admin_init', array(__CLASS__, 'resend_pending_cloud_agent_approvals'), 30);
         add_action('admin_post_uapm_test_telegram', array(__CLASS__, 'handle_telegram_test'));
     }
 
@@ -380,6 +381,29 @@ class UPB_SMS {
         return rest_ensure_response(array('ok'=>true,'task_id'=>$task_id,'status'=>$decision === 'approve' ? 'approved' : 'rejected'));
     }
 
+
+    /** Re-send existing pending AI approvals once after installing inline-button support. */
+    public static function resend_pending_cloud_agent_approvals() {
+        if (!current_user_can('manage_options') || !get_option('uapm_tg_enabled', 0)) { return; }
+        if (get_option('uapm_tg_approval_buttons_migrated', 0)) { return; }
+        if (trim((string)get_option('uapm_tg_bot_token', '')) === '' || !class_exists('UAPM_Cloud_Agent_AI') || !class_exists('UAPM_Cloud_Agent')) { return; }
+        global $wpdb;
+        $ai_table = $wpdb->prefix . UAPM_Cloud_Agent_AI::TABLE;
+        $child_table = $wpdb->prefix . UAPM_Cloud_Agent::TABLE;
+        $rows = $wpdb->get_results("SELECT id,state,site_id FROM {$ai_table} WHERE status='awaiting_approval' ORDER BY id DESC LIMIT 30", ARRAY_A);
+        foreach ((array)$rows as $row) {
+            $state = json_decode((string)($row['state'] ?? ''), true);
+            $child_id = absint($state['approval_task_id'] ?? 0);
+            if (!$child_id) { continue; }
+            $child = $wpdb->get_row($wpdb->prepare("SELECT task,target,status FROM {$child_table} WHERE id=%d", $child_id), ARRAY_A);
+            if (!$child || $child['status'] !== 'awaiting_approval') { continue; }
+            $payload = json_decode((string)$child['task'], true);
+            if (!is_array($payload) || empty($payload['action'])) { continue; }
+            self::on_cloud_agent_approval((int)$row['id'], sanitize_key($payload['action']), (string)($child['target'] ?: ($row['site_id'] ?? 'main')));
+        }
+        update_option('uapm_tg_approval_buttons_migrated', 1, false);
+    }
+
     /** Send a Telegram alert when a Cloud Agent task is waiting for administrator approval. */
     public static function on_cloud_agent_approval($task_id, $action, $target = '') {
         if (!get_option('uapm_tg_enabled', 0)) { return; }
@@ -388,7 +412,7 @@ class UPB_SMS {
         $task_id = absint($task_id);
         if ($token === '' || empty($chats) || !$task_id) { return; }
 
-        $dedupe = 'uapm_tg_agent_approval_' . $task_id;
+        $dedupe = 'uapm_tg_agent_approval_v2_' . $task_id;
         if (get_transient($dedupe)) { return; }
 
         $url = add_query_arg(array('page'=>'uapm-cloud-agent-ai','view_task'=>$task_id), admin_url('admin.php'));
