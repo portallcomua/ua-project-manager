@@ -669,7 +669,7 @@ class UAPM_Mailings {
         echo '</form>';
 
         echo '<p><a class="button button-secondary" href="' . esc_url(admin_url('admin.php?page=uapm-mailing-reports')) . '">📊 Окрема сторінка звітів розсилок</a></p>';
-        echo '<h2>Історія розсилок</h2>';
+        echo '<h2>Прогрес і результат розсилок</h2>';
         echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Надіслано</th><th>Помилки</th><th>Прогрес</th><th>Дія</th></tr></thead><tbody>';
 
         if ($mailings) {
