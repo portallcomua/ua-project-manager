@@ -1366,19 +1366,26 @@ final class UAPM_Cloud_Agent_AI {
         }
         if (!empty($state['child_task_id'])) {
             $child = UAPM_Cloud_Agent::mcp_get_task(absint($state['child_task_id']));
-            if (is_wp_error($child)) {
-                $wpdb->update($table, array('status'=>'pending','progress_note'=>'Повторна перевірка дочірнього завдання','error'=>$child->get_error_message(),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
+            if (!is_wp_error($child) && ($child['status'] ?? '') === 'awaiting_approval') {
+                $state['approval_task_id'] = absint($state['child_task_id']);
+                $state['approval_call_id'] = (string) ($state['child_call_id'] ?? '');
+                unset($state['child_task_id'], $state['child_call_id'], $state['child_tool_name'], $state['child_tool_args'], $state['child_poll_attempts']);
+                $wpdb->update($table, array('status'=>'awaiting_approval','state'=>wp_json_encode($state),'progress_note'=>'Очікує підтвердження дочірньої операції','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 self::release_lease($lease_token);
-                self::dispatch_worker_async();
                 return;
             }
-            if (in_array($child['status'] ?? '', array('pending','processing','awaiting_approval'), true)) {
-                $wpdb->update($table, array('status'=>'pending','progress_note'=>'Очікування дочірнього завдання #' . absint($state['child_task_id']),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
-                self::release_lease($lease_token);
-                self::dispatch_worker_async();
-                return;
+            if (is_wp_error($child) || in_array($child['status'] ?? '', array('pending','processing'), true)) {
+                $poll_attempts = absint($state['child_poll_attempts'] ?? 0) + 1;
+                if ($poll_attempts <= 60) {
+                    $state['child_poll_attempts'] = $poll_attempts;
+                    $poll_error = is_wp_error($child) ? $child->get_error_message() : '';
+                    $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Очікування дочірнього завдання #' . absint($state['child_task_id']) . ' (' . $poll_attempts . '/60)','error'=>$poll_error ?: null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                    wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
+                    self::release_lease($lease_token);
+                    self::dispatch_worker_async();
+                    return;
+                }
+                $child = array('status'=>'failed','error'=>'Дочірнє завдання не повернуло завершений стан після 60 перевірок. Перевірте стан операції на сайті перед повторним запуском.');
             }
             $child_ok = ($child['status'] ?? '') === 'completed' && empty($child['error']);
             $tool_output = $child_ok ? ($child['result'] ?? array()) : array('error'=>!empty($child['error']) ? $child['error'] : 'Дочірнє завдання завершилося зі статусом ' . sanitize_key($child['status'] ?? 'unknown'));
@@ -1397,7 +1404,7 @@ final class UAPM_Cloud_Agent_AI {
                 $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
             }
             $state['messages'][] = array('role'=>'tool','tool_call_id'=>(string)($state['child_call_id'] ?? ''),'content'=>wp_json_encode(self::redact_log_value($tool_output), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            unset($state['child_task_id'], $state['child_call_id'], $state['child_tool_name'], $state['child_tool_args']);
+            unset($state['child_task_id'], $state['child_call_id'], $state['child_tool_name'], $state['child_tool_args'], $state['child_poll_attempts']);
             $wpdb->update($table, array('state'=>wp_json_encode($state),'progress_note'=>$child_ok ? 'Дочірнє завдання завершено; продовжую AI-цикл' : 'Дочірнє завдання завершилося помилкою','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
         }
         $catalog = self::provider_catalog();
