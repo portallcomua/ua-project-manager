@@ -1409,11 +1409,11 @@ final class UAPM_Cloud_Agent_AI {
 
                 if ($successful_tool_calls < 1) {
                     $wpdb->update($table, array('status'=>'failed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>'Немає успішних викликів інструментів і підтвердженого результату.','progress_note'=>'Немає підтвердженого виконання','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                } elseif ($needs_verify) {
+                } elseif ($needs_verify || !$verified_marker) {
                     $marker_retries = absint($state['completion_marker_retries'] ?? 0);
                     if ($marker_retries < 2) {
                         $state['completion_marker_retries'] = $marker_retries + 1;
-                        $extra_note = $needs_verify ? ' Ти вніс зміни на сайті, але ще не виконав фінальну перевірку (wordpress_site_audit / wordpress_get_content / wordpress_file_read) ПІСЛЯ останньої зміни. Спочатку перевір результат, переконайся що немає помилок, і лише потім поверни звіт із UAPM_TASK_COMPLETE.' : ' Перевір початкові критерії завдання. Якщо всі виконані дії підтверджені інструментами, надай фінальний звіт без спеціального маркера.';
+                        $extra_note = $needs_verify ? ' Ти вніс зміни на сайті, але ще не виконав фінальну перевірку (wordpress_site_audit / wordpress_get_content / wordpress_file_read) ПІСЛЯ останньої зміни. Спочатку перевір результат, переконайся що немає помилок, і лише потім поверни звіт із UAPM_TASK_COMPLETE.' : ' Перевір початкові критерії завдання. Якщо всі виконані дії підтверджені інструментами, надай фінальний звіт і додай UAPM_TASK_COMPLETE окремим останнім рядком.';
                         $state['messages'][] = array('role'=>'user','content'=>'Продовж виконання цього самого завдання без дублювання вже виконаних змін.' . $extra_note);
                         $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'progress_note'=>'Верифікація результату (' . ($marker_retries + 1) . '/2)','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                         wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
@@ -1421,7 +1421,7 @@ final class UAPM_Cloud_Agent_AI {
                         self::dispatch_worker_async();
                         return;
                     }
-                    $wpdb->update($table, array('status'=>'failed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>$needs_verify ? 'Зміни внесено, але фінальну перевірку після редагування не підтверджено.' : 'AI не підтвердив фінальну перевірку змін після редагування.','progress_note'=>'Потрібна перевірка','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                    $wpdb->update($table, array('status'=>'failed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>$needs_verify ? 'Зміни внесено, але фінальну перевірку після редагування не підтверджено.' : 'AI не повернув обов’язковий маркер UAPM_TASK_COMPLETE.','progress_note'=>'Потрібна перевірка','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 } else {
                     $wpdb->update($table, array('status'=>'completed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'progress_note'=>'Завершено: інструментів ' . $successful_tool_calls,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 }
