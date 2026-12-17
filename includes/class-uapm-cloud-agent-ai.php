@@ -1495,7 +1495,14 @@ final class UAPM_Cloud_Agent_AI {
                 if ($queued_operation) {
                     $child_id = absint($output['task_id']);
                     $child = UAPM_Cloud_Agent::mcp_get_task($child_id);
-                    if (!is_wp_error($child) && in_array($child['status'] ?? '', array('pending','processing','awaiting_approval'), true)) {
+                    if (!is_wp_error($child) && ($child['status'] ?? '') === 'awaiting_approval') {
+                        $state['approval_task_id'] = $child_id;
+                        $state['approval_call_id'] = $call_id;
+                        $wpdb->update($table, array('status'=>'awaiting_approval','state'=>wp_json_encode($state),'progress_note'=>'Очікує підтвердження дочірньої операції','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                        self::release_lease($lease_token);
+                        return;
+                    }
+                    if (is_wp_error($child) || in_array($child['status'] ?? '', array('pending','processing'), true)) {
                         $state['child_task_id'] = $child_id;
                         $state['child_call_id'] = $call_id;
                         $state['child_tool_name'] = $name;
