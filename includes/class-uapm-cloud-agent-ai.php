@@ -98,7 +98,7 @@ final class UAPM_Cloud_Agent_AI {
         return $token;
     }
 
-    /** Only the primary and explicitly selected fallback may receive prompts. */
+    /** Primary, explicitly selected fallback, then any other configured provider keys. */
     private static function provider_candidates($settings) {
         $catalog = self::provider_catalog();
         $candidates = array();
@@ -107,6 +107,12 @@ final class UAPM_Cloud_Agent_AI {
         $fallback = sanitize_key($settings['fallback_provider'] ?? '');
         if ($fallback && isset($catalog[$fallback]) && !in_array($fallback, $candidates, true)) {
             $candidates[] = $fallback;
+        }
+        foreach (array('gemini', 'groq', 'openrouter', 'openai') as $provider) {
+            if (isset($catalog[$provider]) && !in_array($provider, $candidates, true)
+                && self::provider_key($provider, $settings) !== '') {
+                $candidates[] = $provider;
+            }
         }
         return $candidates;
     }
@@ -1129,10 +1135,6 @@ final class UAPM_Cloud_Agent_AI {
         $s = self::settings();
         $daily_limit = absint($s['daily_token_limit'] ?? 500000);
         $daily_key = 'uapm_ai_daily_tokens_' . wp_date('Ymd');
-        $daily_used = absint(get_option($daily_key, 0));
-        if ($daily_limit > 0 && $daily_used >= $daily_limit) {
-            return new WP_Error('uapm_ai_budget', 'Досягнуто денного ліміту токенів (' . $daily_limit . '). Збільш ліміт у налаштуваннях UA Cloud Agent AI.');
-        }
 
         $tools = self::openai_tools();
         if (!$tools) {
@@ -1146,6 +1148,13 @@ final class UAPM_Cloud_Agent_AI {
         foreach ($candidates as $prov) {
             $key = self::provider_key($prov, $s);
             if ($key === '') { continue; }
+            $provider_daily_key = 'uapm_ai_daily_tokens_' . wp_date('Ymd') . '_' . $prov;
+            // Preserve the already-recorded legacy daily total as OpenAI usage on rollout.
+            $provider_daily_used = absint(get_option($provider_daily_key, $prov === 'openai' ? get_option($daily_key, 0) : 0));
+            if ($daily_limit > 0 && $provider_daily_used >= $daily_limit) {
+                $last_err = new WP_Error('uapm_ai_budget_' . $prov, $catalog[$prov]['label'] . ': денний ліміт ' . $daily_limit . ' токенів вичерпано; перевіряю резервного провайдера.');
+                continue;
+            }
             $model = sanitize_text_field((string) ($s['models'][$prov] ?? ($prov === 'openai' ? ($s['model'] ?? '') : '')));
             $default_model = $catalog[$prov]['default_model'];
             if ($model === '') { $model = $default_model; }
@@ -1384,6 +1393,8 @@ final class UAPM_Cloud_Agent_AI {
                 $state['usage']['estimated_cost_usd'] = round((float) ($state['usage']['estimated_cost_usd'] ?? 0) + $cost, 5);
                 $daily_key = 'uapm_ai_daily_tokens_' . wp_date('Ymd');
                 update_option($daily_key, absint(get_option($daily_key, 0)) + $tt, false);
+                $provider_daily_key = $daily_key . '_' . sanitize_key($call_res['provider']);
+                update_option($provider_daily_key, absint(get_option($provider_daily_key, 0)) + $tt, false);
             }
             $state['messages'][] = $message;
 
