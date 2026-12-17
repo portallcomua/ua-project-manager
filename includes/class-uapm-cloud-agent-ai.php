@@ -16,6 +16,7 @@ final class UAPM_Cloud_Agent_AI {
     public static function init() {
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 41);
         add_action('admin_post_uapm_cloud_agent_ai_save', array(__CLASS__, 'save_settings'));
+        add_action('admin_post_uapm_cloud_agent_ai_test_provider', array(__CLASS__, 'test_provider'));
         add_action('admin_post_uapm_cloud_agent_ai_submit', array(__CLASS__, 'submit_admin_task'));
         add_action('admin_post_uapm_cloud_agent_ai_retry', array(__CLASS__, 'retry_admin_task'));
         add_action('admin_post_uapm_cloud_agent_ai_approve', array(__CLASS__, 'approve_admin_task'));
@@ -116,6 +117,9 @@ final class UAPM_Cloud_Agent_AI {
                 'label' => 'OpenAI',
                 'endpoint' => 'https://api.openai.com/v1/chat/completions',
                 'default_model' => 'gpt-4.1-mini',
+                'models_url' => 'https://api.openai.com/v1/models',
+                'key_url' => 'https://platform.openai.com/api-keys',
+                'key_help' => 'Створи Secret API key у своєму OpenAI Project. Переконайся, що для проєкту доступний API та налаштований білінг.',
                 'in_per_1m' => 0.40,
                 'out_per_1m' => 1.60,
             ),
@@ -123,6 +127,9 @@ final class UAPM_Cloud_Agent_AI {
                 'label' => 'Google Gemini (OpenAI API)',
                 'endpoint' => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
                 'default_model' => 'gemini-2.5-flash',
+                'models_url' => 'https://generativelanguage.googleapis.com/v1beta/openai/models',
+                'key_url' => 'https://aistudio.google.com/app/apikey',
+                'key_help' => 'Створи API key у Google AI Studio. Перевір, що Gemini API доступний для вибраного Google-проєкту.',
                 'in_per_1m' => 0.15,
                 'out_per_1m' => 0.60,
             ),
@@ -130,6 +137,9 @@ final class UAPM_Cloud_Agent_AI {
                 'label' => 'Groq',
                 'endpoint' => 'https://api.groq.com/openai/v1/chat/completions',
                 'default_model' => 'llama-3.3-70b-versatile',
+                'models_url' => 'https://api.groq.com/openai/v1/models',
+                'key_url' => 'https://console.groq.com/keys',
+                'key_help' => 'Створи API key у Groq Console. Переконайся, що акаунт має доступ до потрібної моделі та достатній ліміт.',
                 'in_per_1m' => 0.59,
                 'out_per_1m' => 0.79,
             ),
@@ -137,6 +147,9 @@ final class UAPM_Cloud_Agent_AI {
                 'label' => 'OpenRouter',
                 'endpoint' => 'https://openrouter.ai/api/v1/chat/completions',
                 'default_model' => 'openai/gpt-4.1-mini',
+                'models_url' => 'https://openrouter.ai/api/v1/models',
+                'key_url' => 'https://openrouter.ai/keys',
+                'key_help' => 'Створи ключ OpenRouter. Доступність і ціна моделей залежать від вибраного маршруту та балансу акаунта.',
                 'in_per_1m' => 0.40,
                 'out_per_1m' => 1.60,
             ),
@@ -281,6 +294,8 @@ final class UAPM_Cloud_Agent_AI {
         $fallback_provider = sanitize_key($s['fallback_provider'] ?? '');
         if ($fallback_provider && !isset($catalog[$fallback_provider])) { $fallback_provider = ''; }
         $configured = self::has_any_provider_configured($s);
+        $provider_test_result = !empty($_GET['provider_test']) ? get_transient('uapm_cloud_agent_ai_provider_test_' . get_current_user_id()) : false;
+        if (!empty($_GET['provider_test'])) { delete_transient('uapm_cloud_agent_ai_provider_test_' . get_current_user_id()); }
         $policy = self::autonomy_policy($s);
         $heartbeat = get_option(self::HEARTBEAT_OPTION, array());
         $sites = class_exists('UAPM_Cloud_Agent') ? UAPM_Cloud_Agent::mcp_sites() : array('sites' => array());
@@ -324,6 +339,7 @@ final class UAPM_Cloud_Agent_AI {
             <?php if (!empty($_GET['saved'])) : ?><div class="notice notice-success"><p>Налаштування збережено.</p></div><?php endif; ?>
             <?php if (!empty($_GET['queued'])) : ?><div class="notice notice-success"><p>Завдання додано до серверної черги.</p></div><?php endif; ?>
             <?php if (!empty($_GET['processed'])) : ?><div class="notice notice-success"><p>Цикл воркера виконано.</p></div><?php endif; ?>
+            <?php if (is_array($provider_test_result) && !empty($provider_test_result['message'])) : ?><div class="notice <?php echo ($provider_test_result['status'] ?? '') === 'ok' ? 'notice-success' : 'notice-error'; ?>"><p><strong><?php echo ($provider_test_result['status'] ?? '') === 'ok' ? '✓ API перевірено' : '✕ Помилка перевірки API'; ?></strong> — <?php echo esc_html(($provider_test_result['provider'] ?? '') . ': ' . $provider_test_result['message']); ?><?php if (!empty($provider_test_result['tested_at'])) : ?><br><small>Перевірено: <?php echo esc_html($provider_test_result['tested_at']); ?></small><?php endif; ?></p></div><?php endif; ?>
 
             <div class="uapm-panel" style="padding:18px 20px;margin:18px 0">
                 <h2>Стан серверного воркера та Cron (24/7 без ПК)</h2>
@@ -355,6 +371,7 @@ final class UAPM_Cloud_Agent_AI {
                 <h2>AI-провайдери, автономність і зовнішній браузер</h2>
                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <?php wp_nonce_field('uapm_cloud_agent_ai_save'); ?>
+                    <?php wp_nonce_field('uapm_cloud_agent_ai_test_provider', 'uapm_cloud_agent_ai_test_nonce'); ?>
                     <input type="hidden" name="action" value="uapm_cloud_agent_ai_save">
                     <div class="uapm-ai-grid">
                         <div>
@@ -389,6 +406,12 @@ final class UAPM_Cloud_Agent_AI {
                                     <strong><?php echo esc_html($pv['label']); ?></strong> — <?php echo $has_k ? '<span style="color:#00a32a">ключ збережено</span>' : '<span style="color:#8c8f94">ключ не задано</span>'; ?><br>
                                     <input type="password" name="keys[<?php echo esc_attr($pk); ?>]" class="regular-text" autocomplete="new-password" placeholder="<?php echo $has_k ? 'Ключ збережено (залиш порожнім, щоб не змінювати)' : 'Встав API-ключ для ' . esc_attr($pv['label']); ?>" style="margin-top:6px"><br>
                                     <input type="text" name="models[<?php echo esc_attr($pk); ?>]" class="regular-text" value="<?php echo esc_attr($saved_model ?: $pv['default_model']); ?>" placeholder="<?php echo esc_attr($pv['default_model']); ?>" style="margin-top:6px"><br>
+                                    <p style="margin:8px 0 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                                        <a href="<?php echo esc_url($pv['key_url']); ?>" target="_blank" rel="noopener noreferrer">Де отримати API key ↗</a>
+                                        <button type="submit" class="button button-secondary" name="action" value="uapm_cloud_agent_ai_test_provider" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post" <?php disabled(!$has_k); ?>>Перевірити API</button>
+                                        <input type="hidden" name="test_provider" value="<?php echo esc_attr($pk); ?>">
+                                    </p>
+                                    <details style="margin:4px 0 8px"><summary style="cursor:pointer;display:inline-flex;align-items:center;gap:6px"><span style="display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;border:1px solid #8c8f94;border-radius:50%;font-size:12px;font-weight:700">?</span> Підказка щодо ключа</summary><p style="margin:6px 0 0;color:#646970"><?php echo esc_html($pv['key_help']); ?> Спочатку збережи ключ, потім натисни «Перевірити API».</p></details>
                                     <label style="font-size:12px"><input type="checkbox" name="clear_keys[]" value="<?php echo esc_attr($pk); ?>"> Очистити ключ <?php echo esc_html($pv['label']); ?></label>
                                 </p>
                             <?php endforeach; ?>
@@ -497,6 +520,62 @@ final class UAPM_Cloud_Agent_AI {
         return $labels[$status] ?? $status;
     }
 
+    public static function test_provider() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
+        check_admin_referer('uapm_cloud_agent_ai_test_provider', 'uapm_cloud_agent_ai_test_nonce');
+
+        $provider = sanitize_key(wp_unslash($_POST['test_provider'] ?? ''));
+        $catalog = self::provider_catalog();
+        $message = '';
+        $status = 'error';
+        if (!isset($catalog[$provider])) {
+            $message = 'Невідомий AI-провайдер.';
+        } else {
+            $settings = self::settings();
+            $api_key = self::provider_key($provider, $settings);
+            if ($api_key === '') {
+                $message = 'Збережений API-ключ не знайдено. Введи ключ і спочатку натисни «Зберегти налаштування AI».';
+            } else {
+                $response = wp_remote_get($catalog[$provider]['models_url'], array(
+                    'timeout' => 20,
+                    'redirection' => 1,
+                    'headers' => array(
+                        'Authorization' => 'Bearer ' . $api_key,
+                        'Accept' => 'application/json',
+                    ),
+                ));
+                if (is_wp_error($response)) {
+                    $message = 'Не вдалося з’єднатися з провайдером: ' . $response->get_error_message();
+                } else {
+                    $http = (int) wp_remote_retrieve_response_code($response);
+                    if ($http >= 200 && $http < 300) {
+                        $status = 'ok';
+                        $message = 'Провайдер прийняв ключ і відповідає на API-запит. Генерація тестового тексту не запускалася.';
+                    } elseif ($http === 401) {
+                        $message = 'Ключ відхилено (401). Перевір його або створи новий на сторінці провайдера.';
+                    } elseif ($http === 403) {
+                        $message = 'Доступ заборонено (403). Перевір права ключа, доступ до API та стан акаунта.';
+                    } elseif ($http === 429) {
+                        $message = 'Провайдер повернув ліміт запитів (429). Перевір квоти, баланс або обмеження акаунта.';
+                    } else {
+                        $payload = json_decode(wp_remote_retrieve_body($response), true);
+                        $detail = is_array($payload) && !empty($payload['error']['message']) ? sanitize_text_field($payload['error']['message']) : 'HTTP ' . $http;
+                        $message = 'Провайдер не підтвердив підключення: ' . $detail;
+                    }
+                }
+            }
+        }
+
+        set_transient('uapm_cloud_agent_ai_provider_test_' . get_current_user_id(), array(
+            'provider' => isset($catalog[$provider]) ? $catalog[$provider]['label'] : $provider,
+            'status' => $status,
+            'message' => $message,
+            'tested_at' => current_time('mysql'),
+        ), 120);
+        wp_safe_redirect(add_query_arg('provider_test', '1', admin_url('admin.php?page=uapm-cloud-agent-ai')) . '#uapm-ai-provider');
+        exit;
+    }
+
     public static function save_settings() {
         if (!current_user_can('manage_options')) { wp_die('Forbidden', 403); }
         check_admin_referer('uapm_cloud_agent_ai_save');
@@ -570,7 +649,7 @@ final class UAPM_Cloud_Agent_AI {
         }
         if (!$known) { return new WP_Error('uapm_ai_site', 'Вибраний сайт не зареєстрований у Cloud Agent.'); }
         $now = current_time('mysql');
-        $system_prompt = 'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй завдання користувача покроково до реального підтвердженого результату на вибраному сайті. Доступні інструменти включають читання/запис контенту, REST discovery/read/write (включно з wp/v2/settings, wp/v2/navigation, wp/v2/templates, wp/v2/global-styles), аудит сторінок та SEO/адаптивності (wordpress_site_audit), перевірку браузером (wordpress_browser_check), Additional CSS (wordpress_custom_css_get/set), безпечне редагування файлів у wp-content/ з автоматичним приватним бекапом і відкатом (wordpress_file_list/read/write/rollback), GitHub та розсилки. Спочатку збери факти потрібними read-інструментами. Після будь-якої зміни обов’язково перевір саме змінений об’єкт відповідним read-інструментом: файл — wordpress_file_read з тим самим шляхом; CSS — wordpress_custom_css_get; REST — wordpress_rest_read з тим самим шляхом; контент — wordpress_get_content для того самого ID або wordpress_site_audit; синхронізація — uapm_snapshot; розсилка — uapm_mailings_progress; GitHub — github_get для того самого шляху. Перевірка іншого об’єкта не підтверджує зміну. PHP-файли завжди змінюй лише після явного підтвердження адміністратора, незалежно від політики автономності. Не обходь блокування PHP-запису через REST або інші інструменти. Не вигадуй дані чи виконані дії. Видалення, зміна статусу плагінів, запуск масових розсилок, GitHub-запис і небезпечні операції можуть вимагати підтвердження адміністратора. Ніколи не розкривай паролі чи токени. Лише коли ВСІ вимоги виконані та підтверджені після фінальної зміни, заверши звіт українською й додай UAPM_TASK_COMPLETE окремим останнім рядком.';
+        $system_prompt = 'Ти — автономний WordPress-адміністратор UA Cloud Agent. Загальне правило інтерфейсу: кожне поле для API key, access token або іншого зовнішнього секрету обов’язково має містити пряме посилання на офіційну сторінку отримання/створення ключа, окрему кнопку перевірки з’єднання саме цим збереженим ключем і коротку контекстну підказку, що відкривається натисканням на значок «?». Перевірка повинна показувати зрозумілий успішний або помилковий результат із причиною; не показуй і не записуй сам секрет у повідомлення чи журнали. Це правило застосовуй до всіх нових і змінюваних сторінок налаштувань та інтеграцій. Виконуй завдання користувача покроково до реального підтвердженого результату на вибраному сайті. Доступні інструменти включають читання/запис контенту, REST discovery/read/write (включно з wp/v2/settings, wp/v2/navigation, wp/v2/templates, wp/v2/global-styles), аудит сторінок та SEO/адаптивності (wordpress_site_audit), перевірку браузером (wordpress_browser_check), Additional CSS (wordpress_custom_css_get/set), безпечне редагування файлів у wp-content/ з автоматичним приватним бекапом і відкатом (wordpress_file_list/read/write/rollback), GitHub та розсилки. Спочатку збери факти потрібними read-інструментами. Після будь-якої зміни обов’язково перевір саме змінений об’єкт відповідним read-інструментом: файл — wordpress_file_read з тим самим шляхом; CSS — wordpress_custom_css_get; REST — wordpress_rest_read з тим самим шляхом; контент — wordpress_get_content для того самого ID або wordpress_site_audit; синхронізація — uapm_snapshot; розсилка — uapm_mailings_progress; GitHub — github_get для того самого шляху. Перевірка іншого об’єкта не підтверджує зміну. PHP-файли завжди змінюй лише після явного підтвердження адміністратора, незалежно від політики автономності. Не обходь блокування PHP-запису через REST або інші інструменти. Не вигадуй дані чи виконані дії. Видалення, зміна статусу плагінів, запуск масових розсилок, GitHub-запис і небезпечні операції можуть вимагати підтвердження адміністратора. Ніколи не розкривай паролі чи токени. Лише коли ВСІ вимоги виконані та підтверджені після фінальної зміни, заверши звіт українською й додай UAPM_TASK_COMPLETE окремим останнім рядком.';
         $ok = $wpdb->insert(self::table(), array(
             'user_id'=>$task_user_id, 'progress_note'=>'Завдання додано до черги',
             'prompt'=>$prompt, 'client_uuid'=>$client_uuid, 'site_id'=>$site_id, 'status'=>'pending',
