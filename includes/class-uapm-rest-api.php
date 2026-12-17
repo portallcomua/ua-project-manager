@@ -19,7 +19,7 @@ final class UAPM_REST_API {
         add_filter('rest_pre_serve_request', array(__CLASS__, 'mobile_cors_headers'), 15, 4);
         add_filter('determine_current_user', array(__CLASS__, 'restore_basic_auth_headers'), 5);
         add_action('uapm_cmsfc_cron_step', array(__CLASS__, 'process_mailing_cron'), 10, 1);
-        add_action('admin_footer', array(__CLASS__, 'render_mailings_admin_progress'));
+        // Mobile campaign monitor removed from admin footer; progress stays with the mailing form.
     }
 
     public static function restore_basic_auth_headers($user_id) {
