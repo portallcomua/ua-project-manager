@@ -30,6 +30,7 @@ if (!class_exists('UAPM_Settings')) {
                 'public_contact_email' => get_option('admin_email'),
                 'public_contact_phone' => '',
                 'public_contact_url' => 'https://uaserver.pp.ua/',
+                'mail_custom_from_enabled' => 0,
                 'mail_from_email' => 'support@uaserver.pp.ua',
                 'mail_from_name' => 'UAServer',
                 'mail_reply_to' => 'support@uaserver.pp.ua',
@@ -146,6 +147,7 @@ if (!class_exists('UAPM_Settings')) {
             $output['public_contact_email'] = isset($input['public_contact_email']) ? sanitize_email($input['public_contact_email']) : $defaults['public_contact_email'];
             $output['public_contact_phone'] = isset($input['public_contact_phone']) ? sanitize_text_field($input['public_contact_phone']) : '';
             $output['public_contact_url'] = isset($input['public_contact_url']) ? esc_url_raw($input['public_contact_url']) : $defaults['public_contact_url'];
+            $output['mail_custom_from_enabled'] = !empty($input['mail_custom_from_enabled']) ? 1 : 0;
             $output['mail_from_email'] = isset($input['mail_from_email']) ? sanitize_email($input['mail_from_email']) : $defaults['mail_from_email'];
             if (!is_email($output['mail_from_email'])) $output['mail_from_email'] = $defaults['mail_from_email'];
             $output['mail_from_name'] = isset($input['mail_from_name']) ? sanitize_text_field($input['mail_from_name']) : $defaults['mail_from_name'];
@@ -262,6 +264,21 @@ if (!class_exists('UAPM_Settings')) {
             $settings = self::get_all();
             $name = sanitize_text_field($settings['mail_from_name'] ?? '');
             return $name !== '' ? $name : $original;
+        }
+
+        public static function campaign_mail_headers($is_html = true) {
+            $headers = array('Content-Type: ' . ($is_html ? 'text/html' : 'text/plain') . '; charset=UTF-8');
+            $settings = self::get_all();
+            if (empty($settings['mail_custom_from_enabled'])) {
+                return $headers;
+            }
+            $from = sanitize_email($settings['mail_from_email'] ?? '');
+            if (!is_email($from)) {
+                return $headers;
+            }
+            $name = trim(str_replace(array('<', '>', "\\r", "\\n"), '', (string) ($settings['mail_from_name'] ?? '')));
+            $headers[] = $name !== '' ? 'From: ' . $name . ' <' . $from . '>' : 'From: ' . $from;
+            return $headers;
         }
 
         public static function mail_headers($is_html = true) {
@@ -490,7 +507,8 @@ if (!class_exists('UAPM_Settings')) {
                         <?php if (is_array($mail_test_result) && !empty($mail_test_result['message'])): ?>
                             <div class="notice inline <?php echo $mail_test_result['status'] === 'ok' ? 'notice-success' : 'notice-error'; ?>"><p><strong><?php echo $mail_test_result['status'] === 'ok' ? '✓ Тест виконано' : '✕ Помилка тесту'; ?></strong> — <?php echo esc_html($mail_test_result['message']); ?></p></div>
                         <?php endif; ?>
-                        <div class="uapm-settings-row"><div class="uapm-settings-label">Email відправника</div><div class="uapm-settings-field"><input type="email" required name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_from_email]" value="<?php echo esc_attr($settings['mail_from_email']); ?>"><p class="description">Наприклад support@uaserver.pp.ua</p></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Власний відправник кампаній</div><div class="uapm-settings-field"><label><input type="checkbox" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_custom_from_enabled]" value="1" <?php checked(!empty($settings['mail_custom_from_enabled'])); ?>> Використовувати задані нижче ім’я та email лише для масових розсилок</label><p class="description">Якщо вимкнено, відправника визначає WordPress або SMTP — рекомендований режим.</p></div></div>
+                        <div class="uapm-settings-row"><div class="uapm-settings-label">Email відправника</div><div class="uapm-settings-field"><input type="email" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_from_email]" value="<?php echo esc_attr($settings['mail_from_email']); ?>"><p class="description">Вкажіть лише якщо увімкнули власного відправника і ця адреса дозволена вашим SMTP.</p></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Ім'я відправника</div><div class="uapm-settings-field"><input type="text" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_from_name]" value="<?php echo esc_attr($settings['mail_from_name']); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Reply-To</div><div class="uapm-settings-field"><input type="email" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_reply_to]" value="<?php echo esc_attr($settings['mail_reply_to']); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Інтервал між листами (сек.)</div><div class="uapm-settings-field"><input type="number" min="10" max="30" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_interval_seconds]" value="<?php echo esc_attr($settings['mail_interval_seconds']); ?>"></div></div>
