@@ -1101,20 +1101,21 @@ final class UAPM_Cloud_Agent_AI {
     private static function is_verify_tool($name) {
         return in_array($name, array(
             'wordpress_site_audit','wordpress_browser_check','wordpress_get_content',
-            'wordpress_file_read','wordpress_custom_css_get','wordpress_rest_read','uapm_snapshot','uapm_mailings_progress'
+            'wordpress_file_read','wordpress_custom_css_get','wordpress_rest_read','wordpress_list_content','wordpress_list_plugins','github_read','uapm_snapshot','uapm_mailings_progress'
         ), true);
     }
 
     /** Return the read operation required to verify a successful mutation. */
-    private static function verification_requirement($name, $arguments = array()) {
+    private static function verification_requirement($name, $arguments = array(), $output = array()) {
         $arguments = is_array($arguments) ? $arguments : array();
-        $path = sanitize_text_field((string) ($arguments['path'] ?? $arguments['file_path'] ?? ''));
-        $post_id = absint($arguments['post_id'] ?? $arguments['id'] ?? 0);
+        $output = is_array($output) ? $output : array();
+        $path = trim((string) ($arguments['path'] ?? $arguments['file_path'] ?? ($output['path'] ?? '')));
+        $post_id = absint($arguments['post_id'] ?? $arguments['id'] ?? ($output['id'] ?? ($output['post_id'] ?? 0)));
 
         switch ($name) {
             case 'wordpress_file_write':
             case 'wordpress_file_rollback':
-                return array('tool' => 'wordpress_file_read', 'key' => 'path', 'value' => $path);
+                return $path !== '' ? array('tool' => 'wordpress_file_read', 'key' => 'path', 'value' => $path) : array('tool' => 'wordpress_file_read');
             case 'wordpress_custom_css_set':
                 return array('tool' => 'wordpress_custom_css_get');
             case 'wordpress_rest_write':
@@ -1124,15 +1125,17 @@ final class UAPM_Cloud_Agent_AI {
             case 'uapm_mailings_launch':
                 return array('tool' => 'uapm_mailings_progress');
             case 'github_write':
-                return array('tool' => 'github_get', 'key' => 'path', 'value' => $path);
+                return array('tool' => 'github_read', 'key' => 'path', 'value' => $path);
             case 'wordpress_create_content':
-            case 'wordpress_update_content':
                 return $post_id
-                    ? array('tool' => 'wordpress_get_content', 'key' => 'post_id', 'value' => (string) $post_id)
-                    : array('tool' => 'wordpress_site_audit');
+                    ? array('tool' => 'wordpress_get_content', 'key' => 'id', 'value' => (string) $post_id)
+                    : array('tool' => 'wordpress_list_content', 'key' => 'type', 'value' => (($arguments['type'] ?? 'post') === 'page' ? 'pages' : 'posts'));
+            case 'wordpress_update_content':
+                return array('tool' => 'wordpress_get_content', 'key' => 'id', 'value' => (string) $post_id);
             case 'wordpress_delete_content':
+                return array('tool' => 'wordpress_list_content', 'key' => 'type', 'value' => (($arguments['type'] ?? 'post') === 'page' ? 'pages' : 'posts'));
             case 'wordpress_set_plugin_status':
-                return array('tool' => 'wordpress_site_audit');
+                return array('tool' => 'wordpress_list_plugins');
         }
 
         return array('tool' => 'wordpress_site_audit');
@@ -1217,13 +1220,16 @@ final class UAPM_Cloud_Agent_AI {
     public static function process_queue() {
         $lease_token = self::acquire_lease(75);
         if (!$lease_token) { return; }
+        global $wpdb;
+        $row = null;
+        $state = array();
+        try {
         self::record_heartbeat('tick');
         @set_time_limit(120);
         if (function_exists('ignore_user_abort')) { @ignore_user_abort(true); }
         $started = microtime(true);
         $deadline = $started + 40;
         $max_rounds = 15;
-        global $wpdb;
         $table = self::table();
         $stale_before = wp_date('Y-m-d H:i:s', time() - 600);
         $wpdb->query($wpdb->prepare("UPDATE {$table} SET status='pending',progress_note='Відновлено після переривання',updated_at=%s WHERE status='processing' AND updated_at < %s", current_time('mysql'), $stale_before));
@@ -1375,7 +1381,7 @@ final class UAPM_Cloud_Agent_AI {
                         if (!isset($state['pending_verifications']) || !is_array($state['pending_verifications'])) {
                             $state['pending_verifications'] = array();
                         }
-                        $state['pending_verifications'][] = self::verification_requirement($name, $args);
+                        $state['pending_verifications'][] = self::verification_requirement($name, $args, $output);
                         if (is_array($output) && !empty($output['backup'])) {
                             $state['backups'][] = $output['backup'];
                         }
@@ -1406,6 +1412,19 @@ final class UAPM_Cloud_Agent_AI {
         wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
         self::release_lease($lease_token);
         self::dispatch_worker_async();
+        } catch (Throwable $exception) {
+            if (is_object($row) && !empty($row->id)) {
+                $wpdb->update($table, array(
+                    'status' => 'failed',
+                    'error' => sanitize_textarea_field('Неочікувана помилка воркера: ' . $exception->getMessage() . '. Перевір фактичний стан сайту перед повторним запуском, щоб не дублювати зміни.'),
+                    'progress_note' => 'Потрібна перевірка після збою',
+                    'updated_at' => current_time('mysql'),
+                ), array('id' => (int) $row->id));
+            }
+            self::record_heartbeat('Помилка воркера: ' . $exception->getMessage());
+        } finally {
+            self::release_lease($lease_token);
+        }
     }
 }
 UAPM_Cloud_Agent_AI::init();

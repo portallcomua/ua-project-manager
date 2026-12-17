@@ -112,6 +112,13 @@ $legacy_agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uap
 check(strpos($legacy_agent_source, 'catch (Throwable $exception)') !== false, 'legacy Cloud Agent catches executor exceptions');
 check(strpos($legacy_agent_source, "delete_transient('uapm_cloud_agent_worker_lock')") !== false, 'legacy Cloud Agent releases its worker lock in finally');
 
+$github_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('github_write', array('path'=>'repos/portallcomua/demo/contents/readme.md')));
+check(($github_requirement['tool'] ?? '') === 'github_read', 'GitHub writes are verified through the supported GitHub read tool');
+check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($github_requirement, 'github_read', array('path'=>'repos/portallcomua/demo/contents/readme.md'))) === true, 'GitHub verification must read the same path');
+$plugin_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('wordpress_set_plugin_status', array('plugin'=>'example/plugin.php')));
+check(($plugin_requirement['tool'] ?? '') === 'wordpress_list_plugins', 'plugin status changes require plugin inventory readback');
+$delete_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('wordpress_delete_content', array('type'=>'page','id'=>42)));
+check(($delete_requirement['tool'] ?? '') === 'wordpress_list_content' && ($delete_requirement['value'] ?? '') === 'pages', 'content deletion requires listing the matching content type');
 $cron_token = invoke_private('UAPM_Cloud_Agent_AI', 'get_cron_token', array(true));
 check(is_string($cron_token) && strlen($cron_token) >= 40, 'persistent Cron token is generated');
 $stored_token = invoke_private('UAPM_Cloud_Agent_AI', 'get_cron_token', array(false));
