@@ -400,7 +400,7 @@ final class UAPM_Cloud_Agent_AI {
                                 <option value="full_autonomous" <?php selected($policy, 'full_autonomous'); ?>>Повна автономність дозволених дій (PHP і критичні операції все одно потребують підтвердження)</option>
                                 <option value="strict_approval" <?php selected($policy, 'strict_approval'); ?>>Суворе підтвердження (пауза перед кожною зміною)</option>
                             </select></p>
-                            <p><label for="uapm-ai-daily-limit"><strong>Денний ліміт токенів (0 = без ліміту)</strong></label><br>
+                            <p><label for="uapm-ai-daily-limit"><strong>Денний ліміт токенів на кожного провайдера (0 = без ліміту)</strong></label><br>
                             <input id="uapm-ai-daily-limit" type="number" min="0" step="10000" name="daily_token_limit" class="regular-text" value="<?php echo esc_attr((string) ($s['daily_token_limit'] ?? 500000)); ?>"></p>
                         </div>
                         <div>
