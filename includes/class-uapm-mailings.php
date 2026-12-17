@@ -784,7 +784,7 @@ class UAPM_Mailings {
         if ($mailings) {
             foreach ($mailings as $mailing) {
                 echo '<tr>';
-                echo '<td>' . esc_html($mailing->name) . '</td>';
+                echo '<td><button type="button" class="button-link uapm-mailing-report-toggle" data-mailing-id="' . absint($mailing->id) . '"><strong>' . esc_html($mailing->name) . '</strong></button></td>';
                 echo '<td>' . esc_html($mailing->subject) . '</td>';
                 echo '<td data-uapm-mailing-status="' . esc_attr($mailing->status) . '">' . esc_html($mailing->status) . '</td>';
                 echo '<td>' . absint($mailing->recipient_count) . '</td>';
@@ -880,10 +880,13 @@ class UAPM_Mailings {
                 echo '<td>' . esc_html($mailing->status) . '</td>';
                 echo '<td>' . esc_html($date) . '</td>';
                 echo '</tr>';
+                echo '<tr class="uapm-mailing-report-details" data-report-row="' . absint($mailing->id) . '" style="display:none"><td colspan="8"><div class="uapm-mailing-report-content">Завантаження…</div><p><a class="button button-secondary" href="' . esc_url(add_query_arg(array('page' => 'uapm-mailings', 'repeat_id' => absint($mailing->id)), admin_url('admin.php'))) . '">Повторити розсилку</a></p></td></tr>';
             }
         } else {
             echo '<tr><td colspan="8">Розсилок поки немає.</td></tr>';
         }
-        echo '</tbody></table></div></div>';
+        echo '</tbody></table></div>';
+        echo '<script>(function(){var nonce=' . wp_json_encode(wp_create_nonce('uapm_mailing_report')) . ';document.querySelectorAll(".uapm-mailing-report-toggle").forEach(function(btn){btn.addEventListener("click",function(){var id=btn.getAttribute("data-mailing-id"),row=document.querySelector("[data-report-row=\\\""+id+"\\\"]");if(!row)return;if(row.style.display!=="none"){row.style.display="none";return;}row.style.display="";var box=row.querySelector(".uapm-mailing-report-content");if(box.getAttribute("data-loaded")==="1")return;var x=new XMLHttpRequest();x.open("POST",ajaxurl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");x.onload=function(){var r;try{r=JSON.parse(x.responseText)}catch(e){box.textContent="Помилка завантаження звіту";return;}if(!r.success){box.textContent=(r.data&&r.data.message)||"Помилка";return;}var d=r.data,results={};(d.results||[]).forEach(function(item){results[String(item.email).toLowerCase()]=item;});var list=document.createElement("ul");(d.recipients||[]).forEach(function(email){var item=results[String(email).toLowerCase()]||{},li=document.createElement("li");li.textContent=email+" — "+(item.ok?"Успішно":"Не відправлено")+(item.message?" ("+item.message+")":"");list.appendChild(li);});box.innerHTML="";box.appendChild(list);box.setAttribute("data-loaded","1");};x.onerror=function(){box.textContent="Мережева помилка";};x.send("action=uapm_get_mailing_report&nonce="+encodeURIComponent(nonce)+"&mailing_id="+encodeURIComponent(id));});});})();</script>';
+        echo '</div></div>';
     }
 }
