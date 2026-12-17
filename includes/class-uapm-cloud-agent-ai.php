@@ -127,7 +127,7 @@ final class UAPM_Cloud_Agent_AI {
                 'label' => 'Google Gemini (OpenAI API)',
                 'endpoint' => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
                 'default_model' => 'gemini-2.5-flash',
-                'models_url' => 'https://generativelanguage.googleapis.com/v1beta/openai/models',
+                'models_url' => 'https://generativelanguage.googleapis.com/v1beta/models',
                 'key_url' => 'https://aistudio.google.com/app/apikey',
                 'key_help' => 'Створи API key у Google AI Studio. Перевір, що Gemini API доступний для вибраного Google-проєкту.',
                 'in_per_1m' => 0.15,
@@ -368,7 +368,7 @@ final class UAPM_Cloud_Agent_AI {
             </div>
 
             <div class="uapm-panel" style="padding:20px;margin:18px 0">
-                <h2>AI-провайдери, автономність і зовнішній браузер</h2>
+                <h2 id="uapm-ai-provider">AI-провайдери, автономність і зовнішній браузер</h2>
                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <?php wp_nonce_field('uapm_cloud_agent_ai_save'); ?>
                     <?php wp_nonce_field('uapm_cloud_agent_ai_test_provider', 'uapm_cloud_agent_ai_test_nonce'); ?>
@@ -398,6 +398,7 @@ final class UAPM_Cloud_Agent_AI {
                             <input id="uapm-ai-daily-limit" type="number" min="0" step="10000" name="daily_token_limit" class="regular-text" value="<?php echo esc_attr((string) ($s['daily_token_limit'] ?? 500000)); ?>"></p>
                         </div>
                         <div>
+                            <input type="hidden" id="uapm-ai-test-provider" name="test_provider" value="">
                             <?php foreach ($catalog as $pk => $pv) :
                                 $has_k = self::provider_key($pk, $s) !== '';
                                 $saved_model = (string) ($s['models'][$pk] ?? ($pk === 'openai' ? ($s['model'] ?? '') : ''));
@@ -408,8 +409,7 @@ final class UAPM_Cloud_Agent_AI {
                                     <input type="text" name="models[<?php echo esc_attr($pk); ?>]" class="regular-text" value="<?php echo esc_attr($saved_model ?: $pv['default_model']); ?>" placeholder="<?php echo esc_attr($pv['default_model']); ?>" style="margin-top:6px"><br>
                                     <p style="margin:8px 0 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
                                         <a href="<?php echo esc_url($pv['key_url']); ?>" target="_blank" rel="noopener noreferrer">Де отримати API key ↗</a>
-                                        <button type="submit" class="button button-secondary" name="action" value="uapm_cloud_agent_ai_test_provider" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post" <?php disabled(!$has_k); ?>>Перевірити API</button>
-                                        <input type="hidden" name="test_provider" value="<?php echo esc_attr($pk); ?>">
+                                        <button type="submit" class="button button-secondary" name="action" value="uapm_cloud_agent_ai_test_provider" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post" onclick="document.getElementById('uapm-ai-test-provider').value='<?php echo esc_js($pk); ?>'" <?php disabled(!$has_k); ?>>Перевірити API</button>
                                     </p>
                                     <details style="margin:4px 0 8px"><summary style="cursor:pointer;display:inline-flex;align-items:center;gap:6px"><span style="display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;border:1px solid #8c8f94;border-radius:50%;font-size:12px;font-weight:700">?</span> Підказка щодо ключа</summary><p style="margin:6px 0 0;color:#646970"><?php echo esc_html($pv['key_help']); ?> Спочатку збережи ключ, потім натисни «Перевірити API».</p></details>
                                     <label style="font-size:12px"><input type="checkbox" name="clear_keys[]" value="<?php echo esc_attr($pk); ?>"> Очистити ключ <?php echo esc_html($pv['label']); ?></label>
@@ -539,7 +539,10 @@ final class UAPM_Cloud_Agent_AI {
                 $response = wp_remote_get($catalog[$provider]['models_url'], array(
                     'timeout' => 20,
                     'redirection' => 1,
-                    'headers' => array(
+                    'headers' => $provider === 'gemini' ? array(
+                        'x-goog-api-key' => $api_key,
+                        'Accept' => 'application/json',
+                    ) : array(
                         'Authorization' => 'Bearer ' . $api_key,
                         'Accept' => 'application/json',
                     ),
