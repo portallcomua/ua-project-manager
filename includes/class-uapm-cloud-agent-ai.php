@@ -1358,6 +1358,42 @@ final class UAPM_Cloud_Agent_AI {
             self::release_lease($lease_token);
             return;
         }
+        if (!empty($state['child_task_id'])) {
+            $child = UAPM_Cloud_Agent::mcp_get_task(absint($state['child_task_id']));
+            if (is_wp_error($child)) {
+                $wpdb->update($table, array('status'=>'pending','progress_note'=>'Повторна перевірка дочірнього завдання','error'=>$child->get_error_message(),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
+                self::release_lease($lease_token);
+                self::dispatch_worker_async();
+                return;
+            }
+            if (in_array($child['status'] ?? '', array('pending','processing','awaiting_approval'), true)) {
+                $wpdb->update($table, array('status'=>'pending','progress_note'=>'Очікування дочірнього завдання #' . absint($state['child_task_id']),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
+                self::release_lease($lease_token);
+                self::dispatch_worker_async();
+                return;
+            }
+            $child_ok = ($child['status'] ?? '') === 'completed' && empty($child['error']);
+            $tool_output = $child_ok ? ($child['result'] ?? array()) : array('error'=>!empty($child['error']) ? $child['error'] : 'Дочірнє завдання завершилося зі статусом ' . sanitize_key($child['status'] ?? 'unknown'));
+            $child_name = sanitize_key($state['child_tool_name'] ?? '');
+            $child_args = is_array($state['child_tool_args'] ?? null) ? $state['child_tool_args'] : array();
+            if ($child_ok) {
+                $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
+                if (self::is_mutating_tool($child_name)) {
+                    $state['mutated'] = true;
+                    $state['verified_after_edit'] = false;
+                    if (!isset($state['pending_verifications']) || !is_array($state['pending_verifications'])) { $state['pending_verifications'] = array(); }
+                    $state['pending_verifications'][] = self::verification_requirement($child_name, $child_args, $tool_output);
+                    if (is_array($tool_output) && !empty($tool_output['backup'])) { $state['backups'][] = $tool_output['backup']; }
+                }
+            } else {
+                $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
+            }
+            $state['messages'][] = array('role'=>'tool','tool_call_id'=>(string)($state['child_call_id'] ?? ''),'content'=>wp_json_encode(self::redact_log_value($tool_output), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            unset($state['child_task_id'], $state['child_call_id'], $state['child_tool_name'], $state['child_tool_args']);
+            $wpdb->update($table, array('state'=>wp_json_encode($state),'progress_note'=>$child_ok ? 'Дочірнє завдання завершено; продовжую AI-цикл' : 'Дочірнє завдання завершилося помилкою','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+        }
         $catalog = self::provider_catalog();
         $round = 0;
         while ($round < $max_rounds && microtime(true) < $deadline) {
@@ -1451,15 +1487,28 @@ final class UAPM_Cloud_Agent_AI {
                 }
                 $queued_operation = is_array($output) && !empty($output['task_id']) && !in_array($name, array('uapm_task_status','uapm_task_list'), true);
                 if ($queued_operation) {
-                    $output = UAPM_Cloud_Agent::mcp_get_task(absint($output['task_id']));
-                    if (is_wp_error($output)) { $output = array('error'=>$output->get_error_message()); }
+                    $child_id = absint($output['task_id']);
+                    $child = UAPM_Cloud_Agent::mcp_get_task($child_id);
+                    if (!is_wp_error($child) && in_array($child['status'] ?? '', array('pending','processing','awaiting_approval'), true)) {
+                        $state['child_task_id'] = $child_id;
+                        $state['child_call_id'] = $call_id;
+                        $state['child_tool_name'] = $name;
+                        $state['child_tool_args'] = $args;
+                        $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Очікування дочірнього завдання #' . $child_id,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                        wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
+                        self::release_lease($lease_token);
+                        self::dispatch_worker_async();
+                        return;
+                    }
+                    if (is_wp_error($child)) {
+                        $output = array('error'=>$child->get_error_message());
+                    } else {
+                        $output = ($child['status'] ?? '') === 'completed' ? ($child['result'] ?? array()) : array('error'=>!empty($child['error']) ? $child['error'] : 'Дочірнє завдання завершилося зі статусом ' . sanitize_key($child['status'] ?? 'unknown'));
+                    }
                 }
                 $tool_failed = is_wp_error($result);
                 if ($queued_operation) {
-                    $tool_failed = $tool_failed || !is_array($output) || ($output['status'] ?? '') !== 'completed' || !empty($output['error']);
-                    if (!$tool_failed && is_array($output['result'] ?? null)) {
-                        $output = $output['result'];
-                    }
+                    $tool_failed = $tool_failed || !is_array($output) || !empty($output['error']);
                 } elseif (!$tool_failed && !in_array($name, array('uapm_task_status','uapm_task_list'), true) && is_array($output) && !empty($output['error'])) {
                     $tool_failed = true;
                 }
