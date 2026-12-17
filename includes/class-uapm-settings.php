@@ -303,13 +303,14 @@ if (!class_exists('UAPM_Settings')) {
             check_admin_referer('uapm_test_mailing_email');
             $settings = self::get_all();
             $to = sanitize_email($settings['admin_email'] ?? get_option('admin_email'));
+            $custom_from = !empty($settings['mail_custom_from_enabled']);
             $from = sanitize_email($settings['mail_from_email'] ?? '');
             $status = 'error';
             $message = '';
             if (!is_email($to)) {
                 $message = 'Не задана коректна адреса адміністратора для отримання тестового листа.';
-            } elseif (!is_email($from)) {
-                $message = 'Вкажіть коректну доменну адресу відправника.';
+            } elseif ($custom_from && !is_email($from)) {
+                $message = 'Власного відправника увімкнено, але email відправника некоректний.';
             } else {
                 $GLOBALS['uapm_test_mail_error'] = '';
                 $callback = function ($error) {
@@ -317,8 +318,11 @@ if (!class_exists('UAPM_Settings')) {
                 };
                 add_action('wp_mail_failed', $callback);
                 $subject = 'Тест поштової розсилки — ' . (get_bloginfo('name') ?: 'UAServer');
-                $body = '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#222"><h2>Тест поштової розсилки</h2><p>Цей лист перевіряє відправлення з UA Project Manager.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border:1px solid #ddd">Відправник</td><td style="padding:8px;border:1px solid #ddd">' . esc_html($settings['mail_from_name']) . ' &lt;' . esc_html($from) . '&gt;</td></tr><tr><td style="padding:8px;border:1px solid #ddd">Reply-To</td><td style="padding:8px;border:1px solid #ddd">' . esc_html($settings['mail_reply_to']) . '</td></tr><tr><td style="padding:8px;border:1px solid #ddd">Час</td><td style="padding:8px;border:1px solid #ddd">' . esc_html(current_time('mysql')) . '</td></tr></table><p>Якщо цей лист надійшов і відображається коректно, базова відправка wp_mail працює. Перевірте також папку «Спам».</p></div>';
-                $sent = wp_mail($to, $subject, $body, self::mail_headers(true));
+                $sender_label = $custom_from
+                    ? trim((string) ($settings['mail_from_name'] ?? '')) . ' <' . $from . '>'
+                    : 'WordPress / SMTP (автоматично)';
+                $body = '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#222"><h2>Тест поштової розсилки</h2><p>Цей лист перевіряє відправлення з UA Project Manager.</p><table style="border-collapse:collapse;width:100%"><tr><td style="padding:8px;border:1px solid #ddd">Режим відправника</td><td style="padding:8px;border:1px solid #ddd">' . esc_html($sender_label) . '</td></tr><tr><td style="padding:8px;border:1px solid #ddd">Час</td><td style="padding:8px;border:1px solid #ddd">' . esc_html(current_time('mysql')) . '</td></tr></table><p>Якщо цей лист надійшов і відображається коректно, базова відправка wp_mail працює. Перевірте також папку «Спам».</p></div>';
+                $sent = wp_mail($to, $subject, $body, self::campaign_mail_headers(true));
                 remove_action('wp_mail_failed', $callback);
                 if ($sent) {
                     $status = 'ok';
@@ -494,7 +498,7 @@ if (!class_exists('UAPM_Settings')) {
 
                     <div class="uapm-settings-section" id="uapm-mail-settings">
                         <h2>Поштова розсилка</h2>
-                        <p class="description">Єдина адреса використовується всіма розсилками та шаблонами UA Project Manager і Web Finder. Для фактичної доставки хостинг має дозволяти відправлення пошти.</p>
+                        <p class="description">За замовчуванням відправника визначає WordPress або SMTP. Власні email та ім’я можна ввімкнути окремо для масових кампаній. Для фактичної доставки хостинг має дозволяти відправлення пошти.</p>
                         <?php if (defined('DISABLE_WP_CRON') && DISABLE_WP_CRON): ?>
                             <div class="notice notice-error inline"><p>WP-Cron вимкнено. Черга листів не надсилатиметься автоматично, доки на хостингу не налаштовано системний запуск wp-cron.php.</p></div>
                         <?php else: ?>
