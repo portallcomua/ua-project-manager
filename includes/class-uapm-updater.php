@@ -14,7 +14,7 @@ class UAPM_Updater {
     private static $cache = array();
     private const REPOSITORY = 'portallcomua/ua-project-manager';
     private const CACHE_TTL = 900;
-    private const CACHE_KEY = 'uapm_github_release_158';
+    private const CACHE_KEY = 'uapm_github_release_159';
 
     public static function init() {
         // Native WordPress Update URI API for github.com.
@@ -360,7 +360,11 @@ class UAPM_Updater {
                 continue;
             }
 
-            if (self::get_repository_from_plugin_data($plugin_data) !== self::REPOSITORY) {
+            // Identify this plugin by its actual installed plugin file first.
+            // Update URI metadata is not consistently exposed by every WordPress
+            // update-check path, so it must not be the only way to recognize UAPM.
+            $is_our_plugin = defined('UAPM_BASENAME') && $plugin_file === UAPM_BASENAME;
+            if (!$is_our_plugin && self::get_repository_from_plugin_data($plugin_data) !== self::REPOSITORY) {
                 continue;
             }
 
