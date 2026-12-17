@@ -13,6 +13,7 @@ class UAPM_Mailings {
         add_action('wp_ajax_uapm_send_mailing_batch', array(__CLASS__, 'ajax_send_mailing_batch'));
         add_action('wp_ajax_uapm_get_mailing_report', array(__CLASS__, 'ajax_get_mailing_report'));
         add_action('uapm_process_mailing_recipient', array(__CLASS__, 'process_mailing_recipient'));
+        add_action('admin_init', array(__CLASS__, 'maybe_upgrade_schema'), 1);
         add_action('admin_init', array(__CLASS__, 'schedule_queued_mailings'), 40);
         add_action('admin_post_uapm_save_mailing', array(__CLASS__, 'save_mailing'));
     }
@@ -39,6 +40,13 @@ class UAPM_Mailings {
     private static function table_name() {
         global $wpdb;
         return $wpdb->prefix . 'uapm_mailings';
+    }
+
+    public static function maybe_upgrade_schema() {
+        if (!current_user_can('manage_options')) return;
+        if (get_option('uapm_mailings_schema_version') === '2') return;
+        self::install_schema();
+        update_option('uapm_mailings_schema_version', '2', false);
     }
 
     public static function install_schema() {
