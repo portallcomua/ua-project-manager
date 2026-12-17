@@ -866,34 +866,96 @@ final class UAPM_Cloud_Agent {
     }
 
     public static function process_queue() {
-        if (get_transient('uapm_cloud_agent_worker_lock')) { return array('ok'=>true,'locked'=>true,'processed'=>0); }
-        set_transient('uapm_cloud_agent_worker_lock',1,60);
-        global $wpdb; $table=$wpdb->prefix.self::TABLE;
-        $processed = 0;
-        $stale_before = wp_date('Y-m-d H:i:s', time() - 900);
-        $wpdb->query($wpdb->prepare("UPDATE {$table} SET status='pending',updated_at=%s WHERE status='processing' AND updated_at < %s", current_time('mysql'), $stale_before));
-        for ($i=0;$i<3;$i++) {
-            $row=$wpdb->get_row("SELECT id,task,target,approved_by FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
-            if (!$row) { break; }
-            $claimed=$wpdb->update($table,array('status'=>'processing','updated_at'=>current_time('mysql')),array('id'=>(int)$row->id,'status'=>'pending'),array('%s','%s'),array('%d','%s'));
-            if (!$claimed) { continue; }
-            $processed++;
-            $previous_user_id = get_current_user_id();
-            $agent_settings = self::settings();
-            $execution_user_id = !empty($row->approved_by) ? absint($row->approved_by) : absint($agent_settings['token_user_id'] ?? 0);
-            if ($execution_user_id) { wp_set_current_user($execution_user_id); }
-            try {
-                $result = self::execute_task($row->task, $row->target);
-            } finally {
-                wp_set_current_user($previous_user_id);
-            }
-            if (is_wp_error($result)) { $wpdb->update($table,array('status'=>'failed','error'=>$result->get_error_message(),'updated_at'=>current_time('mysql')),array('id'=>(int)$row->id),array('%s','%s','%s'),array('%d')); }
-            else { $wpdb->update($table,array('status'=>'completed','result'=>wp_json_encode($result),'error'=>null,'updated_at'=>current_time('mysql')),array('id'=>(int)$row->id),array('%s','%s','%s','%s'),array('%d')); }
+        if (get_transient('uapm_cloud_agent_worker_lock')) {
+            return array('ok' => true, 'locked' => true, 'processed' => 0);
         }
-        delete_transient('uapm_cloud_agent_worker_lock');
-        do_action('uapm_cloud_agent_queue_tick');
-        $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='pending'");
-        return array('ok'=>true,'locked'=>false,'processed'=>$processed,'pending'=>$pending,'timestamp'=>current_time('mysql'));
+        set_transient('uapm_cloud_agent_worker_lock', 1, 120);
+
+        global $wpdb;
+        $table = $wpdb->prefix . self::TABLE;
+        $processed = 0;
+
+        try {
+            $stale_before = wp_date('Y-m-d H:i:s', time() - 900);
+            $wpdb->query($wpdb->prepare(
+                "UPDATE {$table} SET status='pending',updated_at=%s WHERE status='processing' AND updated_at < %s",
+                current_time('mysql'),
+                $stale_before
+            ));
+
+            for ($i = 0; $i < 3; $i++) {
+                $row = $wpdb->get_row("SELECT id,task,target,approved_by FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
+                if (!$row) {
+                    break;
+                }
+
+                $claimed = $wpdb->update(
+                    $table,
+                    array('status' => 'processing', 'updated_at' => current_time('mysql')),
+                    array('id' => (int) $row->id, 'status' => 'pending'),
+                    array('%s', '%s'),
+                    array('%d', '%s')
+                );
+                if (!$claimed) {
+                    continue;
+                }
+
+                $processed++;
+                $previous_user_id = get_current_user_id();
+                $agent_settings = self::settings();
+                $execution_user_id = !empty($row->approved_by)
+                    ? absint($row->approved_by)
+                    : absint($agent_settings['token_user_id'] ?? 0);
+
+                try {
+                    if ($execution_user_id) {
+                        wp_set_current_user($execution_user_id);
+                    }
+                    $result = self::execute_task($row->task, $row->target);
+                } catch (Throwable $exception) {
+                    $result = new WP_Error('uapm_agent_execution_exception', $exception->getMessage());
+                } finally {
+                    wp_set_current_user($previous_user_id);
+                }
+
+                if (is_wp_error($result)) {
+                    $wpdb->update(
+                        $table,
+                        array('status' => 'failed', 'error' => sanitize_textarea_field($result->get_error_message()), 'updated_at' => current_time('mysql')),
+                        array('id' => (int) $row->id),
+                        array('%s', '%s', '%s'),
+                        array('%d')
+                    );
+                } else {
+                    $wpdb->update(
+                        $table,
+                        array('status' => 'completed', 'result' => wp_json_encode($result), 'error' => null, 'updated_at' => current_time('mysql')),
+                        array('id' => (int) $row->id),
+                        array('%s', '%s', '%s', '%s'),
+                        array('%d')
+                    );
+                }
+            }
+
+            do_action('uapm_cloud_agent_queue_tick');
+            $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='pending'");
+            if ($pending > 0 && !wp_next_scheduled('uapm_cloud_agent_process')) {
+                wp_schedule_single_event(time() + 2, 'uapm_cloud_agent_process');
+            }
+            if ($pending > 0 && function_exists('spawn_cron')) {
+                @spawn_cron(time());
+            }
+
+            return array(
+                'ok' => true,
+                'locked' => false,
+                'processed' => $processed,
+                'pending' => $pending,
+                'timestamp' => current_time('mysql'),
+            );
+        } finally {
+            delete_transient('uapm_cloud_agent_worker_lock');
+        }
     }
 
     /**

@@ -570,7 +570,7 @@ final class UAPM_Cloud_Agent_AI {
         }
         if (!$known) { return new WP_Error('uapm_ai_site', 'Вибраний сайт не зареєстрований у Cloud Agent.'); }
         $now = current_time('mysql');
-        $system_prompt = 'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй завдання користувача покроково до реального підтвердженого результату на вибраному сайті. Доступні інструменти включають читання/запис контенту, REST discovery/read/write (включно з wp/v2/settings, wp/v2/navigation, wp/v2/templates, wp/v2/global-styles), аудит сторінок та SEO/адаптивності (wordpress_site_audit), перевірку браузером (wordpress_browser_check), Additional CSS (wordpress_custom_css_get/set), безпечне редагування файлів у wp-content/ з автоматичним приватним бекапом і відкатом (wordpress_file_list/read/write/rollback), GitHub та розсилки. Спочатку збери факти потрібними read-інструментами. Після будь-якої зміни обов’язково виконай перевірку результату (wordpress_site_audit, wordpress_get_content або wordpress_file_read). PHP-файли завжди змінюй лише після явного підтвердження адміністратора, незалежно від політики автономності. Не обходь блокування PHP-запису через REST або інші інструменти. Не вигадуй дані чи виконані дії. Видалення, зміна статусу плагінів, запуск масових розсилок, GitHub-запис і небезпечні операції можуть вимагати підтвердження адміністратора. Ніколи не розкривай паролі чи токени. Лише коли ВСІ вимоги виконані та підтверджені після фінальної зміни, заверши звіт українською й додай UAPM_TASK_COMPLETE окремим останнім рядком.';
+        $system_prompt = 'Ти — автономний WordPress-адміністратор UA Cloud Agent. Виконуй завдання користувача покроково до реального підтвердженого результату на вибраному сайті. Доступні інструменти включають читання/запис контенту, REST discovery/read/write (включно з wp/v2/settings, wp/v2/navigation, wp/v2/templates, wp/v2/global-styles), аудит сторінок та SEO/адаптивності (wordpress_site_audit), перевірку браузером (wordpress_browser_check), Additional CSS (wordpress_custom_css_get/set), безпечне редагування файлів у wp-content/ з автоматичним приватним бекапом і відкатом (wordpress_file_list/read/write/rollback), GitHub та розсилки. Спочатку збери факти потрібними read-інструментами. Після будь-якої зміни обов’язково перевір саме змінений об’єкт відповідним read-інструментом: файл — wordpress_file_read з тим самим шляхом; CSS — wordpress_custom_css_get; REST — wordpress_rest_read з тим самим шляхом; контент — wordpress_get_content для того самого ID або wordpress_site_audit; синхронізація — uapm_snapshot; розсилка — uapm_mailings_progress; GitHub — github_get для того самого шляху. Перевірка іншого об’єкта не підтверджує зміну. PHP-файли завжди змінюй лише після явного підтвердження адміністратора, незалежно від політики автономності. Не обходь блокування PHP-запису через REST або інші інструменти. Не вигадуй дані чи виконані дії. Видалення, зміна статусу плагінів, запуск масових розсилок, GitHub-запис і небезпечні операції можуть вимагати підтвердження адміністратора. Ніколи не розкривай паролі чи токени. Лише коли ВСІ вимоги виконані та підтверджені після фінальної зміни, заверши звіт українською й додай UAPM_TASK_COMPLETE окремим останнім рядком.';
         $ok = $wpdb->insert(self::table(), array(
             'user_id'=>$task_user_id, 'progress_note'=>'Завдання додано до черги',
             'prompt'=>$prompt, 'client_uuid'=>$client_uuid, 'site_id'=>$site_id, 'status'=>'pending',
@@ -1105,6 +1105,60 @@ final class UAPM_Cloud_Agent_AI {
         ), true);
     }
 
+    /** Return the read operation required to verify a successful mutation. */
+    private static function verification_requirement($name, $arguments = array()) {
+        $arguments = is_array($arguments) ? $arguments : array();
+        $path = sanitize_text_field((string) ($arguments['path'] ?? $arguments['file_path'] ?? ''));
+        $post_id = absint($arguments['post_id'] ?? $arguments['id'] ?? 0);
+
+        switch ($name) {
+            case 'wordpress_file_write':
+            case 'wordpress_file_rollback':
+                return array('tool' => 'wordpress_file_read', 'key' => 'path', 'value' => $path);
+            case 'wordpress_custom_css_set':
+                return array('tool' => 'wordpress_custom_css_get');
+            case 'wordpress_rest_write':
+                return array('tool' => 'wordpress_rest_read', 'key' => 'path', 'value' => $path);
+            case 'uapm_sync':
+                return array('tool' => 'uapm_snapshot');
+            case 'uapm_mailings_launch':
+                return array('tool' => 'uapm_mailings_progress');
+            case 'github_write':
+                return array('tool' => 'github_get', 'key' => 'path', 'value' => $path);
+            case 'wordpress_create_content':
+            case 'wordpress_update_content':
+                return $post_id
+                    ? array('tool' => 'wordpress_get_content', 'key' => 'post_id', 'value' => (string) $post_id)
+                    : array('tool' => 'wordpress_site_audit');
+            case 'wordpress_delete_content':
+            case 'wordpress_set_plugin_status':
+                return array('tool' => 'wordpress_site_audit');
+        }
+
+        return array('tool' => 'wordpress_site_audit');
+    }
+
+    /** A generic read is not proof: the verifier must match the mutation and, when known, its target. */
+    private static function verification_matches($requirement, $tool, $arguments = array()) {
+        if (!is_array($requirement) || ($requirement['tool'] ?? '') !== $tool) {
+            return false;
+        }
+        $key = (string) ($requirement['key'] ?? '');
+        $expected = trim((string) ($requirement['value'] ?? ''));
+        if ($key === '') {
+            return true;
+        }
+        if ($expected === '') {
+            return false;
+        }
+        $arguments = is_array($arguments) ? $arguments : array();
+        $actual = trim((string) ($arguments[$key] ?? ($key === 'post_id' ? ($arguments['id'] ?? '') : '')));
+        if ($actual === '' && $key === 'path') {
+            $actual = trim((string) ($arguments['file_path'] ?? ''));
+        }
+        return $actual !== '' && hash_equals($expected, $actual);
+    }
+
     private static function run_tool($name, $arguments, $site_id, $user_id = 0) {
         $arguments = is_array($arguments) ? $arguments : array();
         if ($name !== 'uapm_sites_list' && $name !== 'uapm_task_status' && $name !== 'uapm_task_list') {
@@ -1252,7 +1306,7 @@ final class UAPM_Cloud_Agent_AI {
                 $verified_marker = preg_match('/(?:^|\R)UAPM_TASK_COMPLETE\s*$/', $answer) === 1;
                 if ($verified_marker) { $answer = preg_replace('/(?:\r?\n)?UAPM_TASK_COMPLETE\s*$/', '', $answer); }
                 $answer = trim($answer);
-                $needs_verify = !empty($state['mutated']) && empty($state['verified_after_edit']);
+                $needs_verify = !empty($state['pending_verifications']) || (!empty($state['mutated']) && empty($state['verified_after_edit']));
 
                 if ($successful_tool_calls < 1) {
                     $wpdb->update($table, array('status'=>'failed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>'Немає успішних викликів інструментів і підтвердженого результату.','progress_note'=>'Немає підтвердженого виконання','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
@@ -1318,11 +1372,25 @@ final class UAPM_Cloud_Agent_AI {
                     if (self::is_mutating_tool($name)) {
                         $state['mutated'] = true;
                         $state['verified_after_edit'] = false;
+                        if (!isset($state['pending_verifications']) || !is_array($state['pending_verifications'])) {
+                            $state['pending_verifications'] = array();
+                        }
+                        $state['pending_verifications'][] = self::verification_requirement($name, $args);
                         if (is_array($output) && !empty($output['backup'])) {
                             $state['backups'][] = $output['backup'];
                         }
                     } elseif (self::is_verify_tool($name) && !empty($state['mutated'])) {
-                        $state['verified_after_edit'] = true;
+                        if (!isset($state['pending_verifications']) || !is_array($state['pending_verifications'])) {
+                            $state['pending_verifications'] = array(array('tool' => 'wordpress_site_audit'));
+                        }
+                        foreach ($state['pending_verifications'] as $verification_index => $requirement) {
+                            if (self::verification_matches($requirement, $name, $args)) {
+                                unset($state['pending_verifications'][$verification_index]);
+                                break;
+                            }
+                        }
+                        $state['pending_verifications'] = array_values($state['pending_verifications']);
+                        $state['verified_after_edit'] = empty($state['pending_verifications']);
                     }
                 }
                 $safe_output = self::redact_log_value($output);

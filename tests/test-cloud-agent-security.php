@@ -98,6 +98,20 @@ check(invoke_private('UAPM_Cloud_Agent_AI', 'is_unsupported_model_error', array(
 $candidates = invoke_private('UAPM_Cloud_Agent_AI', 'provider_candidates', array(array('provider'=>'openai','fallback_provider'=>'groq')));
 check($candidates === array('openai','groq'), 'provider failover is restricted to primary and explicit fallback');
 
+$file_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('wordpress_file_write', array('path'=>'themes/example/style.css')));
+check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($file_requirement, 'wordpress_file_read', array('path'=>'themes/example/style.css'))) === true, 'file mutation requires a read of the same path');
+check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($file_requirement, 'wordpress_file_read', array('path'=>'themes/other/style.css'))) === false, 'reading a different file does not verify a file mutation');
+check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($file_requirement, 'wordpress_site_audit', array())) === false, 'a generic site audit does not replace an exact file read');
+$css_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('wordpress_custom_css_set', array()));
+check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($css_requirement, 'wordpress_custom_css_get', array())) === true, 'custom CSS mutation requires custom CSS readback');
+
+$queue_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-queue.php');
+check(strpos($queue_source, "'interval' => 60") !== false, 'generic queue runs on a one-minute schedule');
+check(strpos($queue_source, 'if (!has_filter($executor_hook))') !== false, 'generic queue rejects task types without a registered executor');
+$legacy_agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
+check(strpos($legacy_agent_source, 'catch (Throwable $exception)') !== false, 'legacy Cloud Agent catches executor exceptions');
+check(strpos($legacy_agent_source, "delete_transient('uapm_cloud_agent_worker_lock')") !== false, 'legacy Cloud Agent releases its worker lock in finally');
+
 $cron_token = invoke_private('UAPM_Cloud_Agent_AI', 'get_cron_token', array(true));
 check(is_string($cron_token) && strlen($cron_token) >= 40, 'persistent Cron token is generated');
 $stored_token = invoke_private('UAPM_Cloud_Agent_AI', 'get_cron_token', array(false));

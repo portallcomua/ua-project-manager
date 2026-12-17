@@ -54,14 +54,14 @@ class UAPM_Queue {
 
     public static function schedule() {
         if (!wp_next_scheduled('uapm_process_queue')) {
-            wp_schedule_event(time() + 60, 'uapm_five_minutes', 'uapm_process_queue');
+            wp_schedule_event(time() + 10, 'uapm_five_minutes', 'uapm_process_queue');
         }
     }
 
     public static function register_cron_interval($schedules) {
         $schedules['uapm_five_minutes'] = array(
-            'interval' => 300,
-            'display' => __('Every five minutes', 'ua-project-manager'),
+            'interval' => 60,
+            'display' => __('Every minute', 'ua-project-manager'),
         );
 
         return $schedules;
@@ -145,6 +145,19 @@ class UAPM_Queue {
             $processed++;
         }
 
+        $remaining = (int) $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT COUNT(*) FROM " . self::table_name() . " WHERE status = 'pending' AND scheduled_at <= %s",
+                current_time('mysql')
+            )
+        );
+        if ($remaining > 0 && !wp_next_scheduled('uapm_process_queue')) {
+            wp_schedule_single_event(time() + 5, 'uapm_process_queue');
+            if (function_exists('spawn_cron')) {
+                @spawn_cron(time());
+            }
+        }
+
         return $processed;
     }
 
@@ -177,12 +190,18 @@ class UAPM_Queue {
         }
 
         try {
-            $result = apply_filters(
-                'uapm_queue_execute_' . sanitize_key($task->task_type),
-                null,
-                $payload,
-                $task
-            );
+            $executor_hook = 'uapm_queue_execute_' . sanitize_key($task->task_type);
+            if (!has_filter($executor_hook)) {
+                throw new RuntimeException('Для типу завдання "' . sanitize_key($task->task_type) . '" не зареєстровано виконавця.');
+            }
+
+            $result = apply_filters($executor_hook, null, $payload, $task);
+            if (is_wp_error($result)) {
+                throw new RuntimeException($result->get_error_message());
+            }
+            if ($result === null || $result === false) {
+                throw new RuntimeException('Виконавець не повернув підтверджений результат.');
+            }
 
             do_action(
                 'uapm_queue_task',
