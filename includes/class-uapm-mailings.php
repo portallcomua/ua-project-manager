@@ -523,9 +523,9 @@ class UAPM_Mailings {
                 if (function_exists('UAPM\WebFinder\cmsf_mail_body')) {
                     $body = UAPM\WebFinder\cmsf_mail_body($body, true);
                 }
-                $headers = class_exists('UAPM_Settings')
-                    ? UAPM_Settings::mail_headers(true)
-                    : array('Content-Type: text/html; charset=UTF-8');
+                // Match the proven standalone UA Email Newsletter transport headers.
+                // Avoid forcing a From address that may be rejected by the hosting mail transport.
+                $headers = array('Content-Type: text/html; charset=UTF-8');
                 $GLOBALS['uapm_mailing_last_error'] = '';
                 $mail_error_callback = function ($error) {
                     if (is_wp_error($error)) $GLOBALS['uapm_mailing_last_error'] = $error->get_error_message();
