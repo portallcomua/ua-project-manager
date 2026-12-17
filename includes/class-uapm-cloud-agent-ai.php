@@ -1334,7 +1334,13 @@ final class UAPM_Cloud_Agent_AI {
             $child_id = absint($state['approval_task_id'] ?? 0);
             if (!$child_id) { self::release_lease($lease_token); return; }
             $child = UAPM_Cloud_Agent::mcp_get_task($child_id);
-            if (is_wp_error($child) || in_array($child['status'], array('awaiting_approval','pending','processing'), true)) { self::release_lease($lease_token); return; }
+            if (is_wp_error($child) || in_array($child['status'] ?? '', array('awaiting_approval','pending','processing'), true)) {
+                $wpdb->update($table, array('progress_note'=>'Очікування підтвердження дочірньої операції','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
+                self::release_lease($lease_token);
+                self::dispatch_worker_async();
+                return;
+            }
             $tool_output = $child['status'] === 'completed' ? $child['result'] : array('error'=>$child['error'] ?: 'Операцію не виконано: ' . $child['status']);
             if ($child['status'] === 'completed') {
                 $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
