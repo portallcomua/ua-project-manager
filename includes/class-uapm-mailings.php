@@ -324,10 +324,7 @@ class UAPM_Mailings {
                     'status' => 'queued',
                     'recipient_count' => count($recipients),
                 ), array('id' => absint($id)));
-                $args = array(absint($id));
-                if (!wp_next_scheduled('uapm_process_mailing_recipient', $args)) {
-                    wp_schedule_single_event(time() + 5, 'uapm_process_mailing_recipient', $args);
-                }
+                // The admin page starts the live AJAX batch worker immediately after redirect.
                 $url = add_query_arg(array('uapm_queued' => '1', 'uapm_mailing_id' => absint($id)), $url);
             }
         }
@@ -730,7 +727,7 @@ class UAPM_Mailings {
 
         echo '';
         echo '<h2>Прогрес і результат розсилок</h2>';
-        echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Надіслано</th><th>Помилки</th><th>Прогрес</th><th>Дія</th></tr></thead><tbody>';
+        echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Прийнято wp_mail</th><th>Помилки</th><th>Дія</th></tr></thead><tbody>';
 
         if ($mailings) {
             foreach ($mailings as $mailing) {
@@ -741,11 +738,7 @@ class UAPM_Mailings {
                 echo '<td>' . absint($mailing->recipient_count) . '</td>';
                 echo '<td>' . absint($mailing->sent_count) . '</td>';
                 echo '<td>' . absint($mailing->failed_count) . '</td>';
-                $progress_total = max(0, absint($mailing->recipient_count));
-                $progress_done = min($progress_total, absint($mailing->sent_count) + absint($mailing->failed_count));
-                $progress_pct = $progress_total ? (int) floor(($progress_done / $progress_total) * 100) : 0;
-                echo '<td style="min-width:140px"><div style="height:10px;background:#e5e7eb;border-radius:8px;overflow:hidden"><span style="display:block;height:10px;width:' . $progress_pct . '%;background:#2271b1"></span></div><small>' . $progress_pct . '% (' . $progress_done . '/' . $progress_total . ')</small></td>';
-                echo '<td>';
+                echo '<td>','
 
                 if ($mailing->status === 'queued') {
                     echo 'У черзі';
@@ -763,7 +756,7 @@ class UAPM_Mailings {
                 echo '</td></tr>';
             }
         } else {
-            echo '<tr><td colspan="8">Розсилок поки немає.</td></tr>';
+            echo '<tr><td colspan="7">Розсилок поки немає.</td></tr>';
         }
 
         echo '</tbody></table>';
