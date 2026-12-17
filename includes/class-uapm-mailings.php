@@ -726,7 +726,7 @@ class UAPM_Mailings {
         echo '</form>';
 
         echo '';
-        echo '<h2>Прогрес і результат розсилок</h2>';
+        echo '<h2>Звіти розсилок</h2>';
         echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Прийнято wp_mail</th><th>Помилки</th><th>Дія</th></tr></thead><tbody>';
 
         if ($mailings) {
@@ -738,7 +738,7 @@ class UAPM_Mailings {
                 echo '<td>' . absint($mailing->recipient_count) . '</td>';
                 echo '<td>' . absint($mailing->sent_count) . '</td>';
                 echo '<td>' . absint($mailing->failed_count) . '</td>';
-                echo '<td>','
+                echo '<td>';
 
                 if ($mailing->status === 'queued') {
                     echo 'У черзі';
