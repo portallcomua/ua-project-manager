@@ -1,3 +1,7 @@
+= 1.5.13 =
+* Resume asynchronous Cloud Agent child operations reliably, route approval-required child tasks into the approval flow, and stop endless polling after 60 unsuccessful checks with an explicit failure instead of leaving tasks pending forever.
+* Keep completion dependent on verified tool results and the explicit completion marker.
+
 = 1.4.5 =
 * Restore the complete project editor by using the full PHP-rendered edit page instead of extracting a partial inline form.
 * Keep project descriptions, product-page links, advertising/footer settings, Pay Box, click counter, PRO panels and the Save button available.
