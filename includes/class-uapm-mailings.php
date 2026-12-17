@@ -10,6 +10,7 @@ class UAPM_Mailings {
         // Upgrade only this module's progress column on existing installations.
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 60);
         add_action('admin_post_uapm_send_mailing', array(__CLASS__, 'send_mailing'));
+        add_action('wp_ajax_uapm_send_mailing_batch', array(__CLASS__, 'ajax_send_mailing_batch'));
         add_action('uapm_process_mailing_recipient', array(__CLASS__, 'process_mailing_recipient'));
         add_action('admin_init', array(__CLASS__, 'schedule_queued_mailings'), 40);
         add_action('admin_post_uapm_save_mailing', array(__CLASS__, 'save_mailing'));
@@ -373,6 +374,53 @@ class UAPM_Mailings {
         exit;
     }
 
+    /** Process a bounded batch through the same recipient pipeline used by the queue. */
+    public static function ajax_send_mailing_batch() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
+        }
+        check_ajax_referer('uapm_mailing_batch', 'nonce');
+        $id = absint($_POST['mailing_id'] ?? 0);
+        $mailing = self::get($id);
+        if (!$mailing) wp_send_json_error(array('message' => 'Розсилку не знайдено.'));
+        if ($mailing->status === 'sent') {
+            wp_send_json_success(array('done' => true, 'total' => absint($mailing->recipient_count), 'sent' => absint($mailing->sent_count), 'failed' => absint($mailing->failed_count)));
+        }
+        $total = absint($mailing->recipient_count);
+        if (!$total) {
+            $recipients = self::get_mailing_recipients($mailing);
+            $total = count($recipients);
+            global $wpdb;
+            $wpdb->update(self::table_name(), array('recipient_count' => $total, 'status' => 'queued'), array('id' => $id));
+        }
+        if (!$total) wp_send_json_error(array('message' => 'У списку немає коректних адрес.'));
+
+        $before = absint($mailing->sent_count) + absint($mailing->failed_count);
+        $batch_size = min(25, max(1, absint($_POST['batch_size'] ?? 25)));
+        for ($i = 0; $i < $batch_size; $i++) {
+            $current = self::get($id);
+            if (!$current || $current->status === 'sent') break;
+            $done_before = absint($current->sent_count) + absint($current->failed_count);
+            self::process_mailing_recipient($id, false, true);
+            $after = self::get($id);
+            if (!$after) break;
+            $done_after = absint($after->sent_count) + absint($after->failed_count);
+            if ($after->status === 'sent' || $done_after <= $done_before) break;
+        }
+        $mailing = self::get($id);
+        $sent = absint($mailing->sent_count ?? 0);
+        $failed = absint($mailing->failed_count ?? 0);
+        $processed = min($total, $sent + $failed);
+        wp_send_json_success(array(
+            'done' => ($mailing->status ?? '') === 'sent' || $processed >= $total,
+            'total' => $total,
+            'processed' => $processed,
+            'sent' => $sent,
+            'failed' => $failed,
+            'status' => (string) ($mailing->status ?? 'queued'),
+        ));
+    }
+
     public static function schedule_queued_mailings() {
         if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) return;
         global $wpdb;
@@ -389,7 +437,7 @@ class UAPM_Mailings {
      * Sends one recipient per scheduled task. This keeps each web request short
      * and applies a configurable delay between messages on shared hosting.
      */
-    public static function process_mailing_recipient($mailing_id) {
+    public static function process_mailing_recipient($mailing_id, $schedule_next = true, $ignore_interval = false) {
         global $wpdb;
         $mailing_id = absint($mailing_id);
         if (!$mailing_id) return;
@@ -432,14 +480,20 @@ class UAPM_Mailings {
                 $limit = UAPM_Settings::mail_rate_limit_check();
                 if (is_wp_error($limit)) {
                     $code = $limit->get_error_code();
-                    $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
-                    $delay = $code === 'uapm_mail_day_limit'
-                        ? DAY_IN_SECONDS
-                        : ($code === 'uapm_mail_interval'
-                            ? max(10, absint($settings['mail_interval_seconds'] ?? 60))
-                            : HOUR_IN_SECONDS);
-                    wp_schedule_single_event(time() + $delay, 'uapm_process_mailing_recipient', array($mailing_id));
-                    return;
+                    // AJAX batches follow the working UA Email Newsletter pattern:
+                    // send a small group in one request, but never bypass hourly/daily caps.
+                    if (!($ignore_interval && $code === 'uapm_mail_interval')) {
+                        if ($schedule_next) {
+                            $settings = UAPM_Settings::get_all();
+                            $delay = $code === 'uapm_mail_day_limit'
+                                ? DAY_IN_SECONDS
+                                : ($code === 'uapm_mail_interval'
+                                    ? max(10, absint($settings['mail_interval_seconds'] ?? 60))
+                                    : HOUR_IN_SECONDS);
+                            wp_schedule_single_event(time() + $delay, 'uapm_process_mailing_recipient', array($mailing_id));
+                        }
+                        return;
+                    }
                 }
             }
 
@@ -502,9 +556,11 @@ class UAPM_Mailings {
                 'recipient_count' => count($recipients),
             ), array('id' => $mailing_id));
 
-            $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
-            $interval = min(3600, max(10, absint($settings['mail_interval_seconds'] ?? 60)));
-            wp_schedule_single_event(time() + $interval, 'uapm_process_mailing_recipient', array($mailing_id));
+            if ($schedule_next) {
+                $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
+                $interval = min(3600, max(10, absint($settings['mail_interval_seconds'] ?? 60)));
+                wp_schedule_single_event(time() + $interval, 'uapm_process_mailing_recipient', array($mailing_id));
+            }
         } finally {
             delete_transient($lock);
         }
@@ -664,7 +720,12 @@ class UAPM_Mailings {
         echo '</table>';
 
         echo '<p class="description">Вміст листа буде взято лише з вибраного готового шаблону.</p>';
-        echo '<button type="submit" class="button button-primary button-large" name="send_now" value="1">Розіслати</button>';
+        echo '<button type="submit" id="uapm-mailing-send-button" class="button button-primary button-large" name="send_now" value="1">Розіслати</button>';
+        echo '<div id="uapm-mailing-live-progress" style="display:none;max-width:620px;margin:14px 0 22px;padding:12px;background:#fff;border:1px solid #c3c4c7;border-radius:6px">';
+        echo '<div style="height:20px;background:#e5e7eb;border-radius:4px;overflow:hidden"><div id="uapm-mailing-live-bar" style="height:100%;width:0;background:#2271b1;color:#fff;text-align:center;line-height:20px;font-size:12px">0%</div></div>';
+        echo '<p id="uapm-mailing-live-text" style="margin:8px 0 0">Підготовка розсилки…</p>';
+        echo '<p style="margin:5px 0 0">Всього: <strong id="uapm-mailing-live-total">0</strong> · Прийнято wp_mail: <strong id="uapm-mailing-live-sent">0</strong> · Помилки: <strong id="uapm-mailing-live-failed">0</strong></p>';
+        echo '</div>';
         echo '</form>';
 
         echo '';
@@ -706,7 +767,7 @@ class UAPM_Mailings {
         }
 
         echo '</tbody></table>';
-        echo '<script>(function(){if(document.querySelector("[data-uapm-mailing-status=\\\"queued\\\"]")){window.setTimeout(function(){window.location.reload();},10000);}})();</script>';
+        echo '<script>(function(){var id=' . absint($_GET['uapm_mailing_id'] ?? 0) . ';var start=' . (!empty($_GET['uapm_queued']) ? 'true' : 'false') . ';if(!start||!id)return;var wrap=document.getElementById("uapm-mailing-live-progress"),bar=document.getElementById("uapm-mailing-live-bar"),label=document.getElementById("uapm-mailing-live-text"),totalEl=document.getElementById("uapm-mailing-live-total"),sentEl=document.getElementById("uapm-mailing-live-sent"),failEl=document.getElementById("uapm-mailing-live-failed"),btn=document.getElementById("uapm-mailing-send-button");if(!wrap)return;wrap.style.display="block";if(btn)btn.disabled=true;var nonce=' . wp_json_encode(wp_create_nonce('uapm_mailing_batch')) . ';function batch(){var x=new XMLHttpRequest();x.open("POST",ajaxurl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");x.onload=function(){var r;try{r=JSON.parse(x.responseText)}catch(e){label.textContent="Помилка відповіді сервера. Онови сторінку та перевір звіт.";if(btn)btn.disabled=false;return}if(!r.success){label.textContent=(r.data&&r.data.message)||"Помилка обробки розсилки";if(btn)btn.disabled=false;return}var d=r.data,p=d.total?Math.round(d.processed/d.total*100):0;bar.style.width=p+"%";bar.textContent=p+"%";totalEl.textContent=d.total;sentEl.textContent=d.sent;failEl.textContent=d.failed;if(d.done){label.textContent="Завершено. Прийнято wp_mail: "+d.sent+", помилок: "+d.failed+". Це не є підтвердженням доставки у скриньку.";if(btn)btn.disabled=false;return}if(d.processed===0&&d.status==="queued"){label.textContent="Черга призупинена лімітом відправлення або очікує наступної спроби. Перевір налаштування пошти та звіт.";if(btn)btn.disabled=false;return}label.textContent="Оброблено "+d.processed+" із "+d.total+". Прийнято wp_mail: "+d.sent+", помилок: "+d.failed;window.setTimeout(batch,200)};x.onerror=function(){label.textContent="Мережева помилка під час відправлення.";if(btn)btn.disabled=false};x.send("action=uapm_send_mailing_batch&nonce="+encodeURIComponent(nonce)+"&mailing_id="+id+"&batch_size=25")};batch()})();</script>';
         echo '<script>(function(){var source=document.getElementById("uapm-mailing-source"),row=document.querySelector(".uapm-manual-recipients"),ta=document.getElementById("uapm-manual-recipients"),file=document.getElementById("uapm-mailing-recipient-file"),clean=document.getElementById("uapm-clean-mailing-recipients"),count=document.getElementById("uapm-recipient-count");function toggle(){if(row)row.style.display=source&&source.value==="manual"?"":"none";}function extract(raw){var m=String(raw||"").match(/[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}/gi)||[];var seen={};return m.map(function(x){return x.toLowerCase();}).filter(function(x){if(seen[x])return false;seen[x]=1;return true;});}if(source){source.addEventListener("change",toggle);toggle();}if(clean&&ta)clean.addEventListener("click",function(){var list=extract(ta.value);ta.value=list.join("\\n");if(count)count.textContent="Знайдено: "+list.length;});if(file&&ta)file.addEventListener("change",function(){var files=Array.prototype.slice.call(file.files||[]);if(!files.length)return;Promise.all(files.map(function(f){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result||""));};reader.onerror=function(){reject(new Error("Не вдалося прочитати "+f.name));};reader.readAsText(f);});})).then(function(contents){var list=extract(contents.join("\\n"));var existing=extract(ta.value);var all=extract(existing.concat(list).join("\\n"));ta.value=all.join("\\n");if(count)count.textContent="Знайдено: "+all.length+" унікальних адрес із "+files.length+" файлів";}).catch(function(error){if(count)count.textContent=error.message;});});})();</script>';
         echo '<script>(function(){var tpls=' . wp_json_encode($saved_templates) . ';var sel=document.getElementById("uapm-mailing-template");function applyTpl(){if(!sel||!sel.value||!tpls[sel.value])return;var t=tpls[sel.value];var n=document.getElementById("uapm-mailing-name");var s=document.getElementById("uapm-mailing-subject");var m=document.getElementById("uapm-mailing-message");if(n)n.value=t.name||"Email розсилка";if(s)s.value=t.subject||"";if(m)m.value=t.body||"";var templateId=document.getElementById("uapm-mailing-template-id");if(templateId)templateId.value=sel.value;}if(sel)sel.addEventListener("change",applyTpl);})();</script>';
         echo '<script>(function(){var projectTemplates=' . wp_json_encode($project_template_ids) . ';var projectSelect=document.getElementById("uapm-mailing-project");var templateSelect=document.getElementById("uapm-mailing-template");function applyProjectTemplate(){if(!projectSelect||!templateSelect)return;var id=Number(projectTemplates[projectSelect.value]||0);if(!id)return;var key="cmsf:"+id;var found=Array.prototype.some.call(templateSelect.options,function(option){return option.value===key;});if(found){templateSelect.value=key;templateSelect.dispatchEvent(new Event("change",{bubbles:true}));}}if(projectSelect){projectSelect.addEventListener("change",applyProjectTemplate);applyProjectTemplate();}})();</script>';
