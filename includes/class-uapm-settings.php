@@ -33,7 +33,7 @@ if (!class_exists('UAPM_Settings')) {
                 'mail_from_email' => 'support@uaserver.pp.ua',
                 'mail_from_name' => 'UAServer',
                 'mail_reply_to' => 'support@uaserver.pp.ua',
-                'mail_interval_seconds' => 60,
+                'mail_interval_seconds' => 10,
                 'mail_hourly_limit' => 30,
                 'mail_daily_limit' => 200,
                 'openai_api_key' => '',
@@ -60,6 +60,8 @@ if (!class_exists('UAPM_Settings')) {
             }
 
             $settings = wp_parse_args($saved, self::defaults());
+            // Keep bulk campaigns responsive while retaining hourly/daily safeguards.
+            $settings['mail_interval_seconds'] = min(30, max(10, absint($settings['mail_interval_seconds'] ?? 10)));
             return $settings;
         }
 
@@ -149,7 +151,7 @@ if (!class_exists('UAPM_Settings')) {
             $output['mail_from_name'] = isset($input['mail_from_name']) ? sanitize_text_field($input['mail_from_name']) : $defaults['mail_from_name'];
             $output['mail_reply_to'] = isset($input['mail_reply_to']) ? sanitize_email($input['mail_reply_to']) : $output['mail_from_email'];
             if (!is_email($output['mail_reply_to'])) $output['mail_reply_to'] = $output['mail_from_email'];
-            $output['mail_interval_seconds'] = min(3600, max(10, absint($input['mail_interval_seconds'] ?? $defaults['mail_interval_seconds'])));
+            $output['mail_interval_seconds'] = min(30, max(10, absint($input['mail_interval_seconds'] ?? $defaults['mail_interval_seconds'])));
             $output['mail_hourly_limit'] = min(500, max(1, absint($input['mail_hourly_limit'] ?? $defaults['mail_hourly_limit'])));
             $output['mail_daily_limit'] = min(5000, max(1, absint($input['mail_daily_limit'] ?? $defaults['mail_daily_limit'])));
             $saved_settings = get_option(self::OPTION_NAME, array());
@@ -228,7 +230,7 @@ if (!class_exists('UAPM_Settings')) {
                 return new WP_Error('uapm_mail_day_limit', 'Досягнуто денний ліміт відправлення листів.');
             }
             $last_sent = absint($usage['last_sent'] ?? 0);
-            $interval = min(3600, max(10, absint($settings['mail_interval_seconds'] ?? 60)));
+            $interval = min(30, max(10, absint($settings['mail_interval_seconds'] ?? 10)));
             if ($last_sent && (time() - $last_sent) < $interval) {
                 return new WP_Error('uapm_mail_interval', 'Ще не минув заданий інтервал між листами.');
             }
