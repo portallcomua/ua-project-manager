@@ -1240,7 +1240,9 @@ JS;
             var manual=false;
             slug.addEventListener("input",function(){ manual=true; });
             function makeSlug(value){
+                var translit={"а":"a","б":"b","в":"v","г":"h","ґ":"g","д":"d","е":"e","є":"ye","ж":"zh","з":"z","и":"y","і":"i","ї":"yi","й":"i","к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r","с":"s","т":"t","у":"u","ф":"f","х":"kh","ц":"ts","ч":"ch","ш":"sh","щ":"shch","ь":"","ю":"yu","я":"ya","ё":"yo","ъ":"","ы":"y","э":"e"};
                 value=(value||"").toString().trim().toLowerCase();
+                value=value.replace(/[а-яёіїєґъьыэ]/g,function(ch){return Object.prototype.hasOwnProperty.call(translit,ch)?translit[ch]:ch;});
                 if(value.normalize) value=value.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"");
                 value=value.replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
                 return value;
