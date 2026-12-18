@@ -417,15 +417,24 @@ final class UAPM_Advertising {
         $adsense_requested = !empty($global_adsense['enabled'])
             ? !empty($data['adsense_enabled'])
             : !empty($existing['adsense_enabled']);
-        $banner_html = self::sanitize_banner_html($data['project_banner_html'] ?? '');
         $existing_banner_html = self::sanitize_banner_html($existing['project_banner_html'] ?? '');
+        $banner_was_submitted = array_key_exists('project_banner_html', $data);
+        $banner_html = $banner_was_submitted
+            ? self::sanitize_banner_html($data['project_banner_html'])
+            : $existing_banner_html;
         $existing_banner_auto = !empty($existing['project_banner_auto']);
         $banner_visible = array_key_exists('project_banner_visible', $data)
             ? (!empty($data['project_banner_visible']) ? 1 : 0)
             : (!empty($existing['project_banner_visible']) ? 1 : 0);
         $banner_auto = 0;
-        $should_generate_banner = trim(wp_strip_all_tags($banner_html)) === ''
-            || ($existing_banner_auto && $banner_html === $existing_banner_html);
+        // A submitted custom HTML snippet is intentional even when it contains only
+        // iframe/script/embed markup and therefore has no visible plain text.
+        // Never replace submitted custom code with the generated promotional banner.
+        $has_submitted_custom_banner = $banner_was_submitted && trim($banner_html) !== '';
+        $should_generate_banner = !$has_submitted_custom_banner && (
+            trim(wp_strip_all_tags($banner_html)) === ''
+            || ($existing_banner_auto && $banner_html === $existing_banner_html)
+        );
         if ($should_generate_banner && $project) {
             $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
             $target_url = $page_url !== '' ? $page_url : 'https://uaserver.pp.ua/';
