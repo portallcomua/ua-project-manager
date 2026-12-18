@@ -256,7 +256,7 @@ add_action('admin_post_uapm_call_sync_sources',function(){
 function cmsfc_call_page() {
     if(!cmsfc_call_capable())wp_die('Недостатньо прав.');
     global $wpdb;
-    $table=cmsfc_call_table();$projects=class_exists('\\UAPM_Projects')?\\UAPM_Projects::get_all(array('limit'=>200,'orderby'=>'name','order'=>'ASC')):array();$has_edit=isset($_GET['edit']);$edit=absint($_GET['edit']??0);$record=$edit?$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%d",$edit),ARRAY_A):null;
+    $table=cmsfc_call_table();$projects=class_exists('\\UAPM_Projects')?\UAPM_Projects::get_all(array('limit'=>200,'orderby'=>'name','order'=>'ASC')):array();$has_edit=isset($_GET['edit']);$edit=absint($_GET['edit']??0);$record=$edit?$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%d",$edit),ARRAY_A):null;
     echo '<div class="wrap"><h1>Обзвон</h1><p>Єдина робоча таблиця контактів для дзвінків, нотаток та подальшого зв’язку.</p>';
     if(isset($_GET['saved']))echo '<div class="notice notice-success"><p>Запис збережено.</p></div>';
     if(isset($_GET['imported']))echo '<div class="notice notice-success"><p>Додано: '.absint($_GET['imported']).'; пропущено: '.absint($_GET['skipped']??0).'.</p></div>';
