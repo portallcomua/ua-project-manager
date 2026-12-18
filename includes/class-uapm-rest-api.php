@@ -222,6 +222,39 @@ final class UAPM_REST_API {
             }
         }
 
+        // Offline call list records are part of the same mobile snapshot.
+        $call_records = array();
+        $call_table = $wpdb->prefix . 'uapm_call_records';
+        if (self::mobile_table_exists($call_table)) {
+            $wpdb->query("UPDATE {$call_table} SET client_uuid = UUID() WHERE client_uuid = '' OR client_uuid IS NULL");
+            $call_rows = $wpdb->get_results("SELECT * FROM {$call_table} ORDER BY updated_at DESC, id DESC LIMIT 1000", ARRAY_A);
+            foreach ((array) $call_rows as $call_row) {
+                $call_records[] = array(
+                    'id' => (int) $call_row['id'],
+                    'client_uuid' => (string) ($call_row['client_uuid'] ?? ''),
+                    'revision' => (int) ($call_row['revision'] ?? 1),
+                    'domain' => (string) ($call_row['domain'] ?? ''),
+                    'country' => (string) ($call_row['country'] ?? ''),
+                    'site_type' => (string) ($call_row['site_type'] ?? ''),
+                    'email' => (string) ($call_row['email'] ?? ''),
+                    'phone' => (string) ($call_row['phone'] ?? ''),
+                    'viber' => (string) ($call_row['viber'] ?? ''),
+                    'telegram' => (string) ($call_row['telegram'] ?? ''),
+                    'whatsapp' => (string) ($call_row['whatsapp'] ?? ''),
+                    'socials' => (string) ($call_row['socials'] ?? ''),
+                    'comments' => (string) ($call_row['comments'] ?? ''),
+                    'project_id' => (int) ($call_row['project_id'] ?? 0),
+                    'advertiser_id' => (int) ($call_row['advertiser_id'] ?? 0),
+                    'call_status' => (string) ($call_row['call_status'] ?? 'not_called'),
+                    'done' => (int) ($call_row['done'] ?? 0),
+                    'last_call' => (string) ($call_row['last_call'] ?? ''),
+                    'next_call' => (string) ($call_row['next_call'] ?? ''),
+                    'deleted_at' => !empty($call_row['deleted_at']) ? (string) $call_row['deleted_at'] : null,
+                    'updated_at' => (string) ($call_row['updated_at'] ?? ''),
+                );
+            }
+        }
+
         $advertising = array();
         $ad_blocks = $wpdb->prefix . 'uapm_ad_blocks';
         $ad_adv = $wpdb->prefix . 'uapm_ad_advertisers';
@@ -453,6 +486,7 @@ final class UAPM_REST_API {
             'server_time' => current_time('mysql'),
             'projects' => $projects,
             'tasks' => $tasks,
+            'call_records' => $call_records,
             'advertising' => $advertising,
             'payments' => $payments,
             'paybox_settings' => array(
@@ -736,7 +770,79 @@ final class UAPM_REST_API {
             }
         }
 
-        // 3. Advertising (blocks / advertisers)
+        // 3. Call list: UUID upserts, revision checks and soft-delete tombstones.
+        $call_table = $wpdb->prefix . 'uapm_call_records';
+        if (!empty($payload['call_records']) && is_array($payload['call_records']) && self::mobile_table_exists($call_table)) {
+            foreach ($payload['call_records'] as $incoming) {
+                if (!is_array($incoming)) continue;
+                $uuid = sanitize_text_field($incoming['client_uuid'] ?? '');
+                if (!preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $uuid)) {
+                    $uuid = wp_generate_uuid4();
+                }
+                $record_id = absint($incoming['server_id'] ?? $incoming['id'] ?? 0);
+                $existing = $record_id ? $wpdb->get_row($wpdb->prepare("SELECT * FROM {$call_table} WHERE id=%d", $record_id), ARRAY_A) : null;
+                if (!$existing) {
+                    $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$call_table} WHERE client_uuid=%s LIMIT 1", $uuid), ARRAY_A);
+                }
+                $server_revision = $existing ? max(1, (int) ($existing['revision'] ?? 1)) : 0;
+                if ($existing && array_key_exists('revision', $incoming) && absint($incoming['revision']) < $server_revision) {
+                    $conflicts[] = array(
+                        'source' => 'call_records',
+                        'client_uuid' => $uuid,
+                        'server_revision' => $server_revision,
+                        'server_record' => $existing,
+                    );
+                    continue;
+                }
+                $call_status = sanitize_key($incoming['call_status'] ?? 'not_called');
+                $allowed_call_statuses = array('not_called','no_answer','talked','viber','messenger','not_interested','callback','customer');
+                if (!in_array($call_status, $allowed_call_statuses, true)) $call_status = 'not_called';
+                $deleted_at = null;
+                if (!empty($incoming['deleted_at'])) {
+                    $deleted_ts = strtotime((string) $incoming['deleted_at']);
+                    $deleted_at = $deleted_ts ? wp_date('Y-m-d H:i:s', $deleted_ts) : $now;
+                }
+                $date_value = static function($value) {
+                    if (empty($value)) return null;
+                    $ts = strtotime(str_replace('T', ' ', (string) $value));
+                    return $ts ? wp_date('Y-m-d H:i:s', $ts) : null;
+                };
+                $fields = array(
+                    'client_uuid' => $uuid,
+                    'domain' => sanitize_text_field($incoming['domain'] ?? ''),
+                    'country' => sanitize_text_field($incoming['country'] ?? ''),
+                    'site_type' => sanitize_text_field($incoming['site_type'] ?? ''),
+                    'email' => sanitize_textarea_field($incoming['email'] ?? ''),
+                    'phone' => sanitize_text_field($incoming['phone'] ?? ''),
+                    'viber' => sanitize_text_field($incoming['viber'] ?? ''),
+                    'telegram' => sanitize_text_field($incoming['telegram'] ?? ''),
+                    'whatsapp' => sanitize_text_field($incoming['whatsapp'] ?? ''),
+                    'socials' => sanitize_textarea_field($incoming['socials'] ?? ''),
+                    'comments' => sanitize_textarea_field($incoming['comments'] ?? ''),
+                    'project_id' => absint($incoming['project_id'] ?? 0),
+                    'advertiser_id' => absint($incoming['advertiser_id'] ?? 0),
+                    'call_status' => $call_status,
+                    'done' => !empty($incoming['done']) ? 1 : 0,
+                    'last_call' => $date_value($incoming['last_call'] ?? null),
+                    'next_call' => $date_value($incoming['next_call'] ?? null),
+                    'deleted_at' => $deleted_at,
+                    'updated_at' => $now,
+                );
+                if ($existing) {
+                    $fields['revision'] = $server_revision + 1;
+                    $wpdb->update($call_table, $fields, array('id' => (int) $existing['id']));
+                    $applied++;
+                } else {
+                    if ($fields['domain'] === '') continue;
+                    $fields['revision'] = 1;
+                    $fields['created_at'] = $now;
+                    $wpdb->insert($call_table, $fields);
+                    if ($wpdb->insert_id) $applied++;
+                }
+            }
+        }
+
+        // 4. Advertising (blocks / advertisers)
         $ad_blocks = $wpdb->prefix . 'uapm_ad_blocks';
         $ad_adv = $wpdb->prefix . 'uapm_ad_advertisers';
         if (!empty($payload['advertising']) && is_array($payload['advertising']) && $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($ad_blocks))) === $ad_blocks) {
