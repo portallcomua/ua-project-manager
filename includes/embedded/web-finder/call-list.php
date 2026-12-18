@@ -12,12 +12,15 @@ function cmsfc_call_history_table() {
     return $wpdb->prefix . 'uapm_call_history';
 }
 function cmsfc_call_install() {
-    if (get_option('uapm_call_schema_version') === '1') return;
+    if (get_option('uapm_call_schema_version') === '2') return;
     global $wpdb;
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     $c = $wpdb->get_charset_collate();
     dbDelta("CREATE TABLE " . cmsfc_call_table() . " (
         id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+        client_uuid char(36) NOT NULL DEFAULT '',
+        revision bigint(20) unsigned NOT NULL DEFAULT 1,
+        deleted_at datetime NULL,
         domain varchar(190) NOT NULL DEFAULT '',
         country varchar(120) NOT NULL DEFAULT '',
         site_type varchar(120) NOT NULL DEFAULT '',
@@ -38,6 +41,8 @@ function cmsfc_call_install() {
         created_at datetime NOT NULL,
         updated_at datetime NOT NULL,
         PRIMARY KEY  (id),
+        KEY client_uuid (client_uuid),
+        KEY deleted_at (deleted_at),
         KEY domain (domain),
         KEY country (country),
         KEY project_id (project_id),
@@ -53,7 +58,7 @@ function cmsfc_call_install() {
         PRIMARY KEY  (id),
         KEY record_id (record_id)
     ) $c;");
-    update_option('uapm_call_schema_version', '1', false);
+    update_option('uapm_call_schema_version', '2', false);
 }
 add_action('plugins_loaded', __NAMESPACE__ . '\\cmsfc_call_install', 30);
 
