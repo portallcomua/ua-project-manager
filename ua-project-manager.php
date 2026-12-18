@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.5.18'); // Fix global Cloud Agent class references in the namespaced Telegram handler.
+    define('UAPM_VERSION', '1.5.18'); // Includes hardened GitHub release update detection. // Fix global Cloud Agent class references in the namespaced Telegram handler.
 }
 
 if (!defined('UAPM_DB_VERSION')) {
