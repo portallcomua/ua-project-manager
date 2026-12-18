@@ -114,7 +114,7 @@ function cmsfc_call_insert($data, $allow_duplicate = false) {
     global $wpdb;
     $data = cmsfc_call_clean($data);
     if (!$data['domain']) return new \WP_Error('uapm_call_domain', 'У рядку немає коректного домену.');
-    if (!$allow_duplicate && $wpdb->get_var($wpdb->prepare("SELECT id FROM " . cmsfc_call_table() . " WHERE domain=%s LIMIT 1", $data['domain']))) {
+    if (!$allow_duplicate && $wpdb->get_var($wpdb->prepare("SELECT id FROM " . cmsfc_call_table() . " WHERE domain=%s AND deleted_at IS NULL LIMIT 1", $data['domain']))) {
         return new \WP_Error('uapm_call_duplicate', 'Такий домен уже є у списку.');
     }
     $data['created_at'] = current_time('mysql');
@@ -137,7 +137,7 @@ add_action('admin_post_uapm_call_save', function () {
     if ($id) {
         $old = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . cmsfc_call_table() . " WHERE id=%d", $id), ARRAY_A);
         if (!$old) cmsfc_call_redirect(array('error'=>'missing'));
-        $duplicate = $wpdb->get_var($wpdb->prepare("SELECT id FROM " . cmsfc_call_table() . " WHERE domain=%s AND id<>%d LIMIT 1", $data['domain'], $id));
+        $duplicate = $wpdb->get_var($wpdb->prepare("SELECT id FROM " . cmsfc_call_table() . " WHERE domain=%s AND id<>%d AND deleted_at IS NULL LIMIT 1", $data['domain'], $id));
         if ($duplicate) cmsfc_call_redirect(array('error'=>'duplicate'));
         $wpdb->update(cmsfc_call_table(), $data, array('id'=>$id));
         $result = sanitize_key($_POST['history_result'] ?? '');
@@ -156,7 +156,7 @@ add_action('admin_post_uapm_call_save', function () {
 add_action('admin_post_uapm_call_delete', function () {
     if (!cmsfc_call_capable()) wp_die('Недостатньо прав.');
     $id=absint($_GET['id'] ?? 0); check_admin_referer('uapm_call_delete_'.$id);
-    global $wpdb; $wpdb->delete(cmsfc_call_table(), array('id'=>$id)); $wpdb->delete(cmsfc_call_history_table(), array('record_id'=>$id));
+    global $wpdb; $old=$wpdb->get_row($wpdb->prepare("SELECT revision FROM ".cmsfc_call_table()." WHERE id=%d",$id),ARRAY_A); if($old){$wpdb->update(cmsfc_call_table(),array('deleted_at'=>current_time('mysql'),'updated_at'=>current_time('mysql'),'revision'=>max(1,(int)($old['revision']??1))+1),array('id'=>$id));}
     cmsfc_call_redirect(array('deleted'=>1));
 });
 add_action('admin_post_uapm_call_toggle_done', function () {
@@ -359,7 +359,7 @@ function cmsfc_call_page() {
             echo '<h2>Перевірка імпорту — '.count($rows).' рядків</h2><p>Якщо домен уже є в таблиці, повторне додавання вимкнене. Постав галочку «Так» лише для тих дублів, які потрібно додати повторно.</p>';
             echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="uapm_call_import_commit"><input type="hidden" name="token" value="'.esc_attr($token).'">';wp_nonce_field('uapm_call_import_commit_'.$token);
             echo '<table class="widefat striped"><thead><tr><th>Додати дубль?</th><th>Домен</th><th>Країна</th><th>Email</th><th>Телефон</th></tr></thead><tbody>';
-            $seen_domains=array(); foreach($rows as $i=>$row){$d=cmsfc_call_clean($row);$dup=$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE domain=%s LIMIT 1",$d['domain']));$dup=$dup || isset($seen_domains[$d['domain']]);$seen_domains[$d['domain']]=true;echo '<tr><td>'.($dup?'<label><input type="checkbox" name="allow_duplicate[]" value="'.(int)$i.'"> Так</label>':'Ні — новий').'</td><td>'.esc_html($d['domain']).'</td><td>'.esc_html($d['country']).'</td><td>'.esc_html($d['email']).'</td><td>'.esc_html($d['phone']).'</td></tr>';}
+            $seen_domains=array(); foreach($rows as $i=>$row){$d=cmsfc_call_clean($row);$dup=$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE domain=%s AND deleted_at IS NULL LIMIT 1",$d['domain']));$dup=$dup || isset($seen_domains[$d['domain']]);$seen_domains[$d['domain']]=true;echo '<tr><td>'.($dup?'<label><input type="checkbox" name="allow_duplicate[]" value="'.(int)$i.'"> Так</label>':'Ні — новий').'</td><td>'.esc_html($d['domain']).'</td><td>'.esc_html($d['country']).'</td><td>'.esc_html($d['email']).'</td><td>'.esc_html($d['phone']).'</td></tr>';}
             echo '</tbody></table><p><button class="button button-primary">Підтвердити імпорт</button> <a class="button" href="'.esc_url(admin_url('admin.php?page=uapm-finder-calls')).'">Скасувати</a></p></form>';
         }
     }
@@ -378,7 +378,7 @@ function cmsfc_call_page() {
         echo '<p>Додати запис в історію: <input name="history_result" placeholder="Результат"> <input name="history_note" class="regular-text" placeholder="Наприклад: написав у Viber, Оксана попросила передзвонити"></p><button class="button button-primary">Зберегти контакт</button></form>';
         if($record){$hist=$wpdb->get_results($wpdb->prepare("SELECT * FROM ".cmsfc_call_history_table()." WHERE record_id=%d ORDER BY id DESC LIMIT 30",$edit));echo '<h3>Історія контактів</h3><ul>';foreach($hist as $h)echo '<li>'.esc_html($h->created_at.' · '.$h->result.' · '.$h->note).'</li>';echo '</ul>';}
     }
-    $project=absint($_GET['project']??0);$country=sanitize_text_field(wp_unslash($_GET['country']??''));$empty=sanitize_key($_GET['empty']??'');$search=sanitize_text_field(wp_unslash($_GET['s']??''));$where=array('1=1');$args=array();
+    $project=absint($_GET['project']??0);$country=sanitize_text_field(wp_unslash($_GET['country']??''));$empty=sanitize_key($_GET['empty']??'');$search=sanitize_text_field(wp_unslash($_GET['s']??''));$where=array('deleted_at IS NULL');$args=array();
     if($project){$where[]='project_id=%d';$args[]=$project;}if($country!==''){$where[]='country=%s';$args[]=$country;}
     if($empty){$col=sanitize_key($_GET['field']??'email');$allowed=array('email','phone','viber','telegram','whatsapp','country');if(in_array($col,$allowed,true))$where[]=$empty==='empty'?"($col='' OR $col IS NULL)":"($col<>'' AND $col IS NOT NULL)";}
     $filter_fields=array('domain','country','site_type','email','phone','viber','telegram','whatsapp','comments');
