@@ -255,6 +255,7 @@ final class UAPM_REST_API {
                     'done' => (int) ($call_row['done'] ?? 0),
                     'last_call' => (string) ($call_row['last_call'] ?? ''),
                     'next_call' => (string) ($call_row['next_call'] ?? ''),
+                    'reminder_date' => (string) ($call_row['reminder_date'] ?? ''),
                     'deleted_at' => !empty($call_row['deleted_at']) ? (string) $call_row['deleted_at'] : null,
                     'updated_at' => (string) ($call_row['updated_at'] ?? ''),
                 );
@@ -834,6 +835,7 @@ final class UAPM_REST_API {
                     'done' => !empty($incoming['done']) ? 1 : 0,
                     'last_call' => $date_value($incoming['last_call'] ?? null),
                     'next_call' => $date_value($incoming['next_call'] ?? null),
+                    'reminder_date' => !empty($incoming['reminder_date']) && preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', (string) $incoming['reminder_date']) ? sanitize_text_field($incoming['reminder_date']) : null,
                     'deleted_at' => $deleted_at,
                     'updated_at' => $now,
                 );
