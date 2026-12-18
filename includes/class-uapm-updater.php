@@ -46,6 +46,7 @@ class UAPM_Updater {
         // Plugins, so GitHub releases are not hidden behind WordPress's
         // normal 12-hour update-check interval.
         add_action('load-plugins.php', array(__CLASS__, 'refresh_plugins_screen_update'), 1);
+        add_action('load-plugins.php', array(__CLASS__, 'force_plugins_screen_update'), 99);
     }
 
     public static function refresh_plugins_screen_update() {
@@ -81,6 +82,50 @@ class UAPM_Updater {
         delete_transient(self::CACHE_KEY . '_' . md5(self::REPOSITORY));
 
         wp_update_plugins();
+    }
+
+    public static function force_plugins_screen_update() {
+        if (!current_user_can('update_plugins') || get_transient('uapm_github_screen_check')) {
+            return;
+        }
+        set_transient('uapm_github_screen_check', 1, 60);
+        if (!function_exists('get_plugins')) {
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        }
+        $plugins = get_plugins();
+        $plugin_file = defined('UAPM_BASENAME') && isset($plugins[UAPM_BASENAME]) ? UAPM_BASENAME : '';
+        if ($plugin_file === '') {
+            foreach ($plugins as $file => $data) {
+                if (basename($file) === 'ua-project-manager.php' && stripos(wp_strip_all_tags($data['Name'] ?? ''), 'UA Project Manager') !== false) {
+                    $plugin_file = $file;
+                    break;
+                }
+            }
+        }
+        if ($plugin_file === '' || empty($plugins[$plugin_file])) return;
+
+        self::$cache = array();
+        delete_transient(self::CACHE_KEY . '_' . md5(self::REPOSITORY));
+        $release = self::get_remote_release(self::REPOSITORY, true);
+        if (!$release) return;
+
+        $plugin_data = $plugins[$plugin_file];
+        $local_version = !empty($plugin_data['Version']) ? sanitize_text_field($plugin_data['Version']) : '0.0.0';
+        $remote_version = self::get_release_version($release);
+        if ($remote_version === '' || !version_compare($remote_version, $local_version, '>')) return;
+
+        $update = self::build_update_response($plugin_file, $plugin_data, $release);
+        if (!$update) return;
+
+        $transient = get_site_transient('update_plugins');
+        if (!is_object($transient)) $transient = new stdClass();
+        if (!isset($transient->checked) || !is_array($transient->checked)) $transient->checked = array();
+        if (!isset($transient->response) || !is_array($transient->response)) $transient->response = array();
+        if (!isset($transient->no_update) || !is_array($transient->no_update)) $transient->no_update = array();
+        $transient->checked[$plugin_file] = $local_version;
+        $transient->response[$plugin_file] = $update;
+        unset($transient->no_update[$plugin_file]);
+        set_site_transient('update_plugins', $transient);
     }
 
     private static function get_repository_from_plugin_data($plugin_data) {
@@ -297,7 +342,7 @@ class UAPM_Updater {
 
         return (object) array(
             'id' => 'https://github.com/' . self::REPOSITORY,
-            'slug' => dirname($plugin_file),
+            'slug' => 'ua-project-manager',
             'plugin' => $plugin_file,
             'version' => $version,
             'new_version' => $version,
