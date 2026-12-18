@@ -224,7 +224,7 @@ final class UAPM_REST_API {
 
         // Pull newly saved Web Finder/contact-list data into the shared call list before sync.
         if (function_exists('UAPM\\WebFinder\\cmsfc_call_import_from_existing') && !get_transient('uapm_call_mobile_source_sync')) {
-            \\UAPM\\WebFinder\\cmsfc_call_import_from_existing();
+            \UAPM\WebFinder\cmsfc_call_import_from_existing();
             set_transient('uapm_call_mobile_source_sync', 1, 5 * MINUTE_IN_SECONDS);
         }
 
