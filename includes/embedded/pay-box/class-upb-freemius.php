@@ -692,10 +692,10 @@ class UPB_Freemius {
 
 		if ( 67 === (int) $service_id && $email && is_email( $email ) ) {
 			if ( '' === $domain ) {
-				return new \\WP_REST_Response( array( 'valid' => false, 'status' => 'domain_required', 'message' => 'HumHub domain is required for this product.' ), 200 );
+				return new \WP_REST_Response( array( 'valid' => false, 'status' => 'domain_required', 'message' => 'HumHub domain is required for this product.' ), 200 );
 			}
 			$row = self::get_email_domain_bound_license( $service_id, $email, $domain );
-			return new \\WP_REST_Response( array(
+			return new \WP_REST_Response( array(
 				'valid'       => (bool) $row,
 				'status'      => $row ? $row->status : 'not_found_or_already_bound',
 				'expires'     => $row && (int) $row->expires ? (int) $row->expires : 0,
