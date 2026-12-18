@@ -1227,7 +1227,29 @@ JS;
         wp_nonce_field('uapm_ai_marketing_status', 'uapm_ai_status_nonce');
 
         self::field('project[name]', self::t('Назва проєкту', 'Project name'), $value('name'), 'text', true);
-        self::field('project[slug]', self::t('Системна назва (slug)', 'System slug'), $value('slug'));
+        self::field('project[slug]', self::t('Канонічний аліас / project_key (автоматично з назви, можна змінити)', 'Canonical alias / project_key (generated from name, editable)'), $value('slug'));
+        echo '<p class="description" id="uapm-project-key-help">Аліас автоматично формується з назви проєкту. Якщо змінити назву, аліас оновиться, доки ви не редагували його вручну. Цей аліас використовується як еталон для сторінки продукту та Pay Box; назву GitHub-репозиторію перевіряйте окремо.</p>';
+        echo '<script>
+        (function(){
+            var form=document.querySelector(".uapm-project-main-form");
+            if(!form || form.dataset.projectKeyBound==="1") return;
+            form.dataset.projectKeyBound="1";
+            var name=form.querySelector("[name=\"project[name]\"]");
+            var slug=form.querySelector("[name=\"project[slug]\"]");
+            if(!name || !slug) return;
+            var manual=false;
+            slug.addEventListener("input",function(){ manual=true; });
+            function makeSlug(value){
+                value=(value||"").toString().trim().toLowerCase();
+                if(value.normalize) value=value.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"");
+                value=value.replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"");
+                return value;
+            }
+            name.addEventListener("input",function(){
+                if(!manual){ slug.value=makeSlug(name.value); slug.dispatchEvent(new Event("change",{bubbles:true})); }
+            });
+        })();
+        </script>';
         self::field('project[version]', self::t('Версія', 'Version'), $value('version', ''));
         self::field('project[author]', self::t('Автор', 'Author'), $value('author', 'UAServer'));
 
