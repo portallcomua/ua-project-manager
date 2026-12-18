@@ -142,6 +142,7 @@ add_action('admin_post_uapm_call_save', function () {
         if (!$old) cmsfc_call_redirect(array('error'=>'missing'));
         $duplicate = $wpdb->get_var($wpdb->prepare("SELECT id FROM " . cmsfc_call_table() . " WHERE domain=%s AND id<>%d AND deleted_at IS NULL LIMIT 1", $data['domain'], $id));
         if ($duplicate) cmsfc_call_redirect(array('error'=>'duplicate'));
+        $data['revision'] = max(1, (int) ($old['revision'] ?? 1)) + 1;
         $wpdb->update(cmsfc_call_table(), $data, array('id'=>$id));
         $result = sanitize_key($_POST['history_result'] ?? '');
         $note = sanitize_textarea_field(wp_unslash($_POST['history_note'] ?? ''));
