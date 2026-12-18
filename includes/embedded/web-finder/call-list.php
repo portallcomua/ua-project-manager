@@ -12,6 +12,7 @@ function cmsfc_call_history_table() {
     return $wpdb->prefix . 'uapm_call_history';
 }
 function cmsfc_call_install() {
+    if (get_option('uapm_call_schema_version') === '1') return;
     global $wpdb;
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     $c = $wpdb->get_charset_collate();
@@ -84,7 +85,7 @@ function cmsfc_call_clean($row) {
         'project_id' => absint($row['project_id'] ?? 0),
         'advertiser_id' => absint($row['advertiser_id'] ?? 0),
         'call_status' => sanitize_key($row['call_status'] ?? 'not_called'),
-        'done' => !empty($row['done']) ? 1 : 0,
+        'done' => in_array(mb_strtolower(trim((string)($row['done'] ?? ''))), array('1','yes','true','так','виконано','done'), true) ? 1 : 0,
         'source' => sanitize_key($row['source'] ?? 'import'),
     );
 }
@@ -255,7 +256,7 @@ add_action('admin_post_uapm_call_sync_sources',function(){
 function cmsfc_call_page() {
     if(!cmsfc_call_capable())wp_die('Недостатньо прав.');
     global $wpdb;
-    $table=cmsfc_call_table();$edit=absint($_GET['edit']??0);$record=$edit?$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%d",$edit),ARRAY_A):null;
+    $table=cmsfc_call_table();$has_edit=isset($_GET['edit']);$edit=absint($_GET['edit']??0);$record=$edit?$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%d",$edit),ARRAY_A):null;
     echo '<div class="wrap"><h1>Обзвон</h1><p>Єдина робоча таблиця контактів для дзвінків, нотаток та подальшого зв’язку.</p>';
     if(isset($_GET['saved']))echo '<div class="notice notice-success"><p>Запис збережено.</p></div>';
     if(isset($_GET['imported']))echo '<div class="notice notice-success"><p>Додано: '.absint($_GET['imported']).'; пропущено: '.absint($_GET['skipped']??0).'.</p></div>';
@@ -267,7 +268,7 @@ function cmsfc_call_page() {
             echo '<h2>Перевірка імпорту — '.count($rows).' рядків</h2><p>Якщо домен уже є в таблиці, повторне додавання вимкнене. Постав галочку «Так» лише для тих дублів, які потрібно додати повторно.</p>';
             echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="uapm_call_import_commit"><input type="hidden" name="token="'.esc_attr($token).'">';wp_nonce_field('uapm_call_import_commit_'.$token);
             echo '<table class="widefat striped"><thead><tr><th>Додати дубль?</th><th>Домен</th><th>Країна</th><th>Email</th><th>Телефон</th></tr></thead><tbody>';
-            foreach($rows as $i=>$row){$d=cmsfc_call_clean($row);$dup=$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE domain=%s LIMIT 1",$d['domain']));echo '<tr><td>'.($dup?'<label><input type="checkbox" name="allow_duplicate[]" value="'.(int)$i.'"> Так</label>':'Ні — новий').'</td><td>'.esc_html($d['domain']).'</td><td>'.esc_html($d['country']).'</td><td>'.esc_html($d['email']).'</td><td>'.esc_html($d['phone']).'</td></tr>';}
+            $seen_domains=array(); foreach($rows as $i=>$row){$d=cmsfc_call_clean($row);$dup=$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE domain=%s LIMIT 1",$d['domain']));$dup=$dup || isset($seen_domains[$d['domain']]);$seen_domains[$d['domain']]=true;echo '<tr><td>'.($dup?'<label><input type="checkbox" name="allow_duplicate[]" value="'.(int)$i.'"> Так</label>':'Ні — новий').'</td><td>'.esc_html($d['domain']).'</td><td>'.esc_html($d['country']).'</td><td>'.esc_html($d['email']).'</td><td>'.esc_html($d['phone']).'</td></tr>';}
             echo '</tbody></table><p><button class="button button-primary">Підтвердити імпорт</button> <a class="button" href="'.esc_url(admin_url('admin.php?page=uapm-finder-calls')).'">Скасувати</a></p></form>';
         }
     }
@@ -276,12 +277,13 @@ function cmsfc_call_page() {
     echo '<a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uapm_call_export&format=csv'),'uapm_call_export')).'">Експорт CSV</a> <a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uapm_call_export&format=xlsx'),'uapm_call_export')).'">Експорт XLSX</a>';
     echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="uapm_call_sync_sources">';wp_nonce_field('uapm_call_sync_sources');echo '<button class="button">Підтягнути зі списків контактів і сайтів</button></form>';
     echo '<a class="button button-primary" href="'.esc_url(admin_url('admin.php?page=uapm-finder-calls&edit=0')).'">Додати контакт</a></div>';
-    if($edit){
+    if($has_edit){
         $r=$record?:array();echo '<h2>'.($record?'Редагувати контакт':'Новий контакт').'</h2><form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="uapm_call_save"><input type="hidden" name="id" value="'.(int)$edit.'">';wp_nonce_field('uapm_call_save');
         $fields=array('domain'=>'Домен','country'=>'Країна','site_type'=>'Вид діяльності','email'=>'Email','phone'=>'Телефон','viber'=>'Viber','telegram'=>'Telegram','whatsapp'=>'WhatsApp','socials'=>'Соцмережі','comments'=>'Мої коментарі');
         echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:1100px">';
         foreach($fields as $k=>$label){$val=$r[$k]??'';echo '<label>'.esc_html($label).'<br>'.($k==='comments'||$k==='socials'?'<textarea name="'.$k.'" rows="3" style="width:100%">'.esc_textarea($val).'</textarea>':'<input style="width:100%" name="'.$k.'" value="'.esc_attr($val).'">').'</label>';}
         echo '</div><p><label>Результат дзвінка <select name="call_status">';$statuses=array('not_called'=>'Не дзвонив','no_answer'=>'Не відповів','talked'=>'Поговорили','viber'=>'Написав у Viber','messenger'=>'Написав у месенджер','callback'=>'Передзвонити','not_interested'=>'Не цікаво','customer'=>'Клієнт');foreach($statuses as $k=>$v)echo '<option value="'.esc_attr($k).'" '.selected($r['call_status']??'not_called',$k,false).'>'.esc_html($v).'</option>';echo '</select></label> <label><input type="checkbox" name="done" value="1" '.checked(!empty($r['done']),true,false).'> Виконано</label></p>';
+        echo '<p><label>Проєкт <select name="project_id"><option value="0">— не прив’язано —</option>';foreach($projects as $p)echo '<option value="'.(int)$p->id.'" '.selected((int)($r['project_id']??0),(int)$p->id,false).'>'.esc_html($p->name).'</option>';echo '</select></label> <label>Рекламодавець ID <input type="number" name="advertiser_id" min="0" value="'.(int)($r['advertiser_id']??0).'"></label></p>';
         echo '<p>Додати запис в історію: <input name="history_result" placeholder="Результат"> <input name="history_note" class="regular-text" placeholder="Наприклад: написав у Viber, Оксана попросила передзвонити"></p><button class="button button-primary">Зберегти контакт</button></form>';
         if($record){$hist=$wpdb->get_results($wpdb->prepare("SELECT * FROM ".cmsfc_call_history_table()." WHERE record_id=%d ORDER BY id DESC LIMIT 30",$edit));echo '<h3>Історія контактів</h3><ul>';foreach($hist as $h)echo '<li>'.esc_html($h->created_at.' · '.$h->result.' · '.$h->note).'</li>';echo '</ul>';}
     }
