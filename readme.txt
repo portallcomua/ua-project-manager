@@ -1,3 +1,6 @@
+= 1.5.18 =
+* Harden the GitHub updater fallback so WordPress can discover releases even when its checked-plugin transient is not populated yet; clear stale no-update entries when a newer release is found.
+
 = 1.5.17 =
 * Add the shared call list with CSV/XLSX import and export, duplicate approval, editable call outcomes, follow-up dates, and source-list merging.
 * Add UUID/revision-based offline synchronization for call records between WordPress and the companion PWA, including soft-delete propagation and conflict protection.
