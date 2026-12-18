@@ -349,8 +349,20 @@ class UAPM_Updater {
      * Legacy fallback. The native Update URI filter above is the primary path.
      */
     public static function check_updates($transient) {
-        if (!is_object($transient) || empty($transient->checked) || !is_array($transient->checked)) {
+        if (!is_object($transient)) {
             return $transient;
+        }
+
+        // Do not depend on WordPress having populated "checked" already.
+        // Some update paths read the plugin transient before that map exists.
+        if (!isset($transient->checked) || !is_array($transient->checked)) {
+            $transient->checked = array();
+        }
+        if (!isset($transient->response) || !is_array($transient->response)) {
+            $transient->response = array();
+        }
+        if (!isset($transient->no_update) || !is_array($transient->no_update)) {
+            $transient->no_update = array();
         }
 
         if (!function_exists('get_plugins')) {
@@ -358,40 +370,40 @@ class UAPM_Updater {
         }
 
         $plugins = get_plugins();
+        $candidate = defined('UAPM_BASENAME') ? UAPM_BASENAME : '';
+        if ($candidate !== '' && !isset($plugins[$candidate])) {
+            $candidate = '';
+        }
 
         foreach ($plugins as $plugin_file => $plugin_data) {
-            if (defined('UAPM_BASENAME') && $plugin_file !== UAPM_BASENAME) {
+            $is_our_plugin = ($candidate !== '' && $plugin_file === $candidate)
+                || self::get_repository_from_plugin_data($plugin_data) === self::REPOSITORY;
+            if (!$is_our_plugin) {
                 continue;
             }
 
-            // Identify this plugin by its actual installed plugin file first.
-            // Update URI metadata is not consistently exposed by every WordPress
-            // update-check path, so it must not be the only way to recognize UAPM.
-            $is_our_plugin = defined('UAPM_BASENAME') && $plugin_file === UAPM_BASENAME;
-            if (!$is_our_plugin && self::get_repository_from_plugin_data($plugin_data) !== self::REPOSITORY) {
+            $local_version = isset($plugin_data['Version'])
+                ? sanitize_text_field($plugin_data['Version'])
+                : '0.0.0';
+            if ($local_version === '') {
                 continue;
             }
 
+            $transient->checked[$plugin_file] = $local_version;
             $release = self::get_remote_release(self::REPOSITORY);
-
             if (!$release) {
                 continue;
             }
 
             $remote_version = self::get_release_version($release);
-            $local_version = isset($plugin_data['Version']) ? $plugin_data['Version'] : '0.0.0';
-
             if ($remote_version === '' || !version_compare($remote_version, $local_version, '>')) {
                 continue;
             }
 
             $update = self::build_update_response($plugin_file, $plugin_data, $release);
-
             if ($update) {
-                if (!isset($transient->response) || !is_array($transient->response)) {
-                    $transient->response = array();
-                }
                 $transient->response[$plugin_file] = $update;
+                unset($transient->no_update[$plugin_file]);
             }
         }
 
