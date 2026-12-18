@@ -220,7 +220,7 @@ add_action('admin_post_uapm_call_import_commit', function () {
     if(!is_array($rows)) cmsfc_call_redirect(array('error'=>'preview_expired'));
     $allow=array_map('absint',(array)($_POST['allow_duplicate']??array())); $added=0;$skipped=0;
     foreach($rows as $i=>$row){$d=cmsfc_call_clean($row);if(!$d['domain']){$skipped++;continue;}
-        global $wpdb; $dup=$wpdb->get_var($wpdb->prepare("SELECT id FROM ".cmsfc_call_table()." WHERE domain=%s LIMIT 1",$d['domain']));
+        global $wpdb; $dup=$wpdb->get_var($wpdb->prepare("SELECT id FROM ".cmsfc_call_table()." WHERE domain=%s AND deleted_at IS NULL LIMIT 1",$d['domain']));
         if($dup && !in_array((int)$i,$allow,true)){$skipped++;continue;}
         $res=cmsfc_call_insert($d,(bool)$dup); if(!is_wp_error($res))$added++;else $skipped++;
     }
