@@ -1,3 +1,8 @@
+= 1.5.19 =
+* Fix the Plugins-screen update row by forcing a fresh GitHub release check and injecting the standard Update now response for the installed plugin basename.
+* Add a separate reminder date to call records, show only today's reminders above the call list, and jump to/highlight the matching domain record.
+* Preserve reminder dates through CSV/XLSX import/export and mobile synchronization.
+
 = 1.5.18 =
 * Harden the GitHub updater fallback so WordPress can discover releases even when its checked-plugin transient is not populated yet; clear stale no-update entries when a newer release is found.
 
