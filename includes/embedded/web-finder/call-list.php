@@ -85,7 +85,8 @@ function cmsfc_call_clean($row) {
         'project_id' => absint($row['project_id'] ?? 0),
         'advertiser_id' => absint($row['advertiser_id'] ?? 0),
         'call_status' => sanitize_key($row['call_status'] ?? 'not_called'),
-        'done' => in_array(mb_strtolower(trim((string)($row['done'] ?? ''))), array('1','yes','true','так','виконано','done'), true) ? 1 : 0,
+        'next_call' => !empty($row['next_call']) ? sanitize_text_field($row['next_call']) : null,
+        'done' => in_array(strtolower(trim((string)($row['done'] ?? ''))), array('1','yes','true','так','виконано','done'), true) ? 1 : 0,
         'source' => sanitize_key($row['source'] ?? 'import'),
     );
 }
@@ -179,7 +180,7 @@ function cmsfc_call_parse_file($file) {
     return array_values(array_filter($rows,function($r){return !empty($r['domain']) || !empty($r['url']);}));
 }
 function cmsfc_call_header_key($h) {
-    $h=mb_strtolower(trim(preg_replace('/^\xEF\xBB\xBF/','',(string)$h)));
+    $h=strtolower(trim(preg_replace('/^\xEF\xBB\xBF/','',(string)$h)));
     $map=array('домен'=>'domain','domain'=>'domain','сайт'=>'domain','url'=>'url','країна'=>'country','country'=>'country','вид діяльності'=>'site_type','діяльність'=>'site_type','cms'=>'site_type','email'=>'email','e-mail'=>'email','емейл'=>'email','телефон'=>'phone','phone'=>'phone','viber'=>'viber','вайбер'=>'viber','telegram'=>'telegram','телеграм'=>'telegram','whatsapp'=>'whatsapp','ватсап'=>'whatsapp','соцмережі'=>'socials','социальные сети'=>'socials','socials'=>'socials','мої коментарі'=>'comments','коментарі'=>'comments','comments'=>'comments','примітка'=>'comments','проєкт'=>'project_id','проект'=>'project_id','project_id'=>'project_id','результат'=>'call_status','call_status'=>'call_status','виконано'=>'done');
     return $map[$h]??sanitize_key(str_replace(' ','_',$h));
 }
