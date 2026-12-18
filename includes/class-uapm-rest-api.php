@@ -259,7 +259,7 @@ final class UAPM_REST_API {
         $ad_blocks = $wpdb->prefix . 'uapm_ad_blocks';
         $ad_adv = $wpdb->prefix . 'uapm_ad_advertisers';
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($ad_blocks))) === $ad_blocks) {
-            $rows = $wpdb->get_results("SELECT b.*, a.name AS advertiser_name, a.website AS advertiser_website, a.email AS advertiser_email FROM {$ad_blocks} b LEFT JOIN {$ad_adv} a ON a.id = b.advertiser_id ORDER BY b.id DESC LIMIT 300", ARRAY_A);
+            $rows = $wpdb->get_results("SELECT b.*, a.name AS advertiser_name, a.website AS advertiser_website, a.email AS advertiser_email, a.phone AS advertiser_phone, a.viber AS advertiser_viber, a.telegram AS advertiser_telegram FROM {$ad_blocks} b LEFT JOIN {$ad_adv} a ON a.id = b.advertiser_id ORDER BY b.id DESC LIMIT 300", ARRAY_A);
             foreach ((array) $rows as $row) {
                 $advertising[] = array(
                     'id' => (int) $row['id'],
@@ -267,6 +267,9 @@ final class UAPM_REST_API {
                     'advertiser_name' => (string) ($row['advertiser_name'] ?? ''),
                     'advertiser_email' => (string) ($row['advertiser_email'] ?? ''),
                     'advertiser_website' => (string) ($row['advertiser_website'] ?? ''),
+                    'advertiser_phone' => (string) ($row['advertiser_phone'] ?? ''),
+                    'advertiser_viber' => (string) ($row['advertiser_viber'] ?? ''),
+                    'advertiser_telegram' => (string) ($row['advertiser_telegram'] ?? ''),
                     'project_ids' => array_values(array_unique(array_filter(array_map('absint', (array) json_decode((string) ($row['project_ids'] ?? '[]'), true))))),
                     'target_url' => (string) ($row['target_url'] ?? ''),
                     'banner_image' => (string) ($row['banner_image'] ?? ''),
@@ -872,7 +875,10 @@ final class UAPM_REST_API {
                         $advertiser_update = array('updated_at' => $now);
                         if ($adv_name !== '') $advertiser_update['name'] = $adv_name;
                         if (isset($ad['advertiser_email'])) $advertiser_update['email'] = sanitize_email($ad['advertiser_email']);
-                        if ($target_url !== '') $advertiser_update['website'] = $target_url;
+                        if (array_key_exists('advertiser_website', $ad)) $advertiser_update['website'] = esc_url_raw($ad['advertiser_website']);
+                        foreach (array('advertiser_phone' => 'phone', 'advertiser_viber' => 'viber', 'advertiser_telegram' => 'telegram') as $input_key => $column) {
+                            if (array_key_exists($input_key, $ad)) $advertiser_update[$column] = sanitize_text_field($ad[$input_key]);
+                        }
                         $wpdb->update($ad_adv, $advertiser_update, array('id' => $advertiser_id));
                     }
                     $applied++;
@@ -908,7 +914,10 @@ final class UAPM_REST_API {
                         $wpdb->insert($ad_adv, array(
                             'name' => $adv_name,
                             'email' => $advertiser_email,
-                            'website' => $target_url,
+                            'website' => esc_url_raw($ad['advertiser_website'] ?? $target_url),
+                            'phone' => sanitize_text_field($ad['advertiser_phone'] ?? ''),
+                            'viber' => sanitize_text_field($ad['advertiser_viber'] ?? ''),
+                            'telegram' => sanitize_text_field($ad['advertiser_telegram'] ?? ''),
                             'created_at' => $now,
                             'updated_at' => $now,
                         ));
