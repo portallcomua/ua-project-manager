@@ -74,6 +74,21 @@ function cmsfc_call_domain($value) {
     $host = preg_replace('/^www\./i', '', strtolower((string)$host));
     return sanitize_text_field($host);
 }
+function cmsfc_call_project_id($value) {
+    $id = absint($value);
+    if ($id || !class_exists('\\UAPM_Projects')) return $id;
+    $needle = strtolower(trim((string) $value));
+    if ($needle === '') return 0;
+    foreach ((array) \\UAPM_Projects::get_all(array('limit' => 500, 'orderby' => 'name', 'order' => 'ASC')) as $project) {
+        $names = array(
+            strtolower((string) ($project->name ?? '')),
+            strtolower((string) ($project->slug ?? '')),
+            strtolower((string) ($project->project_key ?? '')),
+        );
+        if (in_array($needle, array_filter($names), true)) return absint($project->id ?? 0);
+    }
+    return 0;
+}
 function cmsfc_call_clean($row) {
     $domain = cmsfc_call_domain($row['domain'] ?? $row['url'] ?? '');
     return array(
@@ -87,7 +102,7 @@ function cmsfc_call_clean($row) {
         'whatsapp' => sanitize_text_field($row['whatsapp'] ?? ''),
         'socials' => sanitize_textarea_field($row['socials'] ?? $row['social_networks'] ?? ''),
         'comments' => sanitize_textarea_field($row['comments'] ?? $row['note'] ?? ''),
-        'project_id' => absint($row['project_id'] ?? 0),
+        'project_id' => cmsfc_call_project_id($row['project_id'] ?? $row['project'] ?? ''),
         'advertiser_id' => absint($row['advertiser_id'] ?? 0),
         'call_status' => sanitize_key($row['call_status'] ?? 'not_called'),
         'next_call' => !empty($row['next_call']) ? str_replace('T', ' ', sanitize_text_field($row['next_call'])) : null,
@@ -153,7 +168,7 @@ add_action('admin_post_uapm_call_toggle_done', function () {
 });
 
 function cmsfc_call_headers() {
-    return array('domain'=>'Домен','country'=>'Країна','site_type'=>'Вид діяльності','email'=>'Email','phone'=>'Телефон','viber'=>'Viber','telegram'=>'Telegram','whatsapp'=>'WhatsApp','socials'=>'Соцмережі','comments'=>'Мої коментарі','project_id'=>'Проєкт','call_status'=>'Результат','done'=>'Виконано');
+    return array('domain'=>'Домен','country'=>'Країна','site_type'=>'Вид діяльності','email'=>'Email','phone'=>'Телефон','viber'=>'Viber','telegram'=>'Telegram','whatsapp'=>'WhatsApp','socials'=>'Соцмережі','comments'=>'Мої коментарі','project_id'=>'Проєкт','advertiser_id'=>'Рекламодавець ID','call_status'=>'Результат','done'=>'Виконано','last_call'=>'Останній контакт','next_call'=>'Наступний контакт');
 }
 function cmsfc_call_parse_file($file) {
     $name = strtolower((string)($file['name'] ?? ''));
@@ -186,7 +201,7 @@ function cmsfc_call_parse_file($file) {
 }
 function cmsfc_call_header_key($h) {
     $h=strtolower(trim(preg_replace('/^\xEF\xBB\xBF/','',(string)$h)));
-    $map=array('домен'=>'domain','domain'=>'domain','сайт'=>'domain','url'=>'url','країна'=>'country','country'=>'country','вид діяльності'=>'site_type','діяльність'=>'site_type','cms'=>'site_type','email'=>'email','e-mail'=>'email','емейл'=>'email','телефон'=>'phone','phone'=>'phone','viber'=>'viber','вайбер'=>'viber','telegram'=>'telegram','телеграм'=>'telegram','whatsapp'=>'whatsapp','ватсап'=>'whatsapp','соцмережі'=>'socials','социальные сети'=>'socials','socials'=>'socials','мої коментарі'=>'comments','коментарі'=>'comments','comments'=>'comments','примітка'=>'comments','проєкт'=>'project_id','проект'=>'project_id','project_id'=>'project_id','результат'=>'call_status','call_status'=>'call_status','виконано'=>'done');
+    $map=array('домен'=>'domain','domain'=>'domain','сайт'=>'domain','url'=>'url','країна'=>'country','country'=>'country','вид діяльності'=>'site_type','діяльність'=>'site_type','cms'=>'site_type','email'=>'email','e-mail'=>'email','емейл'=>'email','телефон'=>'phone','phone'=>'phone','viber'=>'viber','вайбер'=>'viber','telegram'=>'telegram','телеграм'=>'telegram','whatsapp'=>'whatsapp','ватсап'=>'whatsapp','соцмережі'=>'socials','социальные сети'=>'socials','socials'=>'socials','мої коментарі'=>'comments','коментарі'=>'comments','comments'=>'comments','примітка'=>'comments','проєкт'=>'project_id','проект'=>'project_id','project'=>'project_id','project name'=>'project_id','project_id'=>'project_id','рекламодавець id'=>'advertiser_id','advertiser_id'=>'advertiser_id','наступний контакт'=>'next_call','next_call'=>'next_call','останній контакт'=>'last_call','last_call'=>'last_call','результат'=>'call_status','call_status'=>'call_status','виконано'=>'done');
     return $map[$h]??sanitize_key(str_replace(' ','_',$h));
 }
 add_action('admin_post_uapm_call_import_preview', function () {
@@ -232,27 +247,95 @@ add_action('admin_post_uapm_call_export', function () {
     nocache_headers();header('Content-Type: text/csv; charset=UTF-8');header('Content-Disposition: attachment; filename="uapm-call-list.csv"');echo "\xEF\xBB\xBF";$out=fopen('php://output','w');fputcsv($out,array_values($headers),';');foreach($rows as $r){$line=array();foreach($headers as $k=>$v)$line[]=($k==='done'?(($r[$k]??0)?'Так':'Ні'):($r[$k]??''));fputcsv($out,$line,';');}fclose($out);exit;
 });
 function cmsfc_call_import_from_existing() {
-    global $wpdb; $added=0;$skipped=0;
-    $sites=$wpdb->get_results("SELECT s.*, l.project_ids FROM ".$wpdb->prefix."cmsf_sites s LEFT JOIN ".$wpdb->prefix."cmsf_lists l ON l.id=s.list_id",ARRAY_A);
-    foreach((array)$sites as $s){
-        $domain=cmsfc_call_domain($s['domain']??''); if(!$domain){$skipped++;continue;}
-        $emails=array_filter(array_unique(array_merge(preg_split('/[,;\\s]+/',(string)($s['email']??'')),preg_split('/[,;\\s]+/',(string)($s['emails']??'')))));
-        $contacts=$wpdb->get_col($wpdb->prepare("SELECT c.email FROM ".$wpdb->prefix."cmsfc_contacts c INNER JOIN ".$wpdb->prefix."cmsfc_lists l ON l.id=c.list_id WHERE l.domain=%s OR c.source_url LIKE %s",$domain,'%'.$domain.'%'));
-        $emails=array_values(array_unique(array_merge($emails,(array)$contacts)));
-        $project_ids=json_decode((string)($s['project_ids']??''),true);$project_id=is_array($project_ids)&&$project_ids?absint(reset($project_ids)):0;
-        $existing=$wpdb->get_var($wpdb->prepare("SELECT id FROM ".cmsfc_call_table()." WHERE domain=%s LIMIT 1",$domain));
-        $data=array('domain'=>$domain,'country'=>$s['country']??'','site_type'=>$s['site_type']??$s['cms']??'','email'=>implode(', ',array_filter($emails)),'phone'=>$s['phone']??'','comments'=>$s['note']??'','project_id'=>$project_id,'source'=>'web_finder');
-        if($existing){
-            $old=$wpdb->get_row($wpdb->prepare("SELECT * FROM ".cmsfc_call_table()." WHERE id=%d",$existing),ARRAY_A);
-            $update=array('updated_at'=>current_time('mysql'));
-            foreach(array('country','site_type','email','phone') as $field)if(empty($old[$field])&&!empty($data[$field]))$update[$field]=$data[$field];
-            if(empty($old['project_id'])&&$project_id)$update['project_id']=$project_id;
-            if($update['updated_at']!==current_time('mysql'))$wpdb->update(cmsfc_call_table(),$update,array('id'=>$existing));
-            $skipped++;continue;
+    global $wpdb;
+    $added = 0;
+    $skipped = 0;
+    $merged = array();
+    $sites_table = $wpdb->prefix . 'cmsf_sites';
+    $site_lists_table = $wpdb->prefix . 'cmsf_lists';
+    $contacts_table = $wpdb->prefix . 'cmsfc_contacts';
+    $contact_lists_table = $wpdb->prefix . 'cmsfc_lists';
+
+    if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($sites_table))) === $sites_table) {
+        $join = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($site_lists_table))) === $site_lists_table
+            ? " LEFT JOIN {$site_lists_table} l ON l.id=s.list_id"
+            : '';
+        $project_select = $join ? 'l.project_ids' : "'' AS project_ids";
+        $sites = $wpdb->get_results("SELECT s.*, {$project_select} FROM {$sites_table} s {$join} ORDER BY s.id ASC", ARRAY_A);
+        foreach ((array) $sites as $site) {
+            $domain = cmsfc_call_domain($site['domain'] ?? $site['url'] ?? '');
+            if (!$domain) continue;
+            $emails = array_merge(
+                preg_split('/[,;\\s]+/', (string) ($site['email'] ?? ''), -1, PREG_SPLIT_NO_EMPTY),
+                preg_split('/[,;\\s]+/', (string) ($site['emails'] ?? ''), -1, PREG_SPLIT_NO_EMPTY)
+            );
+            $project_ids = json_decode((string) ($site['project_ids'] ?? ''), true);
+            $project_id = is_array($project_ids) && $project_ids ? absint(reset($project_ids)) : 0;
+            if (!isset($merged[$domain])) {
+                $merged[$domain] = array(
+                    'domain' => $domain, 'country' => '', 'site_type' => '', 'email' => array(),
+                    'phone' => '', 'viber' => '', 'telegram' => '', 'whatsapp' => '',
+                    'socials' => '', 'comments' => '', 'project_id' => 0, 'source' => 'web_finder',
+                );
+            }
+            $merged[$domain]['country'] = $merged[$domain]['country'] ?: sanitize_text_field($site['country'] ?? '');
+            $merged[$domain]['site_type'] = $merged[$domain]['site_type'] ?: sanitize_text_field($site['site_type'] ?? $site['cms'] ?? '');
+            $merged[$domain]['phone'] = $merged[$domain]['phone'] ?: sanitize_text_field($site['phone'] ?? '');
+            $merged[$domain]['comments'] = $merged[$domain]['comments'] ?: sanitize_textarea_field($site['note'] ?? '');
+            $merged[$domain]['project_id'] = $merged[$domain]['project_id'] ?: $project_id;
+            foreach ($emails as $email) {
+                $email = strtolower(sanitize_email(trim((string) $email)));
+                if ($email !== '' && is_email($email)) $merged[$domain]['email'][$email] = $email;
+            }
         }
-        $res=cmsfc_call_insert($data,true);if(!is_wp_error($res))$added++;else $skipped++;
     }
-    return array($added,$skipped);
+
+    if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($contacts_table))) === $contacts_table) {
+        $join = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($contact_lists_table))) === $contact_lists_table
+            ? " LEFT JOIN {$contact_lists_table} l ON l.id=c.list_id"
+            : '';
+        $project_select = $join ? 'l.project_ids' : "'' AS project_ids";
+        $contacts = $wpdb->get_results("SELECT c.email, c.source_url, {$project_select} FROM {$contacts_table} c {$join} ORDER BY c.id ASC", ARRAY_A);
+        foreach ((array) $contacts as $contact) {
+            $domain = cmsfc_call_domain($contact['source_url'] ?? '');
+            if (!$domain) continue;
+            if (!isset($merged[$domain])) {
+                $merged[$domain] = array(
+                    'domain' => $domain, 'country' => '', 'site_type' => '', 'email' => array(),
+                    'phone' => '', 'viber' => '', 'telegram' => '', 'whatsapp' => '',
+                    'socials' => '', 'comments' => '', 'project_id' => 0, 'source' => 'contact_list',
+                );
+            }
+            $email = strtolower(sanitize_email(trim((string) ($contact['email'] ?? ''))));
+            if ($email !== '' && is_email($email)) $merged[$domain]['email'][$email] = $email;
+            if (empty($merged[$domain]['project_id'])) {
+                $project_ids = json_decode((string) ($contact['project_ids'] ?? ''), true);
+                if (is_array($project_ids) && $project_ids) $merged[$domain]['project_id'] = absint(reset($project_ids));
+            }
+        }
+    }
+
+    foreach ($merged as $domain => $data) {
+        $data['email'] = implode(', ', array_values($data['email']));
+        $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . cmsfc_call_table() . " WHERE domain=%s AND deleted_at IS NULL ORDER BY id ASC LIMIT 1", $domain), ARRAY_A);
+        if ($existing) {
+            $update = array();
+            foreach (array('country','site_type','email','phone','comments') as $field) {
+                if (empty($existing[$field]) && !empty($data[$field])) $update[$field] = $data[$field];
+            }
+            if (empty($existing['project_id']) && !empty($data['project_id'])) $update['project_id'] = absint($data['project_id']);
+            if ($update) {
+                $update['updated_at'] = current_time('mysql');
+                $update['revision'] = max(1, (int) ($existing['revision'] ?? 1)) + 1;
+                $wpdb->update(cmsfc_call_table(), $update, array('id' => (int) $existing['id']));
+            }
+            $skipped++;
+            continue;
+        }
+        $result = cmsfc_call_insert($data, false);
+        if (!is_wp_error($result)) $added++; else $skipped++;
+    }
+    return array($added, $skipped);
 }
 add_action('admin_post_uapm_call_sync_sources',function(){
     if(!cmsfc_call_capable())wp_die('Недостатньо прав.');
