@@ -785,7 +785,7 @@ final class UAPM_REST_API {
                     $existing = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$call_table} WHERE client_uuid=%s LIMIT 1", $uuid), ARRAY_A);
                 }
                 $server_revision = $existing ? max(1, (int) ($existing['revision'] ?? 1)) : 0;
-                if ($existing && array_key_exists('revision', $incoming) && absint($incoming['revision']) < $server_revision) {
+                if ($existing && array_key_exists('revision', $incoming) && absint($incoming['revision']) <= $server_revision) {
                     $conflicts[] = array(
                         'source' => 'call_records',
                         'client_uuid' => $uuid,
