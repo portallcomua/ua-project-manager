@@ -35,6 +35,7 @@ $files = array(
     'pro.php',
     'i18n.php',
     'contacts.php',
+    'call-list.php',
 );
 
 foreach ($files as $file) {
