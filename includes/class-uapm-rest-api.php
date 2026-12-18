@@ -222,6 +222,12 @@ final class UAPM_REST_API {
             }
         }
 
+        // Pull newly saved Web Finder/contact-list data into the shared call list before sync.
+        if (function_exists('UAPM\\WebFinder\\cmsfc_call_import_from_existing') && !get_transient('uapm_call_mobile_source_sync')) {
+            \\UAPM\\WebFinder\\cmsfc_call_import_from_existing();
+            set_transient('uapm_call_mobile_source_sync', 1, 5 * MINUTE_IN_SECONDS);
+        }
+
         // Offline call list records are part of the same mobile snapshot.
         $call_records = array();
         $call_table = $wpdb->prefix . 'uapm_call_records';
@@ -874,10 +880,13 @@ final class UAPM_REST_API {
                     if ($advertiser_id > 0 && self::mobile_table_exists($ad_adv)) {
                         $advertiser_update = array('updated_at' => $now);
                         if ($adv_name !== '') $advertiser_update['name'] = $adv_name;
-                        if (isset($ad['advertiser_email'])) $advertiser_update['email'] = sanitize_email($ad['advertiser_email']);
-                        if (array_key_exists('advertiser_website', $ad)) $advertiser_update['website'] = esc_url_raw($ad['advertiser_website']);
+                        $advertiser_email = sanitize_email($ad['advertiser_email'] ?? '');
+                        if ($advertiser_email !== '') $advertiser_update['email'] = $advertiser_email;
+                        $advertiser_website = esc_url_raw($ad['advertiser_website'] ?? '');
+                        if ($advertiser_website !== '') $advertiser_update['website'] = $advertiser_website;
                         foreach (array('advertiser_phone' => 'phone', 'advertiser_viber' => 'viber', 'advertiser_telegram' => 'telegram') as $input_key => $column) {
-                            if (array_key_exists($input_key, $ad)) $advertiser_update[$column] = sanitize_text_field($ad[$input_key]);
+                            $contact_value = sanitize_text_field($ad[$input_key] ?? '');
+                            if ($contact_value !== '') $advertiser_update[$column] = $contact_value;
                         }
                         $wpdb->update($ad_adv, $advertiser_update, array('id' => $advertiser_id));
                     }
