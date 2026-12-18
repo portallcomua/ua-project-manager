@@ -79,7 +79,7 @@ function cmsfc_call_project_id($value) {
     if ($id || !class_exists('\\UAPM_Projects')) return $id;
     $needle = strtolower(trim((string) $value));
     if ($needle === '') return 0;
-    foreach ((array) \\UAPM_Projects::get_all(array('limit' => 500, 'orderby' => 'name', 'order' => 'ASC')) as $project) {
+    foreach ((array) \UAPM_Projects::get_all(array('limit' => 500, 'orderby' => 'name', 'order' => 'ASC')) as $project) {
         $names = array(
             strtolower((string) ($project->name ?? '')),
             strtolower((string) ($project->slug ?? '')),
