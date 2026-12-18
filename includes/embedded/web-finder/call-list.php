@@ -12,7 +12,7 @@ function cmsfc_call_history_table() {
     return $wpdb->prefix . 'uapm_call_history';
 }
 function cmsfc_call_install() {
-    if (get_option('uapm_call_schema_version') === '2') return;
+    if (get_option('uapm_call_schema_version') === '3') return;
     global $wpdb;
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     $c = $wpdb->get_charset_collate();
@@ -37,6 +37,7 @@ function cmsfc_call_install() {
         done tinyint(1) NOT NULL DEFAULT 0,
         last_call datetime NULL,
         next_call datetime NULL,
+        reminder_date date DEFAULT NULL,
         source varchar(40) NOT NULL DEFAULT 'manual',
         created_at datetime NOT NULL,
         updated_at datetime NOT NULL,
@@ -47,7 +48,8 @@ function cmsfc_call_install() {
         KEY country (country),
         KEY project_id (project_id),
         KEY done (done),
-        KEY call_status (call_status)
+        KEY call_status (call_status),
+        KEY reminder_date (reminder_date)
     ) $c;");
     dbDelta("CREATE TABLE " . cmsfc_call_history_table() . " (
         id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -58,7 +60,7 @@ function cmsfc_call_install() {
         PRIMARY KEY  (id),
         KEY record_id (record_id)
     ) $c;");
-    update_option('uapm_call_schema_version', '2', false);
+    update_option('uapm_call_schema_version', '3', false);
 }
 add_action('plugins_loaded', __NAMESPACE__ . '\\cmsfc_call_install', 30);
 
@@ -106,6 +108,7 @@ function cmsfc_call_clean($row) {
         'advertiser_id' => absint($row['advertiser_id'] ?? 0),
         'call_status' => sanitize_key($row['call_status'] ?? 'not_called'),
         'next_call' => !empty($row['next_call']) ? str_replace('T', ' ', sanitize_text_field($row['next_call'])) : null,
+        'reminder_date' => !empty($row['reminder_date']) && preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', (string) $row['reminder_date']) ? sanitize_text_field($row['reminder_date']) : null,
         'done' => in_array(strtolower(trim((string)($row['done'] ?? ''))), array('1','yes','true','так','виконано','done'), true) ? 1 : 0,
         'source' => sanitize_key($row['source'] ?? 'import'),
     );
@@ -153,6 +156,25 @@ add_action('admin_post_uapm_call_save', function () {
     }
     cmsfc_call_redirect(array('saved'=>1,'edit'=>$id));
 });
+add_action('admin_post_uapm_call_set_reminder', function () {
+    if (!cmsfc_call_capable()) wp_die('Недостатньо прав.');
+    $id = absint($_POST['id'] ?? 0);
+    check_admin_referer('uapm_call_set_reminder_' . $id);
+    $date = sanitize_text_field(wp_unslash($_POST['reminder_date'] ?? ''));
+    if ($date !== '' && !preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', $date)) {
+        cmsfc_call_redirect(array('error' => 'Некоректна дата нагадування.'));
+    }
+    global $wpdb;
+    $row = $wpdb->get_row($wpdb->prepare("SELECT revision FROM " . cmsfc_call_table() . " WHERE id=%d", $id), ARRAY_A);
+    if ($row) {
+        $wpdb->update(cmsfc_call_table(), array(
+            'reminder_date' => $date !== '' ? $date : null,
+            'updated_at' => current_time('mysql'),
+            'revision' => max(1, (int) ($row['revision'] ?? 1)) + 1,
+        ), array('id' => $id));
+    }
+    cmsfc_call_redirect(array('reminder_saved' => 1));
+});
 add_action('admin_post_uapm_call_delete', function () {
     if (!cmsfc_call_capable()) wp_die('Недостатньо прав.');
     $id=absint($_GET['id'] ?? 0); check_admin_referer('uapm_call_delete_'.$id);
@@ -168,7 +190,7 @@ add_action('admin_post_uapm_call_toggle_done', function () {
 });
 
 function cmsfc_call_headers() {
-    return array('domain'=>'Домен','country'=>'Країна','site_type'=>'Вид діяльності','email'=>'Email','phone'=>'Телефон','viber'=>'Viber','telegram'=>'Telegram','whatsapp'=>'WhatsApp','socials'=>'Соцмережі','comments'=>'Мої коментарі','project_id'=>'Проєкт','advertiser_id'=>'Рекламодавець ID','call_status'=>'Результат','done'=>'Виконано','last_call'=>'Останній контакт','next_call'=>'Наступний контакт');
+    return array('domain'=>'Домен','country'=>'Країна','site_type'=>'Вид діяльності','email'=>'Email','phone'=>'Телефон','viber'=>'Viber','telegram'=>'Telegram','whatsapp'=>'WhatsApp','socials'=>'Соцмережі','comments'=>'Мої коментарі','project_id'=>'Проєкт','advertiser_id'=>'Рекламодавець ID','call_status'=>'Результат','done'=>'Виконано','last_call'=>'Останній контакт','next_call'=>'Наступний контакт','reminder_date'=>'Нагадати');
 }
 function cmsfc_call_parse_file($file) {
     $name = strtolower((string)($file['name'] ?? ''));
@@ -201,7 +223,7 @@ function cmsfc_call_parse_file($file) {
 }
 function cmsfc_call_header_key($h) {
     $h=strtolower(trim(preg_replace('/^\xEF\xBB\xBF/','',(string)$h)));
-    $map=array('домен'=>'domain','domain'=>'domain','сайт'=>'domain','url'=>'url','країна'=>'country','country'=>'country','вид діяльності'=>'site_type','діяльність'=>'site_type','cms'=>'site_type','email'=>'email','e-mail'=>'email','емейл'=>'email','телефон'=>'phone','phone'=>'phone','viber'=>'viber','вайбер'=>'viber','telegram'=>'telegram','телеграм'=>'telegram','whatsapp'=>'whatsapp','ватсап'=>'whatsapp','соцмережі'=>'socials','социальные сети'=>'socials','socials'=>'socials','мої коментарі'=>'comments','коментарі'=>'comments','comments'=>'comments','примітка'=>'comments','проєкт'=>'project_id','проект'=>'project_id','project'=>'project_id','project name'=>'project_id','project_id'=>'project_id','рекламодавець id'=>'advertiser_id','advertiser_id'=>'advertiser_id','наступний контакт'=>'next_call','next_call'=>'next_call','останній контакт'=>'last_call','last_call'=>'last_call','результат'=>'call_status','call_status'=>'call_status','виконано'=>'done');
+    $map=array('домен'=>'domain','domain'=>'domain','сайт'=>'domain','url'=>'url','країна'=>'country','country'=>'country','вид діяльності'=>'site_type','діяльність'=>'site_type','cms'=>'site_type','email'=>'email','e-mail'=>'email','емейл'=>'email','телефон'=>'phone','phone'=>'phone','viber'=>'viber','вайбер'=>'viber','telegram'=>'telegram','телеграм'=>'telegram','whatsapp'=>'whatsapp','ватсап'=>'whatsapp','соцмережі'=>'socials','социальные сети'=>'socials','socials'=>'socials','мої коментарі'=>'comments','коментарі'=>'comments','comments'=>'comments','примітка'=>'comments','проєкт'=>'project_id','проект'=>'project_id','project'=>'project_id','project name'=>'project_id','project_id'=>'project_id','рекламодавець id'=>'advertiser_id','advertiser_id'=>'advertiser_id','наступний контакт'=>'next_call','next_call'=>'next_call','нагадати'=>'reminder_date','дата нагадування'=>'reminder_date','reminder_date'=>'reminder_date','останній контакт'=>'last_call','last_call'=>'last_call','результат'=>'call_status','call_status'=>'call_status','виконано'=>'done');
     return $map[$h]??sanitize_key(str_replace(' ','_',$h));
 }
 add_action('admin_post_uapm_call_import_preview', function () {
@@ -349,6 +371,7 @@ function cmsfc_call_page() {
     global $wpdb;
     $table=cmsfc_call_table();$projects=class_exists('\\UAPM_Projects')?\UAPM_Projects::get_all(array('limit'=>200,'orderby'=>'name','order'=>'ASC')):array();$has_edit=isset($_GET['edit']);$edit=absint($_GET['edit']??0);$record=$edit?$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%d",$edit),ARRAY_A):null;
     echo '<div class="wrap"><h1>Обзвон</h1><p>Єдина робоча таблиця контактів для дзвінків, нотаток та подальшого зв’язку.</p>';
+    if(isset($_GET['reminder_saved']))echo '<div class="notice notice-success"><p>Дату нагадування збережено.</p></div>';
     if(isset($_GET['saved']))echo '<div class="notice notice-success"><p>Запис збережено.</p></div>';
     if(isset($_GET['imported']))echo '<div class="notice notice-success"><p>Додано: '.absint($_GET['imported']).'; пропущено: '.absint($_GET['skipped']??0).'.</p></div>';
     if(isset($_GET['synced']))echo '<div class="notice notice-success"><p>Підтягнуто нових записів: '.absint($_GET['synced']).'; наявні записи перевірено та доповнено порожні поля.</p></div>';
@@ -373,7 +396,8 @@ function cmsfc_call_page() {
         $fields=array('domain'=>'Домен','country'=>'Країна','site_type'=>'Вид діяльності','email'=>'Email','phone'=>'Телефон','viber'=>'Viber','telegram'=>'Telegram','whatsapp'=>'WhatsApp','socials'=>'Соцмережі','comments'=>'Мої коментарі');
         echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:1100px">';
         foreach($fields as $k=>$label){$val=$r[$k]??'';echo '<label>'.esc_html($label).'<br>'.($k==='comments'||$k==='socials'?'<textarea name="'.$k.'" rows="3" style="width:100%">'.esc_textarea($val).'</textarea>':'<input style="width:100%" name="'.$k.'" value="'.esc_attr($val).'">').'</label>';}
-        echo '</div><p><label>Результат дзвінка <select name="call_status">';$statuses=array('not_called'=>'Не дзвонив','no_answer'=>'Не відповів','talked'=>'Поговорили','viber'=>'Написав у Viber','messenger'=>'Написав у месенджер','callback'=>'Передзвонити','not_interested'=>'Не цікаво','customer'=>'Клієнт');foreach($statuses as $k=>$v)echo '<option value="'.esc_attr($k).'" '.selected($r['call_status']??'not_called',$k,false).'>'.esc_html($v).'</option>';echo '</select></label> <label><input type="checkbox" name="done" value="1" '.checked(!empty($r['done']),true,false).'> Виконано</label></p>';
+        echo '</div><p><label>Нагадати <input type="date" name="reminder_date" value="'.esc_attr($r['reminder_date']??'').'"> </label></p>';
+        echo '<p><label>Результат дзвінка <select name="call_status">';$statuses=array('not_called'=>'Не дзвонив','no_answer'=>'Не відповів','talked'=>'Поговорили','viber'=>'Написав у Viber','messenger'=>'Написав у месенджер','callback'=>'Передзвонити','not_interested'=>'Не цікаво','customer'=>'Клієнт');foreach($statuses as $k=>$v)echo '<option value="'.esc_attr($k).'" '.selected($r['call_status']??'not_called',$k,false).'>'.esc_html($v).'</option>';echo '</select></label> <label><input type="checkbox" name="done" value="1" '.checked(!empty($r['done']),true,false).'> Виконано</label></p>';
         echo '<p><label>Проєкт <select name="project_id"><option value="0">— не прив’язано —</option>';foreach($projects as $p)echo '<option value="'.(int)$p->id.'" '.selected((int)($r['project_id']??0),(int)$p->id,false).'>'.esc_html($p->name).'</option>';echo '</select></label> <label>Рекламодавець <select name="advertiser_id"><option value="0">— не прив’язано —</option>';$advertisers=$wpdb->get_results("SELECT id,name FROM ".$wpdb->prefix."uapm_ad_advertisers ORDER BY name ASC");foreach((array)$advertisers as $ad)echo '<option value="'.(int)$ad->id.'" '.selected((int)($r['advertiser_id']??0),(int)$ad->id,false).'>'.esc_html($ad->name).'</option>';echo '</select></label></p>';
         echo '<p>Додати запис в історію: <input name="history_result" placeholder="Результат"> <input name="history_note" class="regular-text" placeholder="Наприклад: написав у Viber, Оксана попросила передзвонити"></p><button class="button button-primary">Зберегти контакт</button></form>';
         if($record){$hist=$wpdb->get_results($wpdb->prepare("SELECT * FROM ".cmsfc_call_history_table()." WHERE record_id=%d ORDER BY id DESC LIMIT 30",$edit));echo '<h3>Історія контактів</h3><ul>';foreach($hist as $h)echo '<li>'.esc_html($h->created_at.' · '.$h->result.' · '.$h->note).'</li>';echo '</ul>';}
@@ -389,11 +413,15 @@ function cmsfc_call_page() {
     $rows=$args?$wpdb->get_results($wpdb->prepare($sql,$args),ARRAY_A):$wpdb->get_results($sql,ARRAY_A);
     $countries=$wpdb->get_col("SELECT DISTINCT country FROM $table WHERE country<>'' ORDER BY country");
     $projects=class_exists('\\UAPM_Projects')?\UAPM_Projects::get_all(array('limit'=>200,'orderby'=>'name','order'=>'ASC')):array();
-    echo '<h2>Контакти ('.count($rows).')</h2><form method="get"><input type="hidden" name="page" value="uapm-finder-calls"><input name="s" placeholder="Пошук домену, email, телефону" value="'.esc_attr($search).'"><select name="project"><option value="0">Усі проєкти</option>';foreach($projects as $p)echo '<option value="'.(int)$p->id.'" '.selected($project,(int)$p->id,false).'>'.esc_html($p->name).'</option>';echo '</select><select name="country"><option value="">Усі країни</option>';foreach($countries as $c)echo '<option '.selected($country,$c,false).'>'.esc_html($c).'</option>';echo '</select><select name="field"><option value="email">Email</option><option value="phone">Телефон</option><option value="viber">Viber</option></select><select name="empty"><option value="">Усі значення</option><option value="empty" '.selected($empty,'empty',false).'>Порожні</option><option value="filled" '.selected($empty,'filled',false).'>Не порожні</option></select><button class="button">Фільтрувати</button></form>';
-    echo '<form method="get"><input type="hidden" name="page" value="uapm-finder-calls"><div style="overflow:auto;margin-top:12px"><table class="widefat striped" style="min-width:1600px"><thead><tr><th>Проєкт</th><th>Домен</th><th>Країна</th><th>Вид діяльності</th><th>Email</th><th>Телефон</th><th>Viber</th><th>Telegram</th><th>WhatsApp</th><th>Коментарі / результат</th><th>Виконано</th><th>Дії</th></tr><tr><th><select name="project" onchange="this.form.submit()"><option value="0">Усі</option>';foreach($projects as $p)echo '<option value="'.(int)$p->id.'" '.selected($project,(int)$p->id,false).'>'.esc_html($p->name).'</option>';echo '</select></th>';
+    $today = current_time('Y-m-d');
+    $today_reminders = $wpdb->get_results($wpdb->prepare("SELECT id, domain, reminder_date FROM $table WHERE deleted_at IS NULL AND reminder_date=%s ORDER BY domain ASC LIMIT 200", $today), ARRAY_A);
+    echo '<div style="border:1px solid #dba617;background:#fff8df;padding:12px 14px;margin:14px 0;border-radius:6px"><strong>Нагадування на сьогодні ('.count($today_reminders).')</strong>';
+    if ($today_reminders) { echo '<ul style="margin:8px 0 0;display:flex;gap:12px;flex-wrap:wrap">'; foreach ($today_reminders as $reminder) { $rid=(int)$reminder['id']; echo '<li><a href="'.esc_url(admin_url('admin.php?page=uapm-finder-calls#uapm-call-record-'.$rid)).'"><strong>'.esc_html($reminder['domain']).'</strong></a> · '.esc_html($reminder['reminder_date']).'</li>'; } echo '</ul>'; } else { echo '<p style="margin:6px 0 0">На сьогодні нагадувань немає.</p>'; }
+    echo '</div><h2>Контакти ('.count($rows).')</h2><form method="get"><input type="hidden" name="page" value="uapm-finder-calls"><input name="s" placeholder="Пошук домену, email, телефону" value="'.esc_attr($search).'"><select name="project"><option value="0">Усі проєкти</option>';foreach($projects as $p)echo '<option value="'.(int)$p->id.'" '.selected($project,(int)$p->id,false).'>'.esc_html($p->name).'</option>';echo '</select><select name="country"><option value="">Усі країни</option>';foreach($countries as $c)echo '<option '.selected($country,$c,false).'>'.esc_html($c).'</option>';echo '</select><select name="field"><option value="email">Email</option><option value="phone">Телефон</option><option value="viber">Viber</option></select><select name="empty"><option value="">Усі значення</option><option value="empty" '.selected($empty,'empty',false).'>Порожні</option><option value="filled" '.selected($empty,'filled',false).'>Не порожні</option></select><button class="button">Фільтрувати</button></form>';
+    echo '<form method="get"><input type="hidden" name="page" value="uapm-finder-calls"><div style="overflow:auto;margin-top:12px"><table class="widefat striped" style="min-width:1600px"><thead><tr><th>Проєкт</th><th>Домен</th><th>Країна</th><th>Вид діяльності</th><th>Email</th><th>Телефон</th><th>Viber</th><th>Telegram</th><th>WhatsApp</th><th>Коментарі / результат</th><th>Виконано</th><th>Нагадати</th><th>Дії</th></tr><tr><th><select name="project" onchange="this.form.submit()"><option value="0">Усі</option>';foreach($projects as $p)echo '<option value="'.(int)$p->id.'" '.selected($project,(int)$p->id,false).'>'.esc_html($p->name).'</option>';echo '</select></th>';
     foreach(array('domain'=>'Домен','country'=>'Країна','site_type'=>'Діяльність','email'=>'Email','phone'=>'Телефон','viber'=>'Viber','telegram'=>'Telegram','whatsapp'=>'WhatsApp','comments'=>'Коментар') as $fk=>$fl){echo '<th><input style="width:100px" name="f_'.$fk.'" value="'.esc_attr(wp_unslash($_GET['f_'.$fk]??'')).'" placeholder="'.esc_attr($fl).'">';if(in_array($fk,array('email','phone','viber','telegram','whatsapp'),true)){echo '<select name="e_'.$fk.'"><option value="">Усі</option><option value="empty" '.selected($_GET['e_'.$fk]??'','empty',false).'>Порожні</option><option value="filled" '.selected($_GET['e_'.$fk]??'','filled',false).'>Не порожні</option></select>';}echo '</th>';}
-    echo '<th>—</th><th><button class="button">Фільтр</button> <a href="'.esc_url(admin_url('admin.php?page=uapm-finder-calls')).'">Скинути</a></th></tr></thead><tbody>';
-    foreach($rows as $r){$pname='';foreach($projects as $p)if((int)$p->id===(int)$r['project_id']){$pname=$p->name;break;}$style=!empty($r['done'])?'background:#e2f6e8;':'';echo '<tr style="'.$style.'"><td>'.esc_html($pname).'</td><td>'.esc_html($r['domain']).'</td><td>'.esc_html($r['country']).'</td><td>'.esc_html($r['site_type']).'</td><td>'.esc_html($r['email']).'</td><td>'.esc_html($r['phone']).'</td><td>'.esc_html($r['viber']).'</td><td>'.esc_html($r['telegram']).'</td><td>'.esc_html($r['whatsapp']).'</td><td>'.esc_html($r['comments']).'<br><small>'.esc_html($r['call_status']).'</small></td><td>'.(!empty($r['done'])?'Так':'Ні').'</td><td><a href="'.esc_url(admin_url('admin.php?page=uapm-finder-calls&edit='.(int)$r['id'])).'">Редагувати</a> · <a href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uapm_call_toggle_done&id='.(int)$r['id'].'&done='.(empty($r['done'])?1:0)),'uapm_call_done_'.(int)$r['id'])).'">'.(empty($r['done'])?'Виконано':'Повернути').'</a> · <a onclick="return confirm(\'Видалити запис?\')" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uapm_call_delete&id='.(int)$r['id']),'uapm_call_delete_'.(int)$r['id'])).'">Видалити</a></td></tr>';}
-    if(!$rows)echo '<tr><td colspan="12">Записів поки немає. Імпортуй CSV/XLSX або підтягни з готових списків.</td></tr>';
-    echo '</tbody></table></div></form><p class="description">Показано до 500 записів. Дублікати за доменом дозволяються лише після явного підтвердження під час імпорту.</p></div>';
+    echo '<th>—</th><th>—</th><th><button class="button">Фільтр</button> <a href="'.esc_url(admin_url('admin.php?page=uapm-finder-calls')).'">Скинути</a></th></tr></thead><tbody>';
+    foreach($rows as $r){$pname='';foreach($projects as $p)if((int)$p->id===(int)$r['project_id']){$pname=$p->name;break;}$style=!empty($r['done'])?'background:#e2f6e8;':'';echo '<tr id="uapm-call-record-'.(int)$r['id'].'" style="'.$style.'"><td>'.esc_html($pname).'</td><td>'.esc_html($r['domain']).'</td><td>'.esc_html($r['country']).'</td><td>'.esc_html($r['site_type']).'</td><td>'.esc_html($r['email']).'</td><td>'.esc_html($r['phone']).'</td><td>'.esc_html($r['viber']).'</td><td>'.esc_html($r['telegram']).'</td><td>'.esc_html($r['whatsapp']).'</td><td>'.esc_html($r['comments']).'<br><small>'.esc_html($r['call_status']).'</small></td><td>'.(!empty($r['done'])?'Так':'Ні').'</td><td><form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="uapm_call_set_reminder"><input type="hidden" name="id" value="'.(int)$r['id'].'">'.wp_nonce_field('uapm_call_set_reminder_'.(int)$r['id'],'_wpnonce',true,false).'<input aria-label="Нагадати" title="Нагадати" type="date" name="reminder_date" value="'.esc_attr($r['reminder_date']??'').'" onchange="this.form.submit()" style="width:130px"></form></td><td><a href="'.esc_url(admin_url('admin.php?page=uapm-finder-calls&edit='.(int)$r['id'])).'">Редагувати</a> · <a href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uapm_call_toggle_done&id='.(int)$r['id'].'&done='.(empty($r['done'])?1:0)),'uapm_call_done_'.(int)$r['id'])).'">'.(empty($r['done'])?'Виконано':'Повернути').'</a> · <a onclick="return confirm(\'Видалити запис?\')" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uapm_call_delete&id='.(int)$r['id']),'uapm_call_delete_'.(int)$r['id'])).'">Видалити</a></td></tr>';}
+    if(!$rows)echo '<tr><td colspan="13">Записів поки немає. Імпортуй CSV/XLSX або підтягни з готових списків.</td></tr>';
+    echo '</tbody></table></div></form><style>tr[id^="uapm-call-record-"]:target{outline:3px solid #dba617;outline-offset:-3px;background:#fff0b3!important}</style><p class="description">Показано до 500 записів. Дублікати за доменом дозволяються лише після явного підтвердження під час імпорту.</p></div>';
 }
