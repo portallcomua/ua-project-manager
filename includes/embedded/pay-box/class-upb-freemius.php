@@ -213,12 +213,20 @@ class UPB_Freemius {
 
 		global $wpdb;
 		$table    = self::license_table();
-		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, email, expires FROM {$table} WHERE service_id=%d AND license_id=%s", $service_id, $license_id ) );
+		$existing = $wpdb->get_row( $wpdb->prepare( "SELECT id, email, expires, payment_amount, payment_currency FROM {$table} WHERE service_id=%d AND license_id=%s", $service_id, $license_id ) );
 		if ( '' === $email && $existing && ! empty( $existing->email ) ) {
 			$email = sanitize_email( $existing->email );
 		}
 		if ( null === $expires_value && $existing ) {
 			$expires = (int) $existing->expires;
+		}
+		// Freemius license.updated events may not include payment details.
+		// Preserve the original confirmed amount instead of overwriting it with zero.
+		if ( $paid_amount <= 0 && $existing && (float) $existing->payment_amount > 0 ) {
+			$paid_amount = (float) $existing->payment_amount;
+			if ( '' === $paid_currency && ! empty( $existing->payment_currency ) ) {
+				$paid_currency = (string) $existing->payment_currency;
+			}
 		}
 		if ( '' === $email ) {
 			return new \WP_REST_Response( array( 'message' => 'Purchaser email is missing from the Freemius license event.' ), 400 );
@@ -475,6 +483,63 @@ class UPB_Freemius {
 		) );
 	}
 
+	/**
+	 * Resolve a paid Freemius purchase for one HumHub production domain.
+	 * Used by the FB-to-HumHub Reposter Pay Box service (service ID 67).
+	 */
+	public static function get_email_domain_bound_license( $service_id, $email, $domain ) {
+		global $wpdb;
+		$service_id = absint( $service_id );
+		$email      = sanitize_email( (string) $email );
+		$domain     = self::normalize_domain( $domain );
+		if ( ! $service_id || ! is_email( $email ) || '' === $domain ) {
+			return null;
+		}
+		if ( self::is_whitelisted( $service_id, $email, $domain ) ) {
+			return (object) array( 'status' => 'active', 'expires' => 0, 'environment' => 'whitelist' );
+		}
+
+		$table = self::license_table();
+		$valid = "service_id=%d AND LOWER(email)=LOWER(%s) AND status='active' AND payment_amount>0 AND (expires=0 OR expires>%d) AND environment IN ('production','live')";
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT status, expires, environment FROM {$table} WHERE {$valid} AND LOWER(domain)=LOWER(%s) ORDER BY updated_at DESC, id DESC LIMIT 1",
+			$service_id, $email, time(), $domain
+		) );
+		if ( $row ) {
+			return $row;
+		}
+
+		$claimed_elsewhere = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM {$table} WHERE {$valid} AND domain<>'' AND LOWER(domain)<>LOWER(%s) LIMIT 1",
+			$service_id, $email, time(), $domain
+		) );
+		if ( $claimed_elsewhere ) {
+			return null;
+		}
+
+		$candidate = $wpdb->get_row( $wpdb->prepare(
+			"SELECT id, status, expires, environment FROM {$table} WHERE {$valid} AND domain='' ORDER BY updated_at DESC, id DESC LIMIT 1",
+			$service_id, $email, time()
+		) );
+		if ( ! $candidate ) {
+			return null;
+		}
+
+		$updated = $wpdb->query( $wpdb->prepare(
+			"UPDATE {$table} SET domain=%s, updated_at=%s WHERE id=%d AND domain=''",
+			$domain, current_time( 'mysql', true ), (int) $candidate->id
+		) );
+		if ( false !== $updated && 1 === (int) $updated ) {
+			unset( $candidate->id );
+			return $candidate;
+		}
+
+		return $wpdb->get_row( $wpdb->prepare(
+			"SELECT status, expires, environment FROM {$table} WHERE {$valid} AND LOWER(domain)=LOWER(%s) ORDER BY updated_at DESC, id DESC LIMIT 1",
+			$service_id, $email, time(), $domain
+		) );
+	}
+
 	/** Return the newest currently valid license for a purchaser email and service. */
 	public static function get_email_license( $service_id, $email ) {
 		global $wpdb;
@@ -622,6 +687,21 @@ class UPB_Freemius {
 				'lifetime'    => $row ? ( 0 === (int) $row->expires ) : false,
 				'environment' => $row && ! empty( $row->environment ) ? $row->environment : 'production',
 				'method'      => 'domain',
+			), 200 );
+		}
+
+		if ( 67 === (int) $service_id && $email && is_email( $email ) ) {
+			if ( '' === $domain ) {
+				return new \\WP_REST_Response( array( 'valid' => false, 'status' => 'domain_required', 'message' => 'HumHub domain is required for this product.' ), 200 );
+			}
+			$row = self::get_email_domain_bound_license( $service_id, $email, $domain );
+			return new \\WP_REST_Response( array(
+				'valid'       => (bool) $row,
+				'status'      => $row ? $row->status : 'not_found_or_already_bound',
+				'expires'     => $row && (int) $row->expires ? (int) $row->expires : 0,
+				'lifetime'    => $row ? ( 0 === (int) $row->expires ) : false,
+				'environment' => $row && ! empty( $row->environment ) ? $row->environment : 'production',
+				'method'      => 'email_domain',
 			), 200 );
 		}
 
