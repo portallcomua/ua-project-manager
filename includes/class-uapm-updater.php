@@ -319,7 +319,11 @@ class UAPM_Updater {
      * WordPress calls this filter for plugins declaring a github.com Update URI.
      */
     public static function github_update($update, $plugin_data, $plugin_file, $locales = array()) {
-        if (self::get_repository_from_plugin_data($plugin_data) !== self::REPOSITORY) {
+        // WordPress does not expose Update URI consistently in every update
+        // request. Identify our own plugin by its installed basename as a
+        // reliable fallback, just like the legacy transient handler.
+        $is_our_plugin = defined('UAPM_BASENAME') && $plugin_file === UAPM_BASENAME;
+        if (!$is_our_plugin && self::get_repository_from_plugin_data($plugin_data) !== self::REPOSITORY) {
             return $update;
         }
 
