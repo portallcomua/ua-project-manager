@@ -835,10 +835,16 @@ final class UAPM_REST_API {
                     'done' => !empty($incoming['done']) ? 1 : 0,
                     'last_call' => $date_value($incoming['last_call'] ?? null),
                     'next_call' => $date_value($incoming['next_call'] ?? null),
-                    'reminder_date' => !empty($incoming['reminder_date']) && preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', (string) $incoming['reminder_date']) ? sanitize_text_field($incoming['reminder_date']) : null,
                     'deleted_at' => $deleted_at,
                     'updated_at' => $now,
                 );
+                // Legacy app builds do not send reminder_date. Preserve the server
+                // value unless the client explicitly sends the field (including an empty value to clear it).
+                if (array_key_exists('reminder_date', $incoming)) {
+                    $fields['reminder_date'] = !empty($incoming['reminder_date']) && preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', (string) $incoming['reminder_date'])
+                        ? sanitize_text_field($incoming['reminder_date'])
+                        : null;
+                }
                 if ($existing) {
                     $fields['revision'] = $server_revision + 1;
                     $wpdb->update($call_table, $fields, array('id' => (int) $existing['id']));
