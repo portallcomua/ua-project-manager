@@ -11,6 +11,7 @@ add_action('admin_menu', function () {
         array('Імпорт доменів', 'Імпорт доменів', 'uapm-finder-import', __NAMESPACE__ . '\\cmsf_page_import'),
         array('Списки сайтів', 'Списки сайтів', 'uapm-finder-lists', __NAMESPACE__ . '\\cmsf_page_lists'),
         array('Збір email та контакти', 'Списки email', 'uapm-finder-contacts', __NAMESPACE__ . '\\cmsfc_admin_page'),
+        array('Обзвон', 'Обзвон', 'uapm-finder-calls', __NAMESPACE__ . '\\cmsfc_call_page'),
         array('Шаблони листів Finder', 'Шаблони листів', 'uapm-finder-templates', __NAMESPACE__ . '\\cmsf_page_templates'),
         array('Налаштування Web Finder', 'Налаштування Finder', 'uapm-finder-settings', __NAMESPACE__ . '\\cmsf_page_settings'),
     );
