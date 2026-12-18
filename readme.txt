@@ -1,3 +1,8 @@
+= 1.5.17 =
+* Add the shared call list with CSV/XLSX import and export, duplicate approval, editable call outcomes, follow-up dates, and source-list merging.
+* Add UUID/revision-based offline synchronization for call records between WordPress and the companion PWA, including soft-delete propagation and conflict protection.
+* Sync advertiser phone, Viber and Telegram details with the companion app while preserving existing non-empty server contact data.
+
 = 1.5.13 =
 * Resume asynchronous Cloud Agent child operations reliably, route approval-required child tasks into the approval flow, and stop endless polling after 60 unsuccessful checks with an explicit failure instead of leaving tasks pending forever.
 * Keep completion dependent on verified tool results and the explicit completion marker.
