@@ -85,7 +85,7 @@ function cmsfc_call_clean($row) {
         'project_id' => absint($row['project_id'] ?? 0),
         'advertiser_id' => absint($row['advertiser_id'] ?? 0),
         'call_status' => sanitize_key($row['call_status'] ?? 'not_called'),
-        'next_call' => !empty($row['next_call']) ? sanitize_text_field($row['next_call']) : null,
+        'next_call' => !empty($row['next_call']) ? str_replace('T', ' ', sanitize_text_field($row['next_call'])) : null,
         'done' => in_array(strtolower(trim((string)($row['done'] ?? ''))), array('1','yes','true','так','виконано','done'), true) ? 1 : 0,
         'source' => sanitize_key($row['source'] ?? 'import'),
     );
@@ -256,6 +256,7 @@ add_action('admin_post_uapm_call_sync_sources',function(){
 
 function cmsfc_call_page() {
     if(!cmsfc_call_capable())wp_die('Недостатньо прав.');
+    if (!get_transient('uapm_call_sources_synced')) { cmsfc_call_import_from_existing(); set_transient('uapm_call_sources_synced', 1, 5 * MINUTE_IN_SECONDS); }
     global $wpdb;
     $table=cmsfc_call_table();$projects=class_exists('\\UAPM_Projects')?\UAPM_Projects::get_all(array('limit'=>200,'orderby'=>'name','order'=>'ASC')):array();$has_edit=isset($_GET['edit']);$edit=absint($_GET['edit']??0);$record=$edit?$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%d",$edit),ARRAY_A):null;
     echo '<div class="wrap"><h1>Обзвон</h1><p>Єдина робоча таблиця контактів для дзвінків, нотаток та подальшого зв’язку.</p>';
