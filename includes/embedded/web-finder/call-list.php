@@ -211,6 +211,7 @@ add_action('admin_post_uapm_call_export', function () {
     check_admin_referer('uapm_call_export');
     global $wpdb; $rows=$wpdb->get_results("SELECT * FROM ".cmsfc_call_table()." ORDER BY id ASC",ARRAY_A); $headers=cmsfc_call_headers();
     $format=sanitize_key($_GET['format']??'csv');
+    if($format==='xlsx' && !class_exists('\\ZipArchive')) wp_die('Експорт XLSX недоступний: на сервері не ввімкнено PHP ZipArchive. CSV залишається доступним.');
     if($format==='xlsx' && class_exists('\\ZipArchive')){
         $tmp=wp_tempnam('uapm-calls.xlsx');$z=new \ZipArchive();$z->open($tmp,\ZipArchive::CREATE|\ZipArchive::OVERWRITE);
         $z->addFromString('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
