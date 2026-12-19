@@ -1,3 +1,8 @@
+= 1.5.24 =
+* Harden AI worker recovery: persist planned tool calls before side effects and each tool result immediately; interrupted calls are marked as unknown and must be checked before any retry.
+* Shorten provider HTTP timeouts and bound automatic provider failover to the primary plus up to two configured fallbacks.
+* Correct daily-budget exhaustion handling so a fully exhausted provider set does not cause pointless task retries.
+
 = 1.5.23 =
 * Fix critical email regex and blacklist-check bugs in Web Finder mailer (`preg_split`, subject sanitization, `cmsf_contact_is_blocked`) and UAPM Mailings (`repeat_id` newline join, unescaped subject placeholders, unsubscribe link, immediate cron scheduling).
 * Add a quick "Check email sending" (test email + live SMTP status) panel directly inside Email Mailings before launching campaigns.
