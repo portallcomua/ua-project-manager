@@ -1048,7 +1048,7 @@ final class UAPM_Cloud_Agent_AI {
             foreach ($item['tool_calls'] as $call) {
                 $call_id = sanitize_text_field($call['id'] ?? '');
                 if ($call_id === '' || isset($answered[$call_id])) { continue; }
-                $repaired[] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode(array('error'=>'Виклик було перервано; можна безпечно повторити.'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                $repaired[] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode(array('error'=>'Результат виклику невідомий через переривання процесу. НЕ повторюй цю операцію автоматично. Спочатку перевір фактичний стан цільового сайту та визнач, чи була дія виконана.'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
                 $answered[$call_id] = true;
             }
         }
@@ -1079,7 +1079,7 @@ final class UAPM_Cloud_Agent_AI {
             $headers['X-Title'] = 'UA Cloud Agent';
         }
         $response = wp_remote_post($cfg['endpoint'], array(
-            'timeout' => 65,
+            'timeout' => 15,
             'redirection' => 0,
             'headers' => $headers,
             'body' => wp_json_encode($body),
@@ -1090,7 +1090,7 @@ final class UAPM_Cloud_Agent_AI {
         if ($code === 400 && $require_tool && is_array($data) && !empty($data['error']['message']) && stripos((string) $data['error']['message'], 'tool_choice') !== false) {
             $body['tool_choice'] = 'auto';
             $response = wp_remote_post($cfg['endpoint'], array(
-                'timeout' => 65,
+                'timeout' => 15,
                 'redirection' => 0,
                 'headers' => $headers,
                 'body' => wp_json_encode($body),
@@ -1142,7 +1142,7 @@ final class UAPM_Cloud_Agent_AI {
         }
 
         $catalog = self::provider_catalog();
-        $candidates = self::provider_candidates($s);
+        $candidates = array_slice(self::provider_candidates($s), 0, 3);
 
         $last_err = new WP_Error('uapm_ai_no_key', 'Додай API-ключ у налаштуваннях UA Cloud Agent AI.');
         foreach ($candidates as $prov) {
@@ -1176,7 +1176,7 @@ final class UAPM_Cloud_Agent_AI {
                 return $res;
             }
             $last_err = $res;
-            // The candidate list contains only the primary and explicitly selected fallback.
+            // Candidates are ordered: primary, selected fallback, then configured providers as emergency fallbacks.
         }
         return $last_err;
     }
@@ -1420,7 +1420,7 @@ final class UAPM_Cloud_Agent_AI {
             $call_res = self::call_model($state['messages'], $require_tool);
             if (is_wp_error($call_res)) {
                 $attempts = (int)$row->attempts + 1;
-                $retryable = $attempts < 5 && $call_res->get_error_code() !== 'uapm_ai_budget';
+                $retryable = $attempts < 5 && strpos((string) $call_res->get_error_code(), 'uapm_ai_budget_') !== 0;
                 $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$call_res->get_error_message(),'progress_note'=>$retryable ? 'Очікує повторної спроби' : 'Помилка AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 if ($retryable) { wp_schedule_single_event(time() + 20, 'uapm_cloud_agent_process'); }
                 self::release_lease($lease_token);
@@ -1446,6 +1446,12 @@ final class UAPM_Cloud_Agent_AI {
                 update_option($provider_daily_key, absint(get_option($provider_daily_key, 0)) + $tt, false);
             }
             $state['messages'][] = $message;
+            // Persist the assistant tool-call IDs before executing any side effect.
+            // If PHP/HTTP is interrupted, history repair marks unfinished calls as unknown
+            // instead of telling the model that replay is safe.
+            if (!empty($message['tool_calls']) && is_array($message['tool_calls'])) {
+                $wpdb->update($table, array('state'=>wp_json_encode($state),'progress_note'=>'Збережено план інструментів перед виконанням','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+            }
 
             if (empty($message['tool_calls']) || !is_array($message['tool_calls'])) {
                 $answer = (string) ($message['content'] ?? '');
@@ -1565,6 +1571,9 @@ final class UAPM_Cloud_Agent_AI {
                 $tool_json = wp_json_encode($safe_output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 if (strlen((string)$tool_json) > 12000) { $tool_json = substr((string)$tool_json, 0, 12000) . ' [результат скорочено]'; }
                 $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>$tool_json);
+                // Save each completed tool result immediately. Never replay earlier
+                // mutations merely because a later tool in the same round failed.
+                $wpdb->update($table, array('state'=>wp_json_encode($state),'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
             }
             $state['messages'] = self::bound_context($state['messages']);
             $wpdb->update($table, array('state'=>wp_json_encode($state),'attempts'=>0,'error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
