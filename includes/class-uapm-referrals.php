@@ -13,17 +13,26 @@ if (!defined('ABSPATH')) {
 
 class UAPM_Referrals {
 
-    const DB_VERSION = '1.2.0';
+    const DB_VERSION = '1.3.0';
     const COOKIE_NAME = 'uapm_ref';
+    const PARTNER_ROLE = 'uapm_partner';
+    const PARTNER_CAP = 'uapm_access_partner_portal';
+    const PORTAL_PAGE_OPTION = 'uapm_ref_portal_page_id';
+    const REWRITE_OPTION = 'uapm_ref_rewrite_flushed_ver';
 
     public static function init() {
         add_action('init', array(__CLASS__, 'register_rewrites'), 10);
+        add_action('init', array(__CLASS__, 'maybe_upgrade_portal'), 25);
         add_filter('query_vars', array(__CLASS__, 'register_query_vars'));
         add_action('template_redirect', array(__CLASS__, 'handle_frontend_routes'), 5);
         add_shortcode('uapm_referral_portal', array(__CLASS__, 'render_portal_shortcode'));
+        add_filter('login_redirect', array(__CLASS__, 'partner_login_redirect'), 20, 3);
+        add_action('admin_bar_menu', array(__CLASS__, 'add_admin_bar_link'), 90);
+        add_action('wp_dashboard_setup', array(__CLASS__, 'register_dashboard_widget'));
 
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 65);
         add_action('admin_post_uapm_ref_admin_add_partner', array(__CLASS__, 'handle_admin_add_partner'));
+        add_action('admin_post_uapm_ref_admin_partner_status', array(__CLASS__, 'handle_admin_partner_status'));
         add_action('admin_post_uapm_ref_save_settings', array(__CLASS__, 'handle_save_settings'));
         add_action('admin_post_uapm_ref_save_rates', array(__CLASS__, 'handle_save_rates'));
         add_action('admin_post_uapm_ref_save_partner_rates', array(__CLASS__, 'handle_save_partner_rates'));
@@ -166,6 +175,163 @@ class UAPM_Referrals {
         update_option('uapm_referrals_db_version', self::DB_VERSION, false);
     }
 
+    public static function portal_url() {
+        $page_id = absint(get_option(self::PORTAL_PAGE_OPTION, 0));
+        if ($page_id) {
+            $post = get_post($page_id);
+            if ($post && $post->post_type === 'page' && $post->post_status === 'publish') {
+                $link = get_permalink($page_id);
+                if ($link) {
+                    return $link;
+                }
+            }
+        }
+        return home_url('/partner/');
+    }
+
+    public static function ensure_portal_page() {
+        $page_id = absint(get_option(self::PORTAL_PAGE_OPTION, 0));
+        if ($page_id) {
+            $post = get_post($page_id);
+            if ($post && $post->post_type === 'page' && $post->post_status !== 'trash') {
+                if ($post->post_status !== 'publish') {
+                    wp_update_post(array('ID' => $page_id, 'post_status' => 'publish'));
+                }
+                return $page_id;
+            }
+        }
+        // Check if a page with slug "partner" already exists.
+        $existing = get_page_by_path('partner');
+        if ($existing && $existing->post_type === 'page' && $existing->post_status !== 'trash') {
+            if (strpos((string) $existing->post_content, '[uapm_referral_portal]') === false) {
+                wp_update_post(array(
+                    'ID' => (int) $existing->ID,
+                    'post_content' => trim((string) $existing->post_content . "\n\n[uapm_referral_portal]"),
+                ));
+            }
+            update_option(self::PORTAL_PAGE_OPTION, (int) $existing->ID, false);
+            return (int) $existing->ID;
+        }
+        $created = wp_insert_post(array(
+            'post_title'   => 'Партнерський кабінет',
+            'post_name'    => 'partner',
+            'post_content' => '[uapm_referral_portal]',
+            'post_status'  => 'publish',
+            'post_type'    => 'page',
+            'comment_status' => 'closed',
+            'ping_status'  => 'closed',
+        ), true);
+        if (!is_wp_error($created) && $created > 0) {
+            update_option(self::PORTAL_PAGE_OPTION, (int) $created, false);
+            return (int) $created;
+        }
+        return 0;
+    }
+
+    public static function maybe_upgrade_portal() {
+        if (get_option(self::REWRITE_OPTION, '') !== self::DB_VERSION) {
+            if (is_admin() || (defined('WP_CLI') && WP_CLI)) {
+                self::install_schema();
+            }
+            self::ensure_portal_page();
+            self::register_rewrites();
+            flush_rewrite_rules(false);
+            update_option(self::REWRITE_OPTION, self::DB_VERSION, false);
+        }
+    }
+
+    public static function is_active_partner($user_id = 0) {
+        $user_id = $user_id ? absint($user_id) : get_current_user_id();
+        if (!$user_id) {
+            return false;
+        }
+        $partner = self::get_partner($user_id);
+        if (!$partner || $partner->status !== 'active') {
+            return false;
+        }
+        $user = get_userdata($user_id);
+        if (!$user) {
+            return false;
+        }
+        return user_can($user, self::PARTNER_CAP) || user_can($user, 'manage_options');
+    }
+
+    private static function grant_partner_cap($user_id) {
+        $user = get_userdata(absint($user_id));
+        if (!$user) {
+            return;
+        }
+        if (class_exists('UAPM_Roles') && method_exists('UAPM_Roles', 'create_partner_role')) {
+            UAPM_Roles::create_partner_role();
+        }
+        $user->add_cap(self::PARTNER_CAP);
+    }
+
+    private static function revoke_partner_cap($user_id) {
+        $user = get_userdata(absint($user_id));
+        if (!$user || user_can($user, 'manage_options')) {
+            return;
+        }
+        $user->remove_cap(self::PARTNER_CAP);
+    }
+
+    public static function partner_login_redirect($redirect_to, $requested_redirect_to, $user) {
+        if (!($user instanceof WP_User) || is_wp_error($user)) {
+            return $redirect_to;
+        }
+        $roles = (array) $user->roles;
+        $is_pure_partner = in_array(self::PARTNER_ROLE, $roles, true)
+            && !user_can($user, 'manage_options')
+            && !user_can($user, 'uapm_manage_projects');
+        if ($is_pure_partner && self::is_active_partner($user->ID)) {
+            return self::portal_url();
+        }
+        if (self::is_active_partner($user->ID) && !user_can($user, 'manage_options') && !user_can($user, 'uapm_manage_projects') && empty($requested_redirect_to)) {
+            return self::portal_url();
+        }
+        return $redirect_to;
+    }
+
+    public static function add_admin_bar_link($wp_admin_bar) {
+        if (!is_user_logged_in() || !is_object($wp_admin_bar)) {
+            return;
+        }
+        if (!self::is_active_partner(get_current_user_id()) && !current_user_can('manage_options')) {
+            return;
+        }
+        $wp_admin_bar->add_node(array(
+            'id'    => 'uapm-partner-cabinet',
+            'title' => 'Партнерський кабінет',
+            'href'  => self::portal_url(),
+            'meta'  => array('title' => 'Відкрити фронтенд-кабінет партнера'),
+        ));
+    }
+
+    public static function register_dashboard_widget() {
+        if (!is_user_logged_in()) {
+            return;
+        }
+        $uid = get_current_user_id();
+        if (!self::is_active_partner($uid)) {
+            return;
+        }
+        wp_add_dashboard_widget(
+            'uapm_partner_dashboard_widget',
+            'Партнерський кабінет UA Project Manager',
+            array(__CLASS__, 'render_dashboard_widget')
+        );
+    }
+
+    public static function render_dashboard_widget() {
+        $uid = get_current_user_id();
+        $url = self::portal_url();
+        $ref = home_url('/r' . $uid);
+        $summary = self::get_partner_summary($uid);
+        echo '<p><strong>Ваше партнерське посилання:</strong><br><input type="text" readonly value="' . esc_attr($ref) . '" onclick="this.select()" style="width:100%"></p>';
+        echo '<p>Переходи: <strong>' . (int) $summary['visits'] . '</strong> · Продажі: <strong>' . (int) $summary['sales'] . '</strong> · До виплати: <strong>' . esc_html(number_format_i18n($summary['unpaid_uah'], 2)) . ' грн</strong></p>';
+        echo '<p><a class="button button-primary" href="' . esc_url($url) . '">Відкрити кабінет партнера</a></p>';
+    }
+
     public static function register_rewrites() {
         add_rewrite_rule('^r([0-9]+)/([a-zA-Z0-9_-]+)/?$', 'index.php?uapm_ref_uid=$matches[1]&uapm_ref_proj=$matches[2]', 'top');
         add_rewrite_rule('^r([0-9]+)/?$', 'index.php?uapm_ref_uid=$matches[1]', 'top');
@@ -236,12 +402,23 @@ class UAPM_Referrals {
         }
     }
 
-    private static function ensure_partner($user_id) {
+    private static function get_partner($user_id) {
+        global $wpdb;
+        $user_id = absint($user_id);
+        if (!$user_id) {
+            return false;
+        }
+        $table = self::table('partners');
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE user_id = %d", $user_id));
+    }
+
+    private static function ensure_partner($user_id, $status = 'active') {
         global $wpdb;
         $user_id = absint($user_id);
         if (!$user_id || !get_userdata($user_id)) {
             return false;
         }
+        $status = in_array($status, array('active', 'pending', 'suspended'), true) ? $status : 'pending';
         $table = self::table('partners');
         $exists = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table} WHERE user_id = %d", $user_id));
         if ($exists) {
@@ -250,7 +427,7 @@ class UAPM_Referrals {
         $now = current_time('mysql');
         $wpdb->insert($table, array(
             'user_id'        => $user_id,
-            'status'         => 'active',
+            'status'         => $status,
             'payout_method'  => 'card',
             'payout_details' => '',
             'notes'          => '',
@@ -263,6 +440,19 @@ class UAPM_Referrals {
     public static function handle_frontend_routes() {
         $portal = get_query_var('uapm_ref_portal');
         if ($portal) {
+            $page_id = absint(get_option(self::PORTAL_PAGE_OPTION, 0));
+            $page = $page_id ? get_post($page_id) : null;
+            if ($page && $page->post_type === 'page' && $page->post_status === 'publish') {
+                // Redirect only if we are on the synthetic route instead of the real page.
+                if (!is_page($page_id)) {
+                    $link = get_permalink($page_id);
+                    if ($link) {
+                        wp_safe_redirect($link, 302);
+                        exit;
+                    }
+                }
+                return;
+            }
             self::render_frontend_portal_page();
             exit;
         }
@@ -289,8 +479,8 @@ class UAPM_Referrals {
             return;
         }
 
-        $partner = self::ensure_partner($uid);
-        if ($partner && $partner->status !== 'active') {
+        $partner = self::get_partner($uid);
+        if (!$partner || $partner->status !== 'active') {
             wp_safe_redirect(home_url('/'));
             exit;
         }
@@ -341,7 +531,11 @@ class UAPM_Referrals {
             $target = wp_validate_redirect($collection_url, home_url('/'));
         }
 
-        wp_safe_redirect($target, 302);
+        $scheme = strtolower((string) wp_parse_url($target, PHP_URL_SCHEME));
+        if (!in_array($scheme, array('http', 'https'), true)) {
+            $target = home_url('/');
+        }
+        wp_redirect($target, 302);
         exit;
     }
 
@@ -461,7 +655,7 @@ class UAPM_Referrals {
                  WHERE LOWER(email) = LOWER(%s) AND event_type = 'download'
                  AND created_at >= %s ORDER BY id DESC LIMIT 1",
                 $email,
-                gmdate('Y-m-d H:i:s', time() - (30 * DAY_IN_SECONDS))
+                wp_date('Y-m-d H:i:s', time() - (30 * DAY_IN_SECONDS))
             ));
         }
 
@@ -469,7 +663,7 @@ class UAPM_Referrals {
             return 0;
         }
 
-        $partner = self::ensure_partner($partner_uid);
+        $partner = self::get_partner($partner_uid);
         return ($partner && $partner->status === 'active') ? $partner_uid : 0;
     }
 
@@ -480,7 +674,7 @@ class UAPM_Referrals {
             return false;
         }
         $partner_uid = absint($payment->manager_id);
-        $partner = self::ensure_partner($partner_uid);
+        $partner = self::get_partner($partner_uid);
         if (!$partner || $partner->status !== 'active') {
             return false;
         }
@@ -588,7 +782,7 @@ class UAPM_Referrals {
 
         $partner_uid = self::attributed_partner_id($email);
         if (!$partner_uid) {
-            $since = gmdate('Y-m-d H:i:s', time() - (30 * DAY_IN_SECONDS));
+            $since = wp_date('Y-m-d H:i:s', time() - (30 * DAY_IN_SECONDS));
             $partner_uid = (int) $wpdb->get_var($wpdb->prepare(
                 "SELECT partner_user_id FROM {$t_events} WHERE LOWER(email) = LOWER(%s) AND event_type IN ('download','visit') AND created_at >= %s ORDER BY id DESC LIMIT 1",
                 $email, $since
@@ -599,7 +793,7 @@ class UAPM_Referrals {
             return false;
         }
 
-        $partner = self::ensure_partner($partner_uid);
+        $partner = self::get_partner($partner_uid);
         if (!$partner || $partner->status !== 'active') {
             return false;
         }
@@ -652,11 +846,22 @@ class UAPM_Referrals {
         if ($license_id === '') {
             return false;
         }
-        return $wpdb->query($wpdb->prepare(
-            "UPDATE " . self::table('events') . " SET status = 'revoked'
-             WHERE event_type = 'sale' AND meta LIKE %s AND status <> 'revoked'",
+        $table = self::table('events');
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, meta FROM {$table} WHERE event_type = 'sale' AND status <> 'revoked' AND meta LIKE %s",
             '%' . $wpdb->esc_like($license_id) . '%'
         ));
+        $revoked = 0;
+        foreach ((array) $rows as $row) {
+            $meta = json_decode((string) ($row->meta ?? ''), true);
+            if (is_array($meta) && isset($meta['license_id']) && (string) $meta['license_id'] === $license_id) {
+                $ok = $wpdb->update($table, array('status' => 'revoked'), array('id' => absint($row->id)));
+                if ($ok) {
+                    $revoked++;
+                }
+            }
+        }
+        return $revoked;
     }
 
     public static function get_partner_summary($user_id) {
@@ -709,13 +914,18 @@ class UAPM_Referrals {
     }
 
     public static function handle_join_partner() {
+        $portal = self::portal_url();
         if (!is_user_logged_in()) {
-            wp_safe_redirect(wp_login_url(home_url('/partner/')));
+            wp_safe_redirect(wp_login_url($portal));
             exit;
         }
         check_admin_referer('uapm_ref_join');
-        self::ensure_partner(get_current_user_id());
-        wp_safe_redirect(add_query_arg('joined', '1', home_url('/partner/')));
+        $uid = get_current_user_id();
+        $existing = self::get_partner($uid);
+        if (!$existing) {
+            self::ensure_partner($uid, 'pending');
+        }
+        wp_safe_redirect(add_query_arg('requested', '1', $portal));
         exit;
     }
 
@@ -726,7 +936,9 @@ class UAPM_Referrals {
         check_admin_referer('uapm_ref_partner_details');
         global $wpdb;
         $uid = get_current_user_id();
-        self::ensure_partner($uid);
+        if (!self::is_active_partner($uid)) {
+            wp_die('Ваш партнерський доступ ще не активований адміністратором.');
+        }
         $method = sanitize_key(wp_unslash($_POST['payout_method'] ?? 'card'));
         if (!in_array($method, array('card', 'monobank', 'iban', 'privat24'), true)) {
             $method = 'card';
@@ -787,13 +999,14 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
             ?>
             <div class="uapm-ref-guest">
                 <h1>Партнерська програма</h1>
-                <p>Запрошуйте користувачів до наших WordPress-плагінів та сервісів за вашим персональним посиланням і отримуйте відсоток з кожної оплати через Freemius.</p>
+                <p>Запрошуйте користувачів до наших WordPress-плагінів та сервісів за вашим персональним посиланням і отримуйте відсоток з кожної підтвердженої оплати (Freemius, Pay Box / Приват Конверт).</p>
                 <ul>
                     <li>Термін дії cookie: <strong>30 днів</strong>.</li>
                     <li>Мінімальна сума виплати: <strong><?php echo esc_html(number_format_i18n($min_payout, 0)); ?> грн</strong> (виплата <?php echo (int) $payout_day; ?>-го числа кожного місяця).</li>
+                    <li>Після реєстрації подайте заявку в один клік або повідомте свій email адміністратору для активації партнерських прав.</li>
                 </ul>
                 <p>
-                    <a class="button button-primary" href="<?php echo esc_url(wp_login_url(home_url('/partner/'))); ?>">Увійти в партнерський кабінет</a>
+                    <a class="button button-primary" href="<?php echo esc_url(wp_login_url(self::portal_url())); ?>">Увійти в партнерський кабінет</a>
                     <?php if (get_option('users_can_register')) : ?>
                         <a class="button" href="<?php echo esc_url(wp_registration_url()); ?>">Зареєструватися</a>
                     <?php endif; ?>
@@ -810,13 +1023,29 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         if (!$partner) {
             ?>
             <div class="uapm-ref-join">
-                <h1>Приєднатися до партнерської програми</h1>
-                <p>Після активації ви отримаєте унікальні реферальні посилання <code><?php echo esc_html(home_url('/r' . $uid)); ?></code> для всіх доступних проєктів.</p>
+                <h1>Доступ до партнерської програми</h1>
+                <p>Партнерський кабінет відкривається лише після активації партнерських прав адміністратором (акаунт: <strong><?php echo esc_html(wp_get_current_user()->user_email); ?></strong>).</p>
                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="uapm_ref_join_partner">
                     <?php wp_nonce_field('uapm_ref_join'); ?>
-                    <button type="submit" class="button button-primary">Стати партнером</button>
+                    <button type="submit" class="button button-primary">Подати заявку на партнерство</button>
                 </form>
+            </div>
+            <?php
+            return ob_get_clean();
+        }
+
+        if ($partner->status !== 'active' || !self::is_active_partner($uid)) {
+            $is_pending = ($partner->status === 'pending');
+            ?>
+            <div class="uapm-ref-pending">
+                <h1><?php echo $is_pending ? 'Заявку на партнерство надіслано' : 'Партнерський доступ призупинено'; ?></h1>
+                <?php if (!empty($_GET['requested'])) : ?>
+                    <p style="background:#dbeafe;color:#1e40af;padding:10px;border-radius:6px">Дякуємо! Вашу заявку передано адміністратору.</p>
+                <?php endif; ?>
+                <p><?php echo $is_pending
+                    ? 'Адміністратор перевірить ваш email (<strong>' . esc_html(wp_get_current_user()->user_email) . '</strong>) і активує партнерські права. Після цього на цій сторінці відкриються ваші реферальні посилання та статистика.'
+                    : 'Зверніться до адміністратора сайту для відновлення партнерського доступу.'; ?></p>
             </div>
             <?php
             return ob_get_clean();
@@ -836,7 +1065,7 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 <p style="background:#dcfce7;color:#166534;padding:10px;border-radius:6px">Вітаємо! Ваш партнерський акаунт активовано.</p>
             <?php endif; ?>
 
-            <p><strong>Загальне посилання на каталог продуктів:</strong> <input type="text" readonly value="<?php echo esc_attr(home_url('/r' . $uid)); ?>" onclick="this.select()" style="width:320px;max-width:100%"><br><small>Веде на каталог, адресу якого налаштував адміністратор. Також можна ділитися окремими посиланнями на продукти нижче.</small></p>
+            <p><strong>Загальне посилання на каталог продуктів:</strong> <input type="text" readonly value="<?php echo esc_attr(home_url('/r' . $uid)); ?>" onclick="this.select()" style="width:320px;max-width:100%"> <button type="button" class="button button-small" onclick="navigator.clipboard&&navigator.clipboard.writeText('<?php echo esc_js(home_url('/r' . $uid)); ?>');this.textContent='Скопійовано!';">Копіювати</button><br><small>Веде на каталог, адресу якого налаштував адміністратор. Також можна ділитися окремими посиланнями на продукти нижче.</small></p>
 
             <div class="uapm-partner-stats">
                 <div class="uapm-partner-stat"><span>Переходи</span><strong><?php echo (int) $summary['visits']; ?></strong></div>
@@ -872,7 +1101,7 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                     <tr>
                         <td><strong><?php echo esc_html($project->name); ?></strong></td>
                         <td><?php echo esc_html(number_format_i18n((float) $rate['commission_percent'], 1)); ?>%</td>
-                        <td><input type="text" readonly value="<?php echo esc_attr($ref_link); ?>" onclick="this.select()" style="width:100%;min-width:240px"></td>
+                        <td><input type="text" readonly value="<?php echo esc_attr($ref_link); ?>" onclick="this.select()" style="width:100%;min-width:220px"><button type="button" class="button button-small" style="margin-top:4px" onclick="navigator.clipboard&&navigator.clipboard.writeText('<?php echo esc_js($ref_link); ?>');this.textContent='Скопійовано!';">Копіювати</button></td>
                         <td><?php echo $promo !== '' ? nl2br(esc_html($promo)) : '—'; ?></td>
                     </tr>
                 <?php endforeach; ?>
@@ -967,12 +1196,15 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 $suffix++;
             }
             $password = wp_generate_password(24, true, true);
+            if (class_exists('UAPM_Roles') && method_exists('UAPM_Roles', 'create_partner_role')) {
+                UAPM_Roles::create_partner_role();
+            }
             $user_id = wp_insert_user(array(
                 'user_login' => $login,
                 'user_email' => $email,
                 'user_pass' => $password,
                 'display_name' => sanitize_text_field(wp_unslash($_POST['partner_name'] ?? '')) ?: $login,
-                'role' => 'subscriber',
+                'role' => get_role(self::PARTNER_ROLE) ? self::PARTNER_ROLE : 'subscriber',
             ));
             if (is_wp_error($user_id)) {
                 wp_die(esc_html($user_id->get_error_message()));
@@ -984,15 +1216,54 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
             }
         }
 
-        if (!$user || !self::ensure_partner((int) $user->ID)) {
+        if (!$user) {
+            wp_die('Не вдалося знайти або створити користувача.');
+        }
+        $partner_row = self::ensure_partner((int) $user->ID, 'active');
+        if (!$partner_row) {
             wp_die('Не вдалося активувати партнерський профіль.');
         }
+        global $wpdb;
+        $wpdb->update(
+            self::table('partners'),
+            array('status' => 'active', 'updated_at' => current_time('mysql')),
+            array('user_id' => (int) $user->ID)
+        );
+        self::grant_partner_cap((int) $user->ID);
 
         $target = add_query_arg(
             array('page' => 'uapm-referrals', 'saved' => $created ? 'partner_created' : 'partner_added'),
             admin_url('admin.php')
         );
         wp_safe_redirect($target);
+        exit;
+    }
+
+    public static function handle_admin_partner_status() {
+        if (!current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+        $uid = absint($_POST['partner_user_id'] ?? 0);
+        check_admin_referer('uapm_ref_partner_status_' . $uid);
+        $status = sanitize_key(wp_unslash($_POST['status'] ?? 'active'));
+        if (!in_array($status, array('active', 'suspended'), true) || !$uid || !get_userdata($uid)) {
+            wp_die('Некоректний запит.');
+        }
+        global $wpdb;
+        self::ensure_partner($uid, $status);
+        $wpdb->update(
+            self::table('partners'),
+            array('status' => $status, 'updated_at' => current_time('mysql')),
+            array('user_id' => $uid)
+        );
+        if ($status === 'active') {
+            self::grant_partner_cap($uid);
+            $notice = 'partner_activated';
+        } else {
+            self::revoke_partner_cap($uid);
+            $notice = 'partner_suspended';
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'uapm-referrals', 'saved' => $notice), admin_url('admin.php')));
         exit;
     }
 
@@ -1194,7 +1465,8 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         // Ensure registered UAPM managers are available for individual commission settings.
         $manager_ids = get_users(array('role' => 'uapm_manager', 'fields' => 'ID', 'number' => 500));
         foreach ((array) $manager_ids as $manager_id) {
-            self::ensure_partner($manager_id);
+            self::ensure_partner($manager_id, 'active');
+            self::grant_partner_cap($manager_id);
         }
         $partners = $wpdb->get_results("SELECT * FROM " . self::table('partners') . " ORDER BY id DESC");
         $recent_events = $wpdb->get_results("SELECT * FROM " . self::table('events') . " ORDER BY id DESC LIMIT 40");
@@ -1204,7 +1476,8 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
             UAPM_Admin::render_breadcrumb('Реклама', 'Реферальна система');
         }
         echo '<h1>Реферальна система</h1>';
-        echo '<p class="description">Публічний кабінет партнерів: <a href="' . esc_url(home_url('/partner/')) . '" target="_blank" rel="noopener">' . esc_html(home_url('/partner/')) . '</a> · Формат посилання: <code>' . esc_html(home_url('/r{USER_ID}/{project-slug}')) . '</code> (шорткод <code>[uapm_referral_portal]</code>).</p>';
+        $portal_link = self::portal_url();
+        echo '<p class="description">Публічний кабінет партнерів (створюється автоматично при активації/оновленні): <a href="' . esc_url($portal_link) . '" target="_blank" rel="noopener"><strong>' . esc_html($portal_link) . '</strong></a> · Формат посилання: <code>' . esc_html(home_url('/r{USER_ID}/{project-slug}')) . '</code> · Шорткод: <code>[uapm_referral_portal]</code> · Роль партнера: <code>uapm_partner</code> (окреме право <code>uapm_access_partner_portal</code>).</p>';
 
         if (!empty($_GET['saved'])) {
             $msg = sanitize_key(wp_unslash($_GET['saved']));
@@ -1212,8 +1485,10 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 'settings'    => 'Параметри виплат збережено.',
                 'rates'       => 'Комісії та промо-матеріали по проєктах збережено.',
                 'partner_rates' => 'Індивідуальні ставки партнерів збережено.',
-                'partner_added' => 'Існуючого користувача додано до партнерської програми.',
-                'partner_created' => 'Створено акаунт підписника, активовано партнерський профіль і надіслано лист для встановлення пароля.',
+                'partner_added' => 'Існуючого користувача активовано як партнера (надано окреме право uapm_access_partner_portal без зміни основної ролі).',
+                'partner_created' => 'Створено акаунт із роллю «Партнер UA Project Manager», активовано партнерський кабінет і надіслано лист для встановлення пароля.',
+                'partner_activated' => 'Партнера активовано — доступ до кабінету відкрито.',
+                'partner_suspended' => 'Партнерський доступ призупинено.',
                 'paid'        => 'Виплату партнеру зафіксовано.',
                 'invalid_amount' => 'Перевірте суму виплати.',
                 'nothing_due' => 'Немає несплаченої комісії для цього партнера.',
@@ -1225,7 +1500,7 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
 
         // Add or activate a partner account.
         echo '<h2>Додати / авторизувати партнера</h2>';
-        echo '<p class="description">Вкажіть email. Якщо акаунт WordPress уже існує — його буде додано до партнерської програми без зміни ролі. Якщо акаунта ще немає — буде створено звичайного користувача з роллю «Підписник» і надіслано лист для встановлення пароля.</p>';
+        echo '<p class="description">Вкажіть email. Якщо акаунт WordPress уже існує — йому додається окреме право <code>uapm_access_partner_portal</code> без зміни основної ролі. Якщо акаунта ще немає — буде створено користувача з окремою роллю <strong>«Партнер UA Project Manager»</strong> (<code>uapm_partner</code>) і надіслано лист для встановлення пароля. При вході партнери бачать посилання на свій кабінет <a href="' . esc_url($portal_link) . '" target="_blank" rel="noopener">' . esc_html($portal_link) . '</a>.</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="background:#fff;padding:14px;border:1px solid #ccd0d4;max-width:760px;margin-bottom:20px">';
         echo '<input type="hidden" name="action" value="uapm_ref_admin_add_partner">';
         wp_nonce_field('uapm_ref_admin_add_partner');
@@ -1312,7 +1587,19 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 ? '<span style="display:inline-block;background:#fee2e2;color:#991b1b;padding:3px 8px;border-radius:4px;font-weight:600">Червоний: до виплати</span>'
                 : '<span style="display:inline-block;background:#dcfce7;color:#166534;padding:3px 8px;border-radius:4px;font-weight:600">Зелений: сплачено / очікує порогу</span>';
             echo '<tr>';
-            echo '<td><strong>' . esc_html($user ? $user->display_name : ('#' . $uid)) . '</strong><br><small>' . esc_html($user ? $user->user_email : '') . '</small><br><code>' . esc_html(home_url('/r' . $uid)) . '</code></td>';
+            $p_status = (string) ($partner->status ?? 'active');
+            $p_status_label = $p_status === 'active'
+                ? '<span style="color:#166534;font-weight:600">Активний</span>'
+                : ($p_status === 'pending'
+                    ? '<span style="color:#92400e;font-weight:600">Заявка (очікує)</span>'
+                    : '<span style="color:#991b1b;font-weight:600">Призупинено</span>');
+            $toggle_form = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:4px">'
+                . '<input type="hidden" name="action" value="uapm_ref_admin_partner_status">'
+                . '<input type="hidden" name="partner_user_id" value="' . $uid . '">'
+                . '<input type="hidden" name="status" value="' . ($p_status === 'active' ? 'suspended' : 'active') . '">'
+                . wp_nonce_field('uapm_ref_partner_status_' . $uid, '_wpnonce', true, false)
+                . '<button type="submit" class="button button-small">' . ($p_status === 'active' ? 'Призупинити' : 'Активувати права') . '</button></form>';
+            echo '<td><strong>' . esc_html($user ? $user->display_name : ('#' . $uid)) . '</strong><br><small>' . esc_html($user ? $user->user_email : '') . '</small><br>Права: ' . $p_status_label . '<br><code>' . esc_html(home_url('/r' . $uid)) . '</code>' . $toggle_form . '</td>';
             echo '<td>' . esc_html($partner->payout_method) . '<br><small>' . esc_html((string) $partner->payout_details) . '</small></td>';
             echo '<td>' . (int) $summary['visits'] . '</td>';
             echo '<td>' . (int) $summary['downloads'] . '</td>';

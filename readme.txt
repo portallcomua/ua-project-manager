@@ -1,3 +1,10 @@
+= 1.5.23 =
+* Fix critical email regex and blacklist-check bugs in Web Finder mailer (`preg_split`, subject sanitization, `cmsf_contact_is_blocked`) and UAPM Mailings (`repeat_id` newline join, unescaped subject placeholders, unsubscribe link, immediate cron scheduling).
+* Add a quick "Check email sending" (test email + live SMTP status) panel directly inside Email Mailings before launching campaigns.
+* Fix GitHub Updater on `update-core.php` (`force-check=1` now clears the cached release) and harden HTML release tag fallback regex.
+* Fix double-escaped header sanitization in `UAPM_Settings::campaign_mail_headers()` and template hash newlines in Web Finder `db.php`.
+* Add dedicated least-privilege `uapm_partner` role (`read` + `uapm_access_partner_portal`), auto-create the frontend Partner Cabinet page (`/partner/`, `[uapm_referral_portal]`) on activation/upgrade, show cabinet links upon login / in admin bar / dashboard, restrict automatic self-activation (new requests are `pending` until admin approval), fix external `/r{id}/{slug}` redirects, exact JSON license revocation matching, and timezone-consistent 30-day attribution.
+
 = 1.5.22 =
 * Publish a patch release to verify that installed sites detect GitHub Releases through WordPress Plugins → Update now.
 

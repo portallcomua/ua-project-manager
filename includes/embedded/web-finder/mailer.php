@@ -160,26 +160,26 @@ function cmsf_send_site($site_id, $template_id) {
 
     $raw = trim((string) ($site['email'] ?? ''));
     if ($raw === '') $raw = trim((string) ($site['emails'] ?? ''));
-    $parts = preg_split('/[,;\\\\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY);
+    $parts = preg_split('/[,;\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY);
     $recipients = [];
     foreach ($parts as $part) {
         $email = strtolower(sanitize_email($part));
         if (!is_email($email)) continue;
-        if (function_exists(__NAMESPACE__ . '\\\\cmsf_contact_is_blocked') && cmsf_contact_is_blocked($email)) continue;
+        if (function_exists(__NAMESPACE__ . '\\cmsf_contact_is_blocked') && cmsf_contact_is_blocked($email)) continue;
         $recipients[$email] = $email;
     }
     $recipients = array_values($recipients);
     if (!$recipients) return ['ok' => false, 'skipped' => true, 'error' => 'Немає коректних email поза блеклистом'];
 
     $is_html = !empty($template['is_html']);
-    $subject = preg_replace('/[\\\\r\\\\n]+/', ' ', cmsf_render($template['subject'], $site));
+    $subject = preg_replace('/[\r\n]+/', ' ', cmsf_render($template['subject'], $site));
     $body = cmsf_mail_body(cmsf_render($template['body'], $site, $is_html), $is_html);
     $sent = 0;
     $failed = 0;
     $errors = [];
 
     foreach ($recipients as $email) {
-        if (function_exists(__NAMESPACE__ . '\\\\cmsf_contact_is_blocked') && cmsf_contact_is_blocked($email)) {
+        if (function_exists(__NAMESPACE__ . '\\cmsf_contact_is_blocked') && cmsf_contact_is_blocked($email)) {
             $failed++;
             continue;
         }

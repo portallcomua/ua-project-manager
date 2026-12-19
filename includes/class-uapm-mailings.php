@@ -12,6 +12,7 @@ class UAPM_Mailings {
         add_action('admin_post_uapm_send_mailing', array(__CLASS__, 'send_mailing'));
         add_action('wp_ajax_uapm_send_mailing_batch', array(__CLASS__, 'ajax_send_mailing_batch'));
         add_action('wp_ajax_uapm_get_mailing_report', array(__CLASS__, 'ajax_get_mailing_report'));
+        add_action('wp_ajax_uapm_test_mailing_send', array(__CLASS__, 'ajax_test_mailing_send'));
         add_action('uapm_process_mailing_recipient', array(__CLASS__, 'process_mailing_recipient'));
         add_action('admin_init', array(__CLASS__, 'maybe_upgrade_schema'), 1);
         add_action('admin_init', array(__CLASS__, 'schedule_queued_mailings'), 40);
@@ -347,7 +348,11 @@ class UAPM_Mailings {
                     'recipient_snapshot' => wp_json_encode(array_values(array_unique(array_map(static function($recipient){ return strtolower(sanitize_email((string)($recipient->email ?? ''))); }, $recipients)))),
                     'recipient_results' => wp_json_encode(array()),
                 ), array('id' => absint($id)));
-                // The admin page starts the live AJAX batch worker immediately after redirect.
+                $args = array(absint($id));
+                if (!wp_next_scheduled('uapm_process_mailing_recipient', $args)) {
+                    wp_schedule_single_event(time() + 5, 'uapm_process_mailing_recipient', $args);
+                }
+                // The admin page also starts the live AJAX batch worker immediately after redirect.
                 $url = add_query_arg(array('uapm_queued' => '1', 'uapm_mailing_id' => absint($id)), $url);
             }
         }
@@ -458,6 +463,51 @@ class UAPM_Mailings {
         wp_send_json_success(array('recipients' => array_values(array_filter($recipients, 'is_email')), 'results' => is_array($results) ? $results : array(), 'status' => (string) $mailing->status));
     }
 
+    public static function ajax_test_mailing_send() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
+        }
+        check_ajax_referer('uapm_test_mailing_send', 'nonce');
+        $to = sanitize_email(wp_unslash($_POST['to'] ?? ''));
+        if (!is_email($to)) {
+            wp_send_json_error(array('message' => 'Вкажіть коректну email-адресу отримувача.'));
+        }
+        $smtp = function_exists('UAPM\\WebFinder\\cmsf_smtp_settings') ? \UAPM\WebFinder\cmsf_smtp_settings() : array();
+        $transport = (!empty($smtp['enabled']) && !empty($smtp['host']) && !empty($smtp['username']) && !empty($smtp['password']))
+            ? 'SMTP (' . sanitize_text_field($smtp['host']) . ':' . absint($smtp['port'] ?? 465) . ')'
+            : 'PHP mail() (SMTP-пароль не задано або SMTP вимкнено)';
+        $headers = class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'campaign_mail_headers'))
+            ? UAPM_Settings::campaign_mail_headers(true)
+            : array('Content-Type: text/html; charset=UTF-8');
+        $GLOBALS['uapm_test_mailing_error'] = '';
+        $cb = function ($wp_error) {
+            if (is_wp_error($wp_error)) {
+                $GLOBALS['uapm_test_mailing_error'] = $wp_error->get_error_message();
+            }
+        };
+        add_action('wp_mail_failed', $cb);
+        try {
+            $ok = wp_mail(
+                $to,
+                'Тест розсилки UA Project Manager — ' . wp_date('Y-m-d H:i'),
+                '<p>Це тестовий лист перед запуском email-розсилки.</p><p><strong>Транспорт:</strong> ' . esc_html($transport) . '</p><p><strong>Сайт:</strong> ' . esc_html(home_url('/')) . '</p>',
+                $headers
+            );
+        } finally {
+            remove_action('wp_mail_failed', $cb);
+        }
+        if ($ok) {
+            wp_send_json_success(array(
+                'message' => 'Тестовий лист прийнято поштовим сервером (' . $transport . '). Перевірте «Вхідні» та «Спам» для ' . $to . '.',
+                'transport' => $transport,
+            ));
+        }
+        $err = !empty($GLOBALS['uapm_test_mailing_error'])
+            ? (string) $GLOBALS['uapm_test_mailing_error']
+            : 'wp_mail() повернув false. Перевірте SMTP-налаштування (хост, порт, пароль скриньки).';
+        wp_send_json_error(array('message' => $err, 'transport' => $transport));
+    }
+
     public static function schedule_queued_mailings() {
         if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) return;
         global $wpdb;
@@ -547,23 +597,51 @@ class UAPM_Mailings {
             } else {
                 $name = sanitize_text_field($next->name ?? '');
                 $site_host = wp_parse_url(home_url('/'), PHP_URL_HOST) ?: '';
+                $site_title = sanitize_text_field($next->site_title ?? (get_bloginfo('name') ?: 'UAServer'));
+                $subject_replacements = array(
+                    '{{name}}' => $name,
+                    '{{email}}' => $email,
+                    '{email}' => $email,
+                    '{domain}' => sanitize_text_field($next->domain ?? $site_host),
+                    '{url}' => esc_url_raw($next->url ?? home_url('/')),
+                    '{site_title}' => $site_title,
+                    '{site}' => $site_title,
+                    '{cms}' => sanitize_text_field($next->cms ?? ''),
+                    '{version}' => sanitize_text_field($next->version ?? ''),
+                    '{latest_version}' => sanitize_text_field($next->latest_version ?? ''),
+                );
                 $replacements = array(
                     '{{name}}' => esc_html($name),
                     '{{email}}' => esc_html($email),
                     '{email}' => esc_html($email),
                     '{domain}' => esc_html(sanitize_text_field($next->domain ?? $site_host)),
                     '{url}' => esc_url($next->url ?? home_url('/')),
-                    '{site_title}' => esc_html(sanitize_text_field($next->site_title ?? (get_bloginfo('name') ?: 'UAServer'))),
-                    '{site}' => esc_html(sanitize_text_field($next->site_title ?? (get_bloginfo('name') ?: 'UAServer'))),
+                    '{site_title}' => esc_html($site_title),
+                    '{site}' => esc_html($site_title),
                     '{cms}' => esc_html(sanitize_text_field($next->cms ?? '')),
                     '{version}' => esc_html(sanitize_text_field($next->version ?? '')),
                     '{latest_version}' => esc_html(sanitize_text_field($next->latest_version ?? '')),
                 );
-                $subject = preg_replace('/[\r\n]+/', ' ', strtr((string) $mailing->subject, $replacements));
+                $subject = preg_replace('/[\r\n]+/', ' ', strtr((string) $mailing->subject, $subject_replacements));
                 $message = strtr((string) $mailing->message, $replacements);
                 $body = strpos($message, '<') !== false ? $message : wpautop($message);
                 if (function_exists('UAPM\WebFinder\cmsf_mail_body')) {
                     $body = UAPM\WebFinder\cmsf_mail_body($body, true);
+                }
+                if (function_exists('UAPM\WebFinder\cmsf_contact_unsubscribe_url')) {
+                    $unsub_token = sanitize_text_field((string) ($next->token ?? ''));
+                    if ($unsub_token === '' && isset($wpdb)) {
+                        $cmsfc_tbl = $wpdb->prefix . 'cmsfc_contacts';
+                        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($cmsfc_tbl))) === $cmsfc_tbl) {
+                            $unsub_token = (string) $wpdb->get_var($wpdb->prepare("SELECT token FROM {$cmsfc_tbl} WHERE LOWER(email) = %s LIMIT 1", $email));
+                        }
+                    }
+                    if ($unsub_token !== '') {
+                        $unsub_url = UAPM\WebFinder\cmsf_contact_unsubscribe_url($unsub_token);
+                        if ($unsub_url) {
+                            $body .= '<p style="font-size:12px;color:#777;margin-top:24px"><a href="' . esc_url($unsub_url) . '">Відписатися від розсилки</a></p>';
+                        }
+                    }
                 }
                 // Keep WordPress/SMTP as the default sender. An explicit From is used only after admin opt-in.
                 $headers = class_exists('UAPM_Settings') && is_callable(array('UAPM_Settings', 'campaign_mail_headers'))
@@ -630,7 +708,7 @@ class UAPM_Mailings {
         if ($repeat_mailing) {
             $repeat_emails = json_decode((string) ($repeat_mailing->recipient_snapshot ?? ''), true);
             if (!is_array($repeat_emails) || !$repeat_emails) $repeat_emails = array_map(static function($item){ return $item->email ?? ''; }, self::get_mailing_recipients($repeat_mailing));
-            $repeat_emails = self::extract_emails(implode("\\n", (array) $repeat_emails));
+            $repeat_emails = self::extract_emails(implode("\n", (array) $repeat_emails));
         }
         global $wpdb;
         $saved_templates = array();
@@ -727,6 +805,24 @@ class UAPM_Mailings {
         if (isset($_GET['uapm_error'])) {
             echo '<div class="notice notice-error"><p>' . esc_html(wp_unslash($_GET['uapm_error'])) . '</p></div>';
         }
+
+        $smtp_cfg = function_exists('UAPM\\WebFinder\\cmsf_smtp_settings') ? \UAPM\WebFinder\cmsf_smtp_settings() : array();
+        $smtp_ready = !empty($smtp_cfg['enabled']) && !empty($smtp_cfg['host']) && !empty($smtp_cfg['username']) && !empty($smtp_cfg['password']);
+        $default_test_to = sanitize_email(wp_get_current_user()->user_email ?: get_option('admin_email'));
+        $test_nonce = wp_create_nonce('uapm_test_mailing_send');
+        echo '<div style="background:#fff;border:1px solid #ccd0d4;border-left:4px solid ' . ($smtp_ready ? '#00a32a' : '#dba617') . ';padding:14px 16px;margin:12px 0 18px;max-width:780px">';
+        echo '<h3 style="margin:0 0 6px">Перевірка відправлення пошти перед розсилкою</h3>';
+        if ($smtp_ready) {
+            echo '<p style="margin:0 0 10px;color:#1d6b2e"><strong>Транспорт:</strong> SMTP активний (' . esc_html($smtp_cfg['host'] . ':' . absint($smtp_cfg['port'] ?? 465)) . ', ' . esc_html($smtp_cfg['username']) . ').</p>';
+        } else {
+            echo '<p style="margin:0 0 10px;color:#8a5a00"><strong>Транспорт:</strong> SMTP не активовано (не задано пароль або вимкнено) — листи йдуть через стандартний <code>PHP mail()</code>. <a href="' . esc_url(admin_url('admin.php?page=uapm-finder-settings')) . '">Відкрити налаштування SMTP</a></p>';
+        }
+        echo '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">';
+        echo '<input type="email" id="uapm-test-mail-to" value="' . esc_attr($default_test_to) . '" class="regular-text" placeholder="your@email.com">';
+        echo '<button type="button" class="button button-secondary" id="uapm-test-mail-btn">Надіслати тестовий лист</button>';
+        echo '<span id="uapm-test-mail-msg" style="font-weight:600"></span>';
+        echo '</div></div>';
+        echo '<script>(function(){var btn=document.getElementById("uapm-test-mail-btn"),inp=document.getElementById("uapm-test-mail-to"),msg=document.getElementById("uapm-test-mail-msg");if(!btn||!inp||!msg)return;btn.addEventListener("click",function(){var to=(inp.value||"").trim();if(!to){msg.style.color="#b32d2e";msg.textContent="Вкажіть email.";return;}btn.disabled=true;msg.style.color="#50575e";msg.textContent="Надсилаю тест…";var x=new XMLHttpRequest();x.open("POST",' . wp_json_encode(admin_url('admin-ajax.php')) . ');x.setRequestHeader("Content-Type","application/x-www-form-urlencoded;charset=UTF-8");x.onload=function(){btn.disabled=false;try{var r=JSON.parse(x.responseText||"{}");var txt=(r.data&&r.data.message)||"Готово";msg.style.color=r.success?"#00a32a":"#b32d2e";msg.textContent=txt;}catch(e){msg.style.color="#b32d2e";msg.textContent="Помилка відповіді сервера.";}};x.onerror=function(){btn.disabled=false;msg.style.color="#b32d2e";msg.textContent="Мережева помилка.";};x.send("action=uapm_test_mailing_send&nonce="+encodeURIComponent(' . wp_json_encode($test_nonce) . ')+"&to="+encodeURIComponent(to));});})();</script>';
 
         echo '<h2>Створити розсилку</h2>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';

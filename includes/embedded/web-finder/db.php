@@ -358,7 +358,7 @@ function cmsf_sync_project_templates() {
         if ($name === '') continue;
         $subject = sanitize_text_field($template['subject'] ?? $name);
         $body = wp_kses_post($template['body'] ?? '');
-        $hash = md5($name . "\\n" . $subject . "\\n" . $body);
+        $hash = md5($name . "\n" . $subject . "\n" . $body);
         $id = isset($map[$key]) ? (int)$map[$key] : 0;
         $previous_id = $id;
         $existing = $id ? cmsf_template_get($id) : false;
@@ -378,7 +378,7 @@ function cmsf_sync_project_templates() {
             continue;
         }
 
-        $existing_hash = md5((string)$existing['name'] . "\\n" . (string)$existing['subject'] . "\\n" . (string)$existing['body']);
+        $existing_hash = md5((string)$existing['name'] . "\n" . (string)$existing['subject'] . "\n" . (string)$existing['body']);
         // Оновлюємо з проєкту лише поки шаблон у редакторі розсилок не редагували вручну.
         if (!isset($snapshots[$key]) || $existing_hash === $snapshots[$key]) {
             if ($existing_hash !== $hash) {

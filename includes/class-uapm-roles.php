@@ -14,6 +14,8 @@ if (!class_exists('UAPM_Roles')) {
     final class UAPM_Roles {
 
         const MANAGER_ROLE = 'uapm_manager';
+        const PARTNER_ROLE = 'uapm_partner';
+        const PARTNER_CAP = 'uapm_access_partner_portal';
 
         public static function init() {
             add_action('init', array(__CLASS__, 'register_roles'), 5);
@@ -21,7 +23,29 @@ if (!class_exists('UAPM_Roles')) {
 
         public static function register_roles() {
             self::create_manager_role();
+            self::create_partner_role();
             self::add_admin_capabilities();
+        }
+
+        public static function create_partner_role() {
+            $capabilities = array(
+                'read' => true,
+                self::PARTNER_CAP => true,
+            );
+            $role = get_role(self::PARTNER_ROLE);
+            if (!$role) {
+                add_role(
+                    self::PARTNER_ROLE,
+                    __('Партнер UA Project Manager', 'ua-project-manager'),
+                    $capabilities
+                );
+                return;
+            }
+            foreach ($capabilities as $capability => $enabled) {
+                if ($enabled) {
+                    $role->add_cap($capability);
+                }
+            }
         }
 
         public static function create_manager_role() {
@@ -122,6 +146,7 @@ if (!class_exists('UAPM_Roles')) {
                 'uapm_manage_repository',
                 'uapm_manage_updater',
                 'uapm_manage_diagnostics',
+                self::PARTNER_CAP,
             );
         }
 

@@ -47,6 +47,19 @@ class UAPM_Updater {
         // normal 12-hour update-check interval.
         add_action('load-plugins.php', array(__CLASS__, 'refresh_plugins_screen_update'), 1);
         add_action('load-plugins.php', array(__CLASS__, 'force_plugins_screen_update'), 99);
+        add_action('load-update-core.php', array(__CLASS__, 'refresh_update_core_screen'), 1);
+    }
+
+    public static function refresh_update_core_screen() {
+        if (!current_user_can('update_plugins')) {
+            return;
+        }
+        if (!empty($_GET['force-check'])) {
+            self::$cache = array();
+            delete_transient(self::CACHE_KEY . '_' . md5(self::REPOSITORY));
+            delete_transient('uapm_github_screen_check');
+        }
+        self::force_plugins_screen_update();
     }
 
     public static function refresh_plugins_screen_update() {
@@ -237,7 +250,7 @@ class UAPM_Updater {
             if (!is_wp_error($page) && (int) wp_remote_retrieve_response_code($page) === 200) {
                 $body = (string) wp_remote_retrieve_body($page);
                 $repo_q = preg_quote($repository, '~');
-                if (preg_match('~/' . $repo_q . '/releases/tag/([^"?#/<>]+)~i', $body, $m)) {
+                if (preg_match('~/' . $repo_q . '/releases/tag/([^\"\'?#/<>&\\\\]+)~i', $body, $m)) {
                     $tag = rawurldecode(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'));
                     $ver = ltrim($tag, 'vV');
                     if (preg_match('/^\d+\.\d+\.\d+$/', $ver)) {

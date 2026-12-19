@@ -276,7 +276,7 @@ if (!class_exists('UAPM_Settings')) {
             if (!is_email($from)) {
                 return $headers;
             }
-            $name = trim(str_replace(array('<', '>', "\\r", "\\n"), '', (string) ($settings['mail_from_name'] ?? '')));
+            $name = trim(str_replace(array('<', '>', "\r", "\n"), '', (string) ($settings['mail_from_name'] ?? '')));
             $headers[] = $name !== '' ? 'From: ' . $name . ' <' . $from . '>' : 'From: ' . $from;
             return $headers;
         }

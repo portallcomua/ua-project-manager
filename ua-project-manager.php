@@ -4,7 +4,7 @@
  * Plugin URI: https://uaserver.pp.ua/
  * Update URI: https://github.com/portallcomua/ua-project-manager
  * Description: Central management system for UA projects, plugins, releases, licenses, payments and integrations.
- * Version: 1.5.22
+ * Version: 1.5.23
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Author: UAServer
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('UAPM_VERSION')) {
-    define('UAPM_VERSION', '1.5.22');
+    define('UAPM_VERSION', '1.5.23');
 }
 
 if (!defined('UAPM_DB_VERSION')) {
@@ -372,6 +372,8 @@ function uapm_activate_plugin() {
     if (file_exists($referrals)) {
         require_once $referrals;
         if (class_exists('UAPM_Referrals')) {
+            UAPM_Referrals::install_schema();
+            UAPM_Referrals::ensure_portal_page();
             UAPM_Referrals::register_rewrites();
         }
     }
