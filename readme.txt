@@ -1,3 +1,6 @@
+= 1.5.22 =
+* Publish a patch release to verify that installed sites detect GitHub Releases through WordPress Plugins → Update now.
+
 = 1.5.21 =
 * Package the referral partner enrollment update for distribution through the standard WordPress Plugins updater.
 * Add an administrator workflow to activate an existing WordPress user as a referral partner by email, or create a new least-privilege Subscriber account and send the WordPress password setup email.
@@ -246,7 +249,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.5.19
+Stable tag: 1.5.22
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
