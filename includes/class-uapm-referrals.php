@@ -23,6 +23,7 @@ class UAPM_Referrals {
         add_shortcode('uapm_referral_portal', array(__CLASS__, 'render_portal_shortcode'));
 
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 65);
+        add_action('admin_post_uapm_ref_admin_add_partner', array(__CLASS__, 'handle_admin_add_partner'));
         add_action('admin_post_uapm_ref_save_settings', array(__CLASS__, 'handle_save_settings'));
         add_action('admin_post_uapm_ref_save_rates', array(__CLASS__, 'handle_save_rates'));
         add_action('admin_post_uapm_ref_save_partner_rates', array(__CLASS__, 'handle_save_partner_rates'));
@@ -935,6 +936,66 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
         );
     }
 
+    /**
+     * Add an existing WordPress account as a partner, or create a subscriber account
+     * and activate its partner profile. Partner access is stored in our own table;
+     * never grant elevated WordPress capabilities for referral participation.
+     */
+    public static function handle_admin_add_partner() {
+        if (!current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+        check_admin_referer('uapm_ref_admin_add_partner');
+
+        $email = sanitize_email(wp_unslash($_POST['partner_email'] ?? ''));
+        if (!is_email($email)) {
+            wp_die('Вкажіть коректну email-адресу.');
+        }
+
+        $user = get_user_by('email', $email);
+        $created = false;
+        if (!$user) {
+            $parts = explode('@', $email);
+            $local = sanitize_user((string) ($parts[0] ?? ''), true);
+            if ($local === '') {
+                $local = 'partner';
+            }
+            $login = $local;
+            $suffix = 1;
+            while (username_exists($login)) {
+                $login = $local . $suffix;
+                $suffix++;
+            }
+            $password = wp_generate_password(24, true, true);
+            $user_id = wp_insert_user(array(
+                'user_login' => $login,
+                'user_email' => $email,
+                'user_pass' => $password,
+                'display_name' => sanitize_text_field(wp_unslash($_POST['partner_name'] ?? '')) ?: $login,
+                'role' => 'subscriber',
+            ));
+            if (is_wp_error($user_id)) {
+                wp_die(esc_html($user_id->get_error_message()));
+            }
+            $user = get_user_by('id', $user_id);
+            $created = true;
+            if (function_exists('wp_new_user_notification')) {
+                wp_new_user_notification($user_id, null, 'user');
+            }
+        }
+
+        if (!$user || !self::ensure_partner((int) $user->ID)) {
+            wp_die('Не вдалося активувати партнерський профіль.');
+        }
+
+        $target = add_query_arg(
+            array('page' => 'uapm-referrals', 'saved' => $created ? 'partner_created' : 'partner_added'),
+            admin_url('admin.php')
+        );
+        wp_safe_redirect($target);
+        exit;
+    }
+
     public static function handle_save_settings() {
         if (!current_user_can('manage_options')) {
             wp_die('Недостатньо прав.');
@@ -1151,6 +1212,8 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 'settings'    => 'Параметри виплат збережено.',
                 'rates'       => 'Комісії та промо-матеріали по проєктах збережено.',
                 'partner_rates' => 'Індивідуальні ставки партнерів збережено.',
+                'partner_added' => 'Існуючого користувача додано до партнерської програми.',
+                'partner_created' => 'Створено акаунт підписника, активовано партнерський профіль і надіслано лист для встановлення пароля.',
                 'paid'        => 'Виплату партнеру зафіксовано.',
                 'invalid_amount' => 'Перевірте суму виплати.',
                 'nothing_due' => 'Немає несплаченої комісії для цього партнера.',
@@ -1159,6 +1222,17 @@ body.uapm-partner-page{background:#f5f6f8;font-family:-apple-system,BlinkMacSyst
                 echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($map[$msg]) . '</p></div>';
             }
         }
+
+        // Add or activate a partner account.
+        echo '<h2>Додати / авторизувати партнера</h2>';
+        echo '<p class="description">Вкажіть email. Якщо акаунт WordPress уже існує — його буде додано до партнерської програми без зміни ролі. Якщо акаунта ще немає — буде створено звичайного користувача з роллю «Підписник» і надіслано лист для встановлення пароля.</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="background:#fff;padding:14px;border:1px solid #ccd0d4;max-width:760px;margin-bottom:20px">';
+        echo '<input type="hidden" name="action" value="uapm_ref_admin_add_partner">';
+        wp_nonce_field('uapm_ref_admin_add_partner');
+        echo '<p><label>Email партнера: <input type="email" name="partner_email" class="regular-text" required placeholder="partner@example.com"></label></p>';
+        echo '<p><label>Ім’я (для нового акаунта, необов’язково): <input type="text" name="partner_name" class="regular-text" placeholder="Ім’я партнера"></label></p>';
+        submit_button('Додати та активувати партнера', 'primary', 'submit', false);
+        echo '</form>';
 
         // Settings form
         echo '<h2>Налаштування виплат</h2>';
