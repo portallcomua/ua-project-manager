@@ -1,3 +1,7 @@
+= 1.5.21 =
+* Add an administrator workflow to activate an existing WordPress user as a referral partner by email, or create a new least-privilege Subscriber account and send the WordPress password setup email.
+* Keep referral partner membership separate from WordPress roles; existing user roles are not changed.
+
 = 1.5.19 =
 * Keep reminder dates intact when older companion app versions omit the new field.
 * Fix the Plugins-screen update row by forcing a fresh GitHub release check and injecting the standard Update now response for the installed plugin basename.
