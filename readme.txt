@@ -1,4 +1,5 @@
 = 1.5.21 =
+* Package the referral partner enrollment update for distribution through the standard WordPress Plugins updater.
 * Add an administrator workflow to activate an existing WordPress user as a referral partner by email, or create a new least-privilege Subscriber account and send the WordPress password setup email.
 * Keep referral partner membership separate from WordPress roles; existing user roles are not changed.
 
