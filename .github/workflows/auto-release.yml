@@ -23,8 +23,6 @@ concurrency:
 
 jobs:
   release:
-    # Publish only for an explicit manual run or a plugin-version header change on main.
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -38,16 +36,48 @@ jobs:
           php-version: '7.4'
           coverage: none
 
-      - name: Read version from plugin header
+      - name: Read version and decide whether to publish
         id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          BEFORE_SHA: ${{ github.event.before }}
         shell: bash
         run: |
-          VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
+          VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
           test -n "$VERSION"
+          TAG="v$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          SHOULD_RELEASE="false"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            SHOULD_RELEASE="true"
+            echo "Reason: manual workflow_dispatch"
+          elif echo "$COMMIT_MSG" | grep -Fq "[release]"; then
+            SHOULD_RELEASE="true"
+            echo "Reason: [release] marker in commit message"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}:ua-project-manager.php" 2>/dev/null; then
+            PREV_VERSION=$(git show "${BEFORE_SHA}:ua-project-manager.php" | php -r '$s=stream_get_contents(STDIN); preg_match("/Version:\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
+            if [ "$PREV_VERSION" != "$VERSION" ]; then
+              SHOULD_RELEASE="true"
+              echo "Reason: version changed from $PREV_VERSION to $VERSION"
+            fi
+          fi
+
+          if [ "$SHOULD_RELEASE" = "false" ]; then
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              SHOULD_RELEASE="true"
+              echo "Reason: GitHub release $TAG does not exist yet"
+            fi
+          fi
+
+          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Selected version=$VERSION, tag=$TAG, should_release=$SHOULD_RELEASE"
 
       - name: Check PHP and JavaScript syntax
+        if: steps.meta.outputs.should_release == 'true'
         shell: bash
         run: |
           set -e
@@ -59,6 +89,7 @@ jobs:
           node --check extras/uapm-playwright-worker/server.mjs
 
       - name: Build installable ZIP files
+        if: steps.meta.outputs.should_release == 'true'
         shell: bash
         run: |
           set -e
@@ -74,8 +105,6 @@ jobs:
           zip -qr "../ua-project-manager-$VERSION.zip" ua-project-manager
           unzip -t "../ua-project-manager-$VERSION.zip"
           cp "../ua-project-manager-$VERSION.zip" ../ua-project-manager.zip
-
-          # Build optional add-ons separately; they are not installed as part of the main plugin.
           mkdir -p ua-cloud-agent-bridge uapm-playwright-worker
           cp ../extras/ua-cloud-agent-bridge/ua-cloud-agent-bridge.php ua-cloud-agent-bridge/
           cp ../extras/uapm-playwright-worker/server.mjs ../extras/uapm-playwright-worker/package.json ../extras/uapm-playwright-worker/Dockerfile ../extras/uapm-playwright-worker/README.md uapm-playwright-worker/
@@ -85,6 +114,7 @@ jobs:
           unzip -t ../uapm-playwright-worker.zip
 
       - name: Point the version tag at the exact source commit
+        if: steps.meta.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -97,6 +127,7 @@ jobs:
           git push origin "refs/tags/$TAG" --force
 
       - name: Create or update GitHub release
+        if: steps.meta.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
@@ -104,7 +135,6 @@ jobs:
           name: UA Project Manager ${{ steps.meta.outputs.version }}
           body: |
             UA Project Manager ${{ steps.meta.outputs.version }}
-
             Automatically built from source commit ${{ github.sha }}.
             PHP 7.4 syntax and ZIP integrity checks completed.
           files: |
@@ -116,6 +146,7 @@ jobs:
           overwrite_files: true
 
       - name: Upload build artifact
+        if: steps.meta.outputs.should_release == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ua-project-manager-${{ steps.meta.outputs.version }}
