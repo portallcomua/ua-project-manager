@@ -12,7 +12,9 @@ class UAPM_Mailings {
         add_action('admin_post_uapm_send_mailing', array(__CLASS__, 'send_mailing'));
         add_action('wp_ajax_uapm_send_mailing_batch', array(__CLASS__, 'ajax_send_mailing_batch'));
         add_action('wp_ajax_uapm_get_mailing_report', array(__CLASS__, 'ajax_get_mailing_report'));
+        add_action('wp_ajax_uapm_get_mailings_overview', array(__CLASS__, 'ajax_get_mailings_overview'));
         add_action('wp_ajax_uapm_test_mailing_send', array(__CLASS__, 'ajax_test_mailing_send'));
+        add_action('admin_post_uapm_toggle_mailing_pause', array(__CLASS__, 'toggle_mailing_pause'));
         add_action('uapm_process_mailing_recipient', array(__CLASS__, 'process_mailing_recipient'));
         add_action('admin_init', array(__CLASS__, 'maybe_upgrade_schema'), 1);
         add_action('admin_init', array(__CLASS__, 'schedule_queued_mailings'), 40);
@@ -41,6 +43,160 @@ class UAPM_Mailings {
     private static function table_name() {
         global $wpdb;
         return $wpdb->prefix . 'uapm_mailings';
+    }
+
+    public static function status_meta($status) {
+        $map = array(
+            'queued' => array('label' => 'У черзі', 'class' => 'is-queued'),
+            'sent' => array('label' => 'Завершено', 'class' => 'is-sent'),
+            'paused' => array('label' => 'На паузі', 'class' => 'is-paused'),
+            'draft' => array('label' => 'Чернетка', 'class' => 'is-draft'),
+            'failed' => array('label' => 'Помилка', 'class' => 'is-failed'),
+        );
+        $key = sanitize_key((string) $status);
+        return $map[$key] ?? array('label' => $key !== '' ? $key : 'Чернетка', 'class' => 'is-draft');
+    }
+
+    /** Returns associative map [project_id => status] and active project ID lookup. */
+    public static function get_project_statuses() {
+        static $cache = null;
+        if (is_array($cache)) return $cache;
+        $cache = array();
+        if (!class_exists('UAPM_Projects')) return $cache;
+        $all = UAPM_Projects::get_all(array('limit' => 500, 'orderby' => 'id', 'order' => 'ASC'));
+        foreach ((array) $all as $p) {
+            if (!is_object($p) || empty($p->id)) continue;
+            $cache[(int) $p->id] = sanitize_key((string) ($p->status ?? 'active'));
+        }
+        return $cache;
+    }
+
+    /** Build template -> linked project IDs map across Finder sync map and project meta. */
+    public static function get_template_project_links() {
+        static $cache = null;
+        if (is_array($cache)) return $cache;
+        $cmsf_links = array();
+        $uapm_links = array();
+
+        $map = get_option('cmsf_project_template_map', array());
+        if (is_array($map)) {
+            foreach ($map as $key => $tpl_id) {
+                $tpl_id = absint($tpl_id);
+                if (preg_match('/^project_(\d+)(?:_(?:uk|en))?$/', (string) $key, $m)) {
+                    $pid = absint($m[1]);
+                    if ($pid && $tpl_id) {
+                        $cmsf_links[$tpl_id][$pid] = $pid;
+                    }
+                    if ($pid) {
+                        $uapm_links[(string) $key][$pid] = $pid;
+                    }
+                }
+            }
+        }
+
+        if (class_exists('UAPM_Projects')) {
+            $statuses = self::get_project_statuses();
+            foreach ($statuses as $pid => $st) {
+                $meta_tid = absint(UAPM_Projects::get_meta($pid, 'email_template_id', 0));
+                if ($meta_tid) {
+                    $cmsf_links[$meta_tid][$pid] = $pid;
+                }
+            }
+        }
+
+        $uapm_tpls = class_exists('UAPM_Email_Templates') ? UAPM_Email_Templates::get_all() : get_option('uapm_email_templates', array());
+        if (is_array($uapm_tpls)) {
+            foreach ($uapm_tpls as $key => $tpl) {
+                if (preg_match('/^project_(\d+)(?:_(?:uk|en))?$/', (string) $key, $m)) {
+                    $pid = absint($m[1]);
+                    if ($pid) {
+                        $uapm_links[(string) $key][$pid] = $pid;
+                    }
+                }
+            }
+        }
+
+        $cache = array('cmsf' => $cmsf_links, 'uapm' => $uapm_links);
+        return $cache;
+    }
+
+    /**
+     * Evaluate whether a CMSF template should appear in mailing selectors.
+     * Standalone templates (not tied to any project) remain selectable.
+     * Templates tied to projects are selectable ONLY if at least one linked project is active.
+     */
+    public static function cmsf_template_active_info($cmsf_id) {
+        $cmsf_id = absint($cmsf_id);
+        $links = self::get_template_project_links();
+        $statuses = self::get_project_statuses();
+        $pids = isset($links['cmsf'][$cmsf_id]) ? array_values($links['cmsf'][$cmsf_id]) : array();
+        if (!$pids) {
+            return array('is_active' => true, 'project_id' => 0, 'project_status' => '');
+        }
+        $first_pid = (int) $pids[0];
+        $first_status = (string) ($statuses[$first_pid] ?? '');
+        foreach ($pids as $pid) {
+            if (($statuses[(int) $pid] ?? '') === 'active') {
+                return array('is_active' => true, 'project_id' => (int) $pid, 'project_status' => 'active');
+            }
+        }
+        return array('is_active' => false, 'project_id' => $first_pid, 'project_status' => $first_status);
+    }
+
+    public static function uapm_template_active_info($key) {
+        $key = (string) $key;
+        $links = self::get_template_project_links();
+        $statuses = self::get_project_statuses();
+        $pids = isset($links['uapm'][$key]) ? array_values($links['uapm'][$key]) : array();
+        if (!$pids && preg_match('/^project_(\d+)(?:_(?:uk|en))?$/', $key, $m)) {
+            $pids = array(absint($m[1]));
+        }
+        if (!$pids) {
+            return array('is_active' => true, 'project_id' => 0, 'project_status' => '');
+        }
+        $first_pid = (int) $pids[0];
+        $first_status = (string) ($statuses[$first_pid] ?? '');
+        foreach ($pids as $pid) {
+            if (($statuses[(int) $pid] ?? '') === 'active') {
+                return array('is_active' => true, 'project_id' => (int) $pid, 'project_status' => 'active');
+            }
+        }
+        return array('is_active' => false, 'project_id' => $first_pid, 'project_status' => $first_status);
+    }
+
+    public static function filter_cmsf_templates_for_active_projects($rows) {
+        $out = array();
+        foreach ((array) $rows as $row) {
+            $tid = is_array($row) ? absint($row['id'] ?? 0) : absint($row->id ?? 0);
+            if ($tid && !self::cmsf_template_active_info($tid)['is_active']) {
+                continue;
+            }
+            $out[] = $row;
+        }
+        return $out;
+    }
+
+    public static function format_mailing_stats($mailing) {
+        $total = absint($mailing->recipient_count ?? 0);
+        $sent = absint($mailing->sent_count ?? 0);
+        $failed = absint($mailing->failed_count ?? 0);
+        $processed = min($total > 0 ? $total : ($sent + $failed), $sent + $failed);
+        $status = (string) ($mailing->status ?? 'draft');
+        $queued = $status === 'sent' ? 0 : max(0, $total - $processed);
+        $percent = $total > 0 ? (int) min(100, round(($processed / $total) * 100)) : ($status === 'sent' ? 100 : 0);
+        $meta = self::status_meta($status);
+        return array(
+            'id' => absint($mailing->id ?? 0),
+            'status' => $status,
+            'status_label' => $meta['label'],
+            'status_class' => $meta['class'],
+            'total' => $total,
+            'processed' => $processed,
+            'queued' => $queued,
+            'sent' => $sent,
+            'failed' => $failed,
+            'percent' => $percent,
+        );
     }
 
     public static function maybe_upgrade_schema() {
@@ -151,11 +307,11 @@ class UAPM_Mailings {
         if (($mailing->target_filter ?? '') === 'manual') {
             $emails = json_decode((string) ($mailing->recipients ?? '[]'), true);
             $emails = is_array($emails) ? $emails : array();
-            $emails = self::extract_emails(implode("\\n", $emails));
+            $emails = self::extract_emails(implode("\n", $emails));
             sort($emails, SORT_STRING);
             return array_map(static function ($email) {
                 return (object) array('email' => $email, 'name' => '', 'domain' => '', 'url' => '', 'site_title' => '');
-            }, self::extract_emails(implode("\\n", $emails)));
+            }, $emails);
         }
         return self::get_recipients(absint($mailing->project_id), $mailing->target_filter ?? 'customers');
     }
@@ -383,16 +539,25 @@ class UAPM_Mailings {
             exit;
         }
         global $wpdb;
-        $wpdb->update(self::table_name(), array(
-            'status' => 'queued',
-            'recipient_count' => count($recipients),
-            'recipient_snapshot' => wp_json_encode(array_values(array_unique(array_map(static function($recipient){ return strtolower(sanitize_email((string)($recipient->email ?? ''))); }, $recipients)))),
-            'recipient_results' => wp_json_encode(array()),
-            'sent_count' => 0,
-            'failed_count' => 0,
-            'last_email' => '',
-            'sent_at' => null,
-        ), array('id' => $id));
+        $existing_done = absint($mailing->sent_count ?? 0) + absint($mailing->failed_count ?? 0);
+        $is_resume = ($mailing->status === 'paused' && ($existing_done > 0 || trim((string) ($mailing->last_email ?? '')) !== ''));
+        if ($is_resume) {
+            $wpdb->update(self::table_name(), array(
+                'status' => 'queued',
+                'recipient_count' => max(absint($mailing->recipient_count ?? 0), count($recipients)),
+            ), array('id' => $id));
+        } else {
+            $wpdb->update(self::table_name(), array(
+                'status' => 'queued',
+                'recipient_count' => count($recipients),
+                'recipient_snapshot' => wp_json_encode(array_values(array_unique(array_map(static function($recipient){ return strtolower(sanitize_email((string)($recipient->email ?? ''))); }, $recipients)))),
+                'recipient_results' => wp_json_encode(array()),
+                'sent_count' => 0,
+                'failed_count' => 0,
+                'last_email' => '',
+                'sent_at' => null,
+            ), array('id' => $id));
+        }
         $args = array($id);
         if (!wp_next_scheduled('uapm_process_mailing_recipient', $args)) {
             wp_schedule_single_event(time() + 5, 'uapm_process_mailing_recipient', $args);
@@ -415,7 +580,12 @@ class UAPM_Mailings {
         $mailing = self::get($id);
         if (!$mailing) wp_send_json_error(array('message' => 'Розсилку не знайдено.'));
         if ($mailing->status === 'sent') {
-            wp_send_json_success(array('done' => true, 'total' => absint($mailing->recipient_count), 'sent' => absint($mailing->sent_count), 'failed' => absint($mailing->failed_count)));
+            $stats = self::format_mailing_stats($mailing);
+            wp_send_json_success(array_merge($stats, array('done' => true, 'paused' => false, 'rate_limited' => false, 'message' => 'Розсилку завершено.')));
+        }
+        if ($mailing->status === 'paused') {
+            $stats = self::format_mailing_stats($mailing);
+            wp_send_json_success(array_merge($stats, array('done' => false, 'paused' => true, 'rate_limited' => false, 'message' => 'Розсилку поставлено на паузу.')));
         }
         $total = absint($mailing->recipient_count);
         if (!$total) {
@@ -426,30 +596,37 @@ class UAPM_Mailings {
         }
         if (!$total) wp_send_json_error(array('message' => 'У списку немає коректних адрес.'));
 
-        $before = absint($mailing->sent_count) + absint($mailing->failed_count);
         $batch_size = min(25, max(1, absint($_POST['batch_size'] ?? 25)));
+        $rate_limited = false;
+        $limit_message = '';
         for ($i = 0; $i < $batch_size; $i++) {
             $current = self::get($id);
-            if (!$current || $current->status === 'sent') break;
+            if (!$current || in_array($current->status, array('sent', 'paused'), true)) break;
             $done_before = absint($current->sent_count) + absint($current->failed_count);
             self::process_mailing_recipient($id, false, true);
             $after = self::get($id);
             if (!$after) break;
             $done_after = absint($after->sent_count) + absint($after->failed_count);
-            if ($after->status === 'sent' || $done_after <= $done_before) break;
+            if ($after->status === 'sent' || $after->status === 'paused') break;
+            if ($done_after <= $done_before) {
+                if (class_exists('UAPM_Settings')) {
+                    $chk = UAPM_Settings::mail_rate_limit_check();
+                    if (is_wp_error($chk)) {
+                        $rate_limited = true;
+                        $limit_message = $chk->get_error_message();
+                    }
+                }
+                break;
+            }
         }
         $mailing = self::get($id);
-        $sent = absint($mailing->sent_count ?? 0);
-        $failed = absint($mailing->failed_count ?? 0);
-        $processed = min($total, $sent + $failed);
-        wp_send_json_success(array(
-            'done' => ($mailing->status ?? '') === 'sent' || $processed >= $total,
-            'total' => $total,
-            'processed' => $processed,
-            'sent' => $sent,
-            'failed' => $failed,
-            'status' => (string) ($mailing->status ?? 'queued'),
-        ));
+        $stats = self::format_mailing_stats($mailing);
+        wp_send_json_success(array_merge($stats, array(
+            'done' => ($mailing->status ?? '') === 'sent' || $stats['queued'] <= 0,
+            'paused' => ($mailing->status ?? '') === 'paused',
+            'rate_limited' => $rate_limited,
+            'message' => $limit_message,
+        )));
     }
 
     public static function ajax_get_mailing_report() {
@@ -461,6 +638,47 @@ class UAPM_Mailings {
         if (!is_array($recipients) || !$recipients) $recipients = array_map(static function($item){ return strtolower(sanitize_email((string)($item->email ?? ''))); }, self::get_mailing_recipients($mailing));
         $results = json_decode((string) ($mailing->recipient_results ?? '[]'), true);
         wp_send_json_success(array('recipients' => array_values(array_filter($recipients, 'is_email')), 'results' => is_array($results) ? $results : array(), 'status' => (string) $mailing->status));
+    }
+
+    public static function toggle_mailing_pause() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+        $id = absint($_POST['mailing_id'] ?? 0);
+        check_admin_referer('uapm_toggle_mailing_pause_' . $id);
+        $mailing = self::get($id);
+        if (!$mailing || $mailing->status === 'sent') {
+            wp_safe_redirect(admin_url('admin.php?page=uapm-mailings'));
+            exit;
+        }
+        global $wpdb;
+        if ($mailing->status === 'queued') {
+            $wpdb->update(self::table_name(), array('status' => 'paused'), array('id' => $id));
+            wp_clear_scheduled_hook('uapm_process_mailing_recipient', array($id));
+        } else {
+            $wpdb->update(self::table_name(), array('status' => 'queued'), array('id' => $id));
+            if (!wp_next_scheduled('uapm_process_mailing_recipient', array($id))) {
+                wp_schedule_single_event(time() + 3, 'uapm_process_mailing_recipient', array($id));
+            }
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'uapm-mailings'), admin_url('admin.php')));
+        exit;
+    }
+
+    public static function ajax_get_mailings_overview() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
+        }
+        check_ajax_referer('uapm_mailings_overview', 'nonce');
+        $rows = self::get_all(100);
+        $items = array();
+        $has_queued = false;
+        foreach ((array) $rows as $m) {
+            $s = self::format_mailing_stats($m);
+            if ($s['status'] === 'queued') $has_queued = true;
+            $items[] = $s;
+        }
+        wp_send_json_success(array('items' => $items, 'has_queued' => $has_queued));
     }
 
     public static function ajax_test_mailing_send() {
@@ -534,7 +752,7 @@ class UAPM_Mailings {
 
         try {
             $mailing = self::get($mailing_id);
-            if (!$mailing || $mailing->status === 'sent') return;
+            if (!$mailing || in_array($mailing->status, array('sent', 'paused'), true)) return;
 
             $recipients = self::get_mailing_recipients($mailing);
             // A stable order makes resumption deterministic even when source queries return rows differently.
@@ -672,16 +890,30 @@ class UAPM_Mailings {
             $results = is_array($results) ? $results : array();
             $results[] = array('email' => $email, 'ok' => ($result_message === 'Прийнято wp_mail') ? 1 : 0, 'message' => sanitize_text_field($result_message), 'time' => current_time('mysql'));
 
-            $wpdb->update(self::table_name(), array(
+            $has_more = false;
+            foreach ((array) $recipients as $recipient_check) {
+                $cand = strtolower(sanitize_email((string) ($recipient_check->email ?? '')));
+                if ($cand !== '' && strcmp($cand, $email) > 0) {
+                    $has_more = true;
+                    break;
+                }
+            }
+            $total_recipients = count($recipients);
+            $new_status = $has_more ? 'queued' : 'sent';
+            $update_row = array(
                 'recipient_results' => wp_json_encode($results),
-                'status' => 'queued',
+                'status' => $new_status,
                 'last_email' => $email,
                 'sent_count' => $sent,
                 'failed_count' => $failed,
-                'recipient_count' => count($recipients),
-            ), array('id' => $mailing_id));
+                'recipient_count' => $total_recipients,
+            );
+            if (!$has_more) {
+                $update_row['sent_at'] = current_time('mysql');
+            }
+            $wpdb->update(self::table_name(), $update_row, array('id' => $mailing_id));
 
-            if ($schedule_next) {
+            if ($schedule_next && $has_more) {
                 $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
                 $interval = min(3600, max(10, absint($settings['mail_interval_seconds'] ?? 60)));
                 wp_schedule_single_event(time() + $interval, 'uapm_process_mailing_recipient', array($mailing_id));
@@ -716,6 +948,9 @@ class UAPM_Mailings {
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($cmsf_tpl_table))) === $cmsf_tpl_table) {
             $rows = $wpdb->get_results("SELECT id, name, topic, subject, body, is_html FROM {$cmsf_tpl_table} ORDER BY topic ASC, name ASC LIMIT 200", ARRAY_A);
             foreach ((array) $rows as $row) {
+                if (!self::cmsf_template_active_info((int) $row['id'])['is_active']) {
+                    continue;
+                }
                 $saved_templates['cmsf:' . (int) $row['id']] = array(
                     'id' => 'cmsf:' . (int) $row['id'],
                     'label' => (string) $row['name'],
@@ -741,6 +976,7 @@ class UAPM_Mailings {
         if (is_array($uapm_tpls)) {
             foreach ($uapm_tpls as $tid => $tpl) {
                 if (!is_array($tpl) || empty($tpl['name'])) continue;
+                if (!self::uapm_template_active_info($tid)['is_active']) continue;
                 $fingerprint = md5(trim((string) ($tpl['subject'] ?? '')) . "\n" . trim((string) ($tpl['body'] ?? '')));
                 if (isset($template_fingerprints[$fingerprint])) continue;
                 $template_fingerprints[$fingerprint] = true;
@@ -834,10 +1070,10 @@ class UAPM_Mailings {
         foreach ($saved_templates as $tid => $tpl) {
             echo '<option value="' . esc_attr($tid) . '"' . ($repeat_mailing && $tid === 'repeat:' . absint($repeat_mailing->id) ? ' selected' : '') . '>' . esc_html($tpl['label']) . '</option>';
         }
-        echo '</select></td></tr>';
+        echo '</select><p class="description">Показано лише шаблони <strong>активних</strong> проєктів (та загальні шаблони). Неактивні/архівні проєкти автоматично приховані тут, але залишаються доступними для редагування у «Списку шаблонів».</p></td></tr>';
         echo '<input type="hidden" id="uapm-mailing-name" name="name" value="">';
         echo '<tr><th><label for="uapm-mailing-subject">Тема листа</label></th><td><input required readonly class="regular-text" id="uapm-mailing-subject" aria-readonly="true"><input type="hidden" id="uapm-mailing-template-id" name="template_id" value=""></td></tr>';
-        $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
+        $projects = class_exists('UAPM_Projects') ? UAPM_Projects::get_all(array('status' => 'active', 'limit' => 200, 'orderby' => 'name', 'order' => 'ASC')) : array();
         $project_template_ids = array();
         foreach ((array) $projects as $project_item) {
             $project_template_ids[absint($project_item->id)] = absint(UAPM_Projects::get_meta($project_item->id, 'email_template_id', 0));
@@ -874,51 +1110,64 @@ class UAPM_Mailings {
 
         echo '<p class="description">Вміст листа буде взято лише з вибраного готового шаблону.</p>';
         echo '<button type="submit" id="uapm-mailing-send-button" class="button button-primary button-large" name="send_now" value="1">Розіслати</button>';
-        echo '<div id="uapm-mailing-live-progress" style="display:none;max-width:620px;margin:14px 0 22px;padding:12px;background:#fff;border:1px solid #c3c4c7;border-radius:6px">';
-        echo '<div style="height:20px;background:#e5e7eb;border-radius:4px;overflow:hidden"><div id="uapm-mailing-live-bar" style="height:100%;width:0;background:#2271b1;color:#fff;text-align:center;line-height:20px;font-size:12px">0%</div></div>';
-        echo '<p id="uapm-mailing-live-text" style="margin:8px 0 0">Підготовка розсилки…</p>';
-        echo '<p style="margin:5px 0 0">Всього: <strong id="uapm-mailing-live-total">0</strong> · Прийнято wp_mail: <strong id="uapm-mailing-live-sent">0</strong> · Помилки: <strong id="uapm-mailing-live-failed">0</strong></p>';
-        echo '</div>';
+        echo '<div id="uapm-mailing-live-progress" style="display:none;max-width:680px;margin:14px 0 22px;padding:14px;background:#fff;border:1px solid #c3c4c7;border-radius:8px">';
+        echo '<div class="uapm-mail-progress-wrap" style="height:22px"><div id="uapm-mailing-live-bar" class="uapm-mail-progress-bar" style="width:0%;line-height:22px;font-size:12px">0%</div></div>';
+        echo '<p id="uapm-mailing-live-text" style="margin:8px 0 0;font-weight:600">Підготовка розсилки…</p>';
+        echo '<div class="uapm-mail-stats-grid">';
+        echo '<div class="uapm-mail-stat-box"><strong id="uapm-mailing-live-total">0</strong><span>Всього</span></div>';
+        echo '<div class="uapm-mail-stat-box"><strong id="uapm-mailing-live-queued" style="color:#135e96">0</strong><span>В черзі</span></div>';
+        echo '<div class="uapm-mail-stat-box"><strong id="uapm-mailing-live-sent" style="color:#1d6b2e">0</strong><span>Успішно</span></div>';
+        echo '<div class="uapm-mail-stat-box"><strong id="uapm-mailing-live-failed" style="color:#b32d2e">0</strong><span>Помилки</span></div>';
+        echo '</div></div>';
         echo '</form>';
 
         echo '';
         echo '<h2>Звіти розсилок</h2>';
-        echo '<table class="widefat striped"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Отримувачі</th><th>Прийнято wp_mail</th><th>Помилки</th><th>Дія</th></tr></thead><tbody>';
+        echo '<table class="widefat striped" id="uapm-mailings-table"><thead><tr><th>Назва</th><th>Тема</th><th>Статус</th><th>Прогрес</th><th>Всього</th><th>В черзі</th><th>Успішно</th><th>Помилки</th><th>Дія</th></tr></thead><tbody>';
 
         if ($mailings) {
             foreach ($mailings as $mailing) {
-                echo '<tr>';
-                echo '<td><button type="button" class="button-link uapm-mailing-report-toggle" data-mailing-id="' . absint($mailing->id) . '"><strong>' . esc_html($mailing->name) . '</strong></button></td>';
+                $ms = self::format_mailing_stats($mailing);
+                $bar_class = $ms['status'] === 'sent' ? ($ms['failed'] > 0 && $ms['sent'] === 0 ? ' is-error' : ' is-done') : ($ms['status'] === 'paused' ? ' is-paused' : ($ms['status'] === 'failed' ? ' is-error' : ''));
+                echo '<tr data-mailing-overview-row="' . $ms['id'] . '" data-status="' . esc_attr($ms['status']) . '">';
+                echo '<td><button type="button" class="button-link uapm-mailing-report-toggle" data-mailing-id="' . $ms['id'] . '"><strong>' . esc_html($mailing->name) . '</strong></button></td>';
                 echo '<td>' . esc_html($mailing->subject) . '</td>';
-                echo '<td data-uapm-mailing-status="' . esc_attr($mailing->status) . '">' . esc_html($mailing->status) . '</td>';
-                echo '<td>' . absint($mailing->recipient_count) . '</td>';
-                echo '<td>' . absint($mailing->sent_count) . '</td>';
-                echo '<td>' . absint($mailing->failed_count) . '</td>';
-                echo '<td>';
+                echo '<td data-col="status"><span class="uapm-mail-badge ' . esc_attr($ms['status_class']) . '">' . esc_html($ms['status_label']) . '</span></td>';
+                echo '<td data-col="progress"><div class="uapm-mail-progress-wrap"><div class="uapm-mail-progress-bar' . esc_attr($bar_class) . '" style="width:' . $ms['percent'] . '%">' . $ms['percent'] . '%</div></div></td>';
+                echo '<td data-col="total"><strong>' . $ms['total'] . '</strong></td>';
+                echo '<td data-col="queued" style="color:#135e96;font-weight:600">' . $ms['queued'] . '</td>';
+                echo '<td data-col="sent" style="color:#1d6b2e;font-weight:600">' . $ms['sent'] . '</td>';
+                echo '<td data-col="failed" style="color:' . ($ms['failed'] > 0 ? '#b32d2e' : '#50575e') . ';font-weight:600">' . $ms['failed'] . '</td>';
+                echo '<td style="white-space:nowrap">';
 
-                if ($mailing->status === 'queued') {
-                    echo 'У черзі';
-                } elseif ($mailing->status !== 'sent') {
-                    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+                if ($ms['status'] === 'queued') {
+                    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">';
+                    echo '<input type="hidden" name="action" value="uapm_toggle_mailing_pause">';
+                    echo '<input type="hidden" name="mailing_id" value="' . $ms['id'] . '">';
+                    wp_nonce_field('uapm_toggle_mailing_pause_' . $ms['id']);
+                    submit_button('Пауза', 'secondary small', 'submit', false);
+                    echo '</form>';
+                } elseif ($ms['status'] !== 'sent') {
+                    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">';
                     echo '<input type="hidden" name="action" value="uapm_send_mailing">';
-                    echo '<input type="hidden" name="mailing_id" value="' . absint($mailing->id) . '">';
+                    echo '<input type="hidden" name="mailing_id" value="' . $ms['id'] . '">';
                     wp_nonce_field('uapm_send_mailing');
-                    submit_button($mailing->status === 'paused' ? 'Продовжити' : 'Розіслати', 'secondary small', 'submit', false);
+                    submit_button($ms['status'] === 'paused' ? 'Продовжити' : 'Розіслати', 'secondary small', 'submit', false);
                     echo '</form>';
                 } else {
-                    echo 'Завершено';
+                    echo '<span style="color:#1d6b2e;font-weight:600">Завершено</span>';
                 }
 
                 echo '</td></tr>';
-                echo '<tr class="uapm-mailing-report-details" data-report-row="' . absint($mailing->id) . '" style="display:none"><td colspan="7"><div class="uapm-mailing-report-content">Завантаження…</div><p><a class="button button-secondary" href="' . esc_url(add_query_arg(array('page' => 'uapm-mailings', 'repeat_id' => absint($mailing->id)), admin_url('admin.php'))) . '">Повторити розсилку</a></p></td></tr>';
+                echo '<tr class="uapm-mailing-report-details" data-report-row="' . $ms['id'] . '" style="display:none"><td colspan="9"><div class="uapm-mailing-report-content">Завантаження…</div><p><a class="button button-secondary" href="' . esc_url(add_query_arg(array('page' => 'uapm-mailings', 'repeat_id' => $ms['id']), admin_url('admin.php'))) . '">Повторити розсилку</a></p></td></tr>';
             }
         } else {
-            echo '<tr><td colspan="7">Розсилок поки немає.</td></tr>';
+            echo '<tr><td colspan="9">Розсилок поки немає.</td></tr>';
         }
 
         echo '</tbody></table>';
         echo '<script>(function(){var nonce=' . wp_json_encode(wp_create_nonce('uapm_mailing_report')) . ';document.querySelectorAll(".uapm-mailing-report-toggle").forEach(function(btn){btn.addEventListener("click",function(){var id=btn.getAttribute("data-mailing-id"),row=document.querySelector("[data-report-row=\\\""+id+"\\\"]");if(!row)return;if(row.style.display!=="none"){row.style.display="none";return;}row.style.display="";var box=row.querySelector(".uapm-mailing-report-content");if(box.getAttribute("data-loaded")==="1")return;var x=new XMLHttpRequest();x.open("POST",ajaxurl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");x.onload=function(){var r;try{r=JSON.parse(x.responseText)}catch(e){box.textContent="Помилка завантаження звіту";return;}if(!r.success){box.textContent=(r.data&&r.data.message)||"Помилка";return;}var d=r.data,results={};(d.results||[]).forEach(function(item){results[String(item.email).toLowerCase()]=item;});var list=document.createElement("ul");(d.recipients||[]).forEach(function(email){var item=results[String(email).toLowerCase()]||{},li=document.createElement("li");li.textContent=email+" — "+(item.ok?"Успішно":(item.email?"Помилка":"Очікує"))+(item.message?" ("+item.message+")":"");list.appendChild(li);});box.innerHTML="";box.appendChild(list);box.setAttribute("data-loaded","1");};x.onerror=function(){box.textContent="Мережева помилка";};x.send("action=uapm_get_mailing_report&nonce="+encodeURIComponent(nonce)+"&mailing_id="+encodeURIComponent(id));});});})();</script>';
-        echo '<script>(function(){var id=' . absint($_GET['uapm_mailing_id'] ?? 0) . ';var start=' . (!empty($_GET['uapm_queued']) ? 'true' : 'false') . ';if(!start||!id)return;var nonce=' . wp_json_encode(wp_create_nonce('uapm_mailing_batch')) . ';var btn=document.getElementById("uapm-mailing-send-button"),wrap=document.getElementById("uapm-mailing-live-progress"),bar=document.getElementById("uapm-mailing-live-bar"),label=document.getElementById("uapm-mailing-live-text"),totalEl=document.getElementById("uapm-mailing-live-total"),sentEl=document.getElementById("uapm-mailing-live-sent"),failEl=document.getElementById("uapm-mailing-live-failed");if(!wrap)return;wrap.style.display="block";if(btn)btn.disabled=true;function next(){var x=new XMLHttpRequest();x.open("POST",ajaxurl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");x.onload=function(){var r;try{r=JSON.parse(x.responseText)}catch(e){label.textContent="Помилка відповіді";if(btn)btn.disabled=false;return;}if(!r.success){label.textContent=(r.data&&r.data.message)||"Помилка";if(btn)btn.disabled=false;return;}var d=r.data,p=d.total?Math.round(d.processed/d.total*100):0;bar.style.width=p+"%";bar.textContent=p+"%";totalEl.textContent=d.total;sentEl.textContent=d.sent;failEl.textContent=d.failed;if(d.done){label.textContent="Завершено. Прийнято wp_mail: "+d.sent+", помилок: "+d.failed;if(btn)btn.disabled=false;return;}label.textContent="Оброблено "+d.processed+" із "+d.total;window.setTimeout(next,250);};x.onerror=function(){label.textContent="Мережева помилка";if(btn)btn.disabled=false;};x.send("action=uapm_send_mailing_batch&nonce="+encodeURIComponent(nonce)+"&mailing_id="+id+"&batch_size=25");}next();})();</script>';
+        echo '<script>(function(){var id=' . absint($_GET['uapm_mailing_id'] ?? 0) . ';var start=' . (!empty($_GET['uapm_queued']) ? 'true' : 'false') . ';if(!start||!id)return;var nonce=' . wp_json_encode(wp_create_nonce('uapm_mailing_batch')) . ';var btn=document.getElementById("uapm-mailing-send-button"),wrap=document.getElementById("uapm-mailing-live-progress"),bar=document.getElementById("uapm-mailing-live-bar"),label=document.getElementById("uapm-mailing-live-text"),totalEl=document.getElementById("uapm-mailing-live-total"),queuedEl=document.getElementById("uapm-mailing-live-queued"),sentEl=document.getElementById("uapm-mailing-live-sent"),failEl=document.getElementById("uapm-mailing-live-failed");if(!wrap)return;wrap.style.display="block";if(btn)btn.disabled=true;function updateRow(d){var tr=document.querySelector("[data-mailing-overview-row=\""+d.id+"\"]");if(!tr)return;var p=typeof d.percent==="number"?d.percent:(d.total?Math.round(d.processed/d.total*100):0);var barRow=tr.querySelector(".uapm-mail-progress-bar");if(barRow){barRow.style.width=p+"%";barRow.textContent=p+"%";barRow.className="uapm-mail-progress-bar"+(d.status==="sent"?(d.failed>0&&d.sent===0?" is-error":" is-done"):(d.status==="paused"?" is-paused":(d.status==="failed"?" is-error":"")));}var st=tr.querySelector("[data-col=\"status\"] .uapm-mail-badge");if(st&&d.status_label){st.textContent=d.status_label;st.className="uapm-mail-badge "+(d.status_class||"is-draft");}var cT=tr.querySelector("[data-col=\"total\"] strong"),cQ=tr.querySelector("[data-col=\"queued\"]"),cS=tr.querySelector("[data-col=\"sent\"]"),cF=tr.querySelector("[data-col=\"failed\"]");if(cT)cT.textContent=d.total;if(cQ)cQ.textContent=d.queued;if(cS)cS.textContent=d.sent;if(cF){cF.textContent=d.failed;cF.style.color=d.failed>0?"#b32d2e":"#50575e";}tr.setAttribute("data-status",d.status);}function next(){var x=new XMLHttpRequest();x.open("POST",ajaxurl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");x.onload=function(){var r;try{r=JSON.parse(x.responseText)}catch(e){label.textContent="Помилка відповіді сервера";if(btn)btn.disabled=false;return;}if(!r.success){label.textContent=(r.data&&r.data.message)||"Помилка";bar.className="uapm-mail-progress-bar is-error";if(btn)btn.disabled=false;return;}var d=r.data,p=typeof d.percent==="number"?d.percent:(d.total?Math.round(d.processed/d.total*100):0);var q=typeof d.queued==="number"?d.queued:Math.max(0,d.total-d.processed);bar.style.width=p+"%";bar.textContent=p+"%";totalEl.textContent=d.total;if(queuedEl)queuedEl.textContent=q;sentEl.textContent=d.sent;failEl.textContent=d.failed;updateRow(d);if(d.paused){bar.className="uapm-mail-progress-bar is-paused";label.textContent="Поставлено на паузу. В черзі: "+q+", успішно: "+d.sent+", помилок: "+d.failed;if(btn)btn.disabled=false;return;}if(d.done){bar.className="uapm-mail-progress-bar"+(d.failed>0&&d.sent===0?" is-error":" is-done");label.textContent="Завершено. Успішно: "+d.sent+", помилок: "+d.failed;if(btn)btn.disabled=false;return;}if(d.rate_limited){bar.className="uapm-mail-progress-bar is-paused";label.textContent="Ліміт відправки: "+(d.message||"очікування вікна ліміту")+". В черзі залишилось: "+q+" (продовжиться автоматично через WP-Cron).";if(btn)btn.disabled=false;return;}label.textContent="Надсилання… Оброблено "+d.processed+" із "+d.total+" (в черзі: "+q+")";window.setTimeout(next,250);};x.onerror=function(){label.textContent="Мережева помилка — черга продовжить роботу через WP-Cron.";if(btn)btn.disabled=false;};x.send("action=uapm_send_mailing_batch&nonce="+encodeURIComponent(nonce)+"&mailing_id="+id+"&batch_size=25");}next();})();</script>';echo '<script>(function(){var nonce='.wp_json_encode(wp_create_nonce('uapm_mailings_overview')).';function apply(d){var tr=document.querySelector("[data-mailing-overview-row=\""+d.id+"\"]");if(!tr)return;var bar=tr.querySelector(".uapm-mail-progress-bar");if(bar){bar.style.width=d.percent+"%";bar.textContent=d.percent+"%";bar.className="uapm-mail-progress-bar"+(d.status==="sent"?(d.failed>0&&d.sent===0?" is-error":" is-done"):(d.status==="paused"?" is-paused":(d.status==="failed"?" is-error":"")));}var st=tr.querySelector("[data-col=\"status\"] .uapm-mail-badge");if(st){st.textContent=d.status_label;st.className="uapm-mail-badge "+d.status_class;}var cT=tr.querySelector("[data-col=\"total\"] strong"),cQ=tr.querySelector("[data-col=\"queued\"]"),cS=tr.querySelector("[data-col=\"sent\"]"),cF=tr.querySelector("[data-col=\"failed\"]");if(cT)cT.textContent=d.total;if(cQ)cQ.textContent=d.queued;if(cS)cS.textContent=d.sent;if(cF){cF.textContent=d.failed;cF.style.color=d.failed>0?"#b32d2e":"#50575e";}tr.setAttribute("data-status",d.status);}function poll(){var anyQueued=document.querySelector("[data-mailing-overview-row][data-status=\"queued\"]");if(!anyQueued)return;var x=new XMLHttpRequest();x.open("POST",ajaxurl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");x.onload=function(){try{var r=JSON.parse(x.responseText||"{}");if(r.success&&r.data&&Array.isArray(r.data.items)){r.data.items.forEach(apply);if(r.data.has_queued)window.setTimeout(poll,5000);}}catch(e){window.setTimeout(poll,8000);}};x.onerror=function(){window.setTimeout(poll,8000);};x.send("action=uapm_get_mailings_overview&nonce="+encodeURIComponent(nonce));}if(document.querySelector("[data-mailing-overview-row][data-status=\"queued\"]"))window.setTimeout(poll,5000);})();</script>';
         echo '<script>(function(){var source=document.getElementById("uapm-mailing-source"),row=document.querySelector(".uapm-manual-recipients"),ta=document.getElementById("uapm-manual-recipients"),file=document.getElementById("uapm-mailing-recipient-file"),clean=document.getElementById("uapm-clean-mailing-recipients"),count=document.getElementById("uapm-recipient-count");function toggle(){if(row)row.style.display=source&&source.value==="manual"?"":"none";}function rawCount(raw){return (String(raw||"").match(/[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}/gi)||[]).length;}function extract(raw){var m=String(raw||"").match(/[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}/gi)||[];var seen={};return m.map(function(x){return x.toLowerCase();}).filter(function(x){if(seen[x])return false;seen[x]=1;return true;});}if(source){source.addEventListener("change",toggle);toggle();}if(clean&&ta)clean.addEventListener("click",function(){var raw=ta.value,list=extract(raw),removed=Math.max(0,rawCount(raw)-list.length);ta.value=list.join("\\n");if(count)count.textContent="Видалено "+removed+" дублів · Унікальних: "+list.length;});if(file&&ta)file.addEventListener("change",function(){var files=Array.prototype.slice.call(file.files||[]);if(!files.length)return;Promise.all(files.map(function(f){return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result||""));};reader.onerror=function(){reject(new Error("Не вдалося прочитати "+f.name));};reader.readAsText(f);});})).then(function(contents){var combined=ta.value+"\\n"+contents.join("\\n"),all=extract(combined),removed=Math.max(0,rawCount(combined)-all.length);ta.value=all.join("\\n");if(count)count.textContent="Видалено "+removed+" дублів · Унікальних: "+all.length+" із "+files.length+" файлів";}).catch(function(error){if(count)count.textContent=error.message;});});})();</script>';
         echo '<script>(function(){var tpls=' . wp_json_encode($saved_templates) . ';var sel=document.getElementById("uapm-mailing-template");function applyTpl(){if(!sel||!sel.value||!tpls[sel.value])return;var t=tpls[sel.value];var n=document.getElementById("uapm-mailing-name");var s=document.getElementById("uapm-mailing-subject");var m=document.getElementById("uapm-mailing-message");if(n)n.value=t.name||"Email розсилка";if(s)s.value=t.subject||"";if(m)m.value=t.body||"";var templateId=document.getElementById("uapm-mailing-template-id");if(templateId)templateId.value=sel.value;}if(sel){sel.addEventListener("change",applyTpl);if(sel.value)applyTpl();}})();</script>';
         echo '<script>(function(){var projectTemplates=' . wp_json_encode($project_template_ids) . ';var projectSelect=document.getElementById("uapm-mailing-project");var templateSelect=document.getElementById("uapm-mailing-template");function applyProjectTemplate(){if(!projectSelect||!templateSelect)return;var id=Number(projectTemplates[projectSelect.value]||0);if(!id)return;var key="cmsf:"+id;var found=Array.prototype.some.call(templateSelect.options,function(option){return option.value===key;});if(found){templateSelect.value=key;templateSelect.dispatchEvent(new Event("change",{bubbles:true}));}}if(projectSelect){projectSelect.addEventListener("change",applyProjectTemplate);applyProjectTemplate();}})();</script>';
@@ -968,7 +1217,7 @@ class UAPM_Mailings {
         echo '<p>Історія кампаній із типом бази, кількістю отримувачів і фактичними результатами відправлення.</p>';
         echo '<p><a class="button" href="' . esc_url(admin_url('admin.php?page=uapm-mailings')) . '">← Повернутися до розсилок</a></p>';
         echo '<div class="uapm-table-wrap"><table class="widefat striped"><thead><tr>';
-        echo '<th>Розсилка</th><th>Список / база</th><th>Тип</th><th>Кількість отримувачів</th><th>Надіслано</th><th>Помилки</th><th>Статус</th><th>Дата відправлення</th>';
+        echo '<th>Розсилка</th><th>Список / база</th><th>Прогрес</th><th>Всього</th><th>В черзі</th><th>Успішно</th><th>Помилки</th><th>Статус</th><th>Дата відправлення</th>';
         echo '</tr></thead><tbody>';
         if ($mailings) {
             foreach ($mailings as $mailing) {
@@ -976,18 +1225,21 @@ class UAPM_Mailings {
                 $date = !empty($mailing->sent_at) ? $mailing->sent_at : '—';
                 echo '<tr>';
                 echo '<td><button type="button" class="button-link uapm-mailing-report-toggle" data-mailing-id="' . absint($mailing->id) . '"><strong>' . esc_html($mailing->name) . '</strong></button><br><small>' . esc_html($mailing->subject) . '</small></td>';
-                echo '<td>' . esc_html($source['name']) . '</td>';
-                echo '<td>' . esc_html($source['type']) . '</td>';
-                echo '<td>' . number_format_i18n(absint($mailing->recipient_count)) . '</td>';
-                echo '<td>' . number_format_i18n(absint($mailing->sent_count)) . '</td>';
-                echo '<td>' . number_format_i18n(absint($mailing->failed_count)) . '</td>';
-                echo '<td>' . esc_html($mailing->status) . '</td>';
+                $ms = self::format_mailing_stats($mailing);
+                $bar_class = $ms['status'] === 'sent' ? ($ms['failed'] > 0 && $ms['sent'] === 0 ? ' is-error' : ' is-done') : ($ms['status'] === 'paused' ? ' is-paused' : ($ms['status'] === 'failed' ? ' is-error' : ''));
+                echo '<td>' . esc_html($source['name']) . '<br><small>' . esc_html($source['type']) . '</small></td>';
+                echo '<td><div class="uapm-mail-progress-wrap"><div class="uapm-mail-progress-bar' . esc_attr($bar_class) . '" style="width:' . $ms['percent'] . '%">' . $ms['percent'] . '%</div></div></td>';
+                echo '<td><strong>' . number_format_i18n($ms['total']) . '</strong></td>';
+                echo '<td style="color:#135e96;font-weight:600">' . number_format_i18n($ms['queued']) . '</td>';
+                echo '<td style="color:#1d6b2e;font-weight:600">' . number_format_i18n($ms['sent']) . '</td>';
+                echo '<td style="color:' . ($ms['failed'] > 0 ? '#b32d2e' : '#50575e') . ';font-weight:600">' . number_format_i18n($ms['failed']) . '</td>';
+                echo '<td><span class="uapm-mail-badge ' . esc_attr($ms['status_class']) . '">' . esc_html($ms['status_label']) . '</span></td>';
                 echo '<td>' . esc_html($date) . '</td>';
                 echo '</tr>';
-                echo '<tr class="uapm-mailing-report-details" data-report-row="' . absint($mailing->id) . '" style="display:none"><td colspan="8"><div class="uapm-mailing-report-content">Завантаження…</div><p><a class="button button-secondary" href="' . esc_url(add_query_arg(array('page' => 'uapm-mailings', 'repeat_id' => absint($mailing->id)), admin_url('admin.php'))) . '">Повторити розсилку</a></p></td></tr>';
+                echo '<tr class="uapm-mailing-report-details" data-report-row="' . absint($mailing->id) . '" style="display:none"><td colspan="9"><div class="uapm-mailing-report-content">Завантаження…</div><p><a class="button button-secondary" href="' . esc_url(add_query_arg(array('page' => 'uapm-mailings', 'repeat_id' => absint($mailing->id)), admin_url('admin.php'))) . '">Повторити розсилку</a></p></td></tr>';
             }
         } else {
-            echo '<tr><td colspan="8">Розсилок поки немає.</td></tr>';
+            echo '<tr><td colspan="9">Розсилок поки немає.</td></tr>';
         }
         echo '</tbody></table></div>';
         echo '<script>(function(){var nonce=' . wp_json_encode(wp_create_nonce('uapm_mailing_report')) . ';document.querySelectorAll(".uapm-mailing-report-toggle").forEach(function(btn){btn.addEventListener("click",function(){var id=btn.getAttribute("data-mailing-id"),row=document.querySelector("[data-report-row=\\\""+id+"\\\"]");if(!row)return;if(row.style.display!=="none"){row.style.display="none";return;}row.style.display="";var box=row.querySelector(".uapm-mailing-report-content");if(box.getAttribute("data-loaded")==="1")return;var x=new XMLHttpRequest();x.open("POST",ajaxurl,true);x.setRequestHeader("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");x.onload=function(){var r;try{r=JSON.parse(x.responseText)}catch(e){box.textContent="Помилка завантаження звіту";return;}if(!r.success){box.textContent=(r.data&&r.data.message)||"Помилка";return;}var d=r.data,results={};(d.results||[]).forEach(function(item){results[String(item.email).toLowerCase()]=item;});var list=document.createElement("ul");(d.recipients||[]).forEach(function(email){var item=results[String(email).toLowerCase()]||{},li=document.createElement("li");li.textContent=email+" — "+(item.ok?"Успішно":(item.email?"Помилка":"Очікує"))+(item.message?" ("+item.message+")":"");list.appendChild(li);});box.innerHTML="";box.appendChild(list);box.setAttribute("data-loaded","1");};x.onerror=function(){box.textContent="Мережева помилка";};x.send("action=uapm_get_mailing_report&nonce="+encodeURIComponent(nonce)+"&mailing_id="+encodeURIComponent(id));});});})();</script>';

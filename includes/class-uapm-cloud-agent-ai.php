@@ -1079,7 +1079,7 @@ final class UAPM_Cloud_Agent_AI {
             $headers['X-Title'] = 'UA Cloud Agent';
         }
         $response = wp_remote_post($cfg['endpoint'], array(
-            'timeout' => 15,
+            'timeout' => 40,
             'redirection' => 0,
             'headers' => $headers,
             'body' => wp_json_encode($body),
@@ -1090,7 +1090,7 @@ final class UAPM_Cloud_Agent_AI {
         if ($code === 400 && $require_tool && is_array($data) && !empty($data['error']['message']) && stripos((string) $data['error']['message'], 'tool_choice') !== false) {
             $body['tool_choice'] = 'auto';
             $response = wp_remote_post($cfg['endpoint'], array(
-                'timeout' => 15,
+                'timeout' => 40,
                 'redirection' => 0,
                 'headers' => $headers,
                 'body' => wp_json_encode($body),
@@ -1309,20 +1309,20 @@ final class UAPM_Cloud_Agent_AI {
     }
 
     public static function process_queue() {
-        $lease_token = self::acquire_lease(75);
+        $lease_token = self::acquire_lease(115);
         if (!$lease_token) { return; }
         global $wpdb;
         $row = null;
         $state = array();
         try {
         self::record_heartbeat('tick');
-        @set_time_limit(120);
+        @set_time_limit(150);
         if (function_exists('ignore_user_abort')) { @ignore_user_abort(true); }
         $started = microtime(true);
-        $deadline = $started + 40;
-        $max_rounds = 15;
+        $deadline = $started + 75;
+        $max_rounds = 18;
         $table = self::table();
-        $stale_before = wp_date('Y-m-d H:i:s', time() - 600);
+        $stale_before = wp_date('Y-m-d H:i:s', time() - 240);
         $wpdb->query($wpdb->prepare("UPDATE {$table} SET status='pending',progress_note='Відновлено після переривання',updated_at=%s WHERE status='processing' AND updated_at < %s", current_time('mysql'), $stale_before));
         $row = $wpdb->get_row("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
         if (!$row) {
@@ -1399,6 +1399,18 @@ final class UAPM_Cloud_Agent_AI {
                     if (!isset($state['pending_verifications']) || !is_array($state['pending_verifications'])) { $state['pending_verifications'] = array(); }
                     $state['pending_verifications'][] = self::verification_requirement($child_name, $child_args, $tool_output);
                     if (is_array($tool_output) && !empty($tool_output['backup'])) { $state['backups'][] = $tool_output['backup']; }
+                } elseif (self::is_verify_tool($child_name) && !empty($state['mutated'])) {
+                    if (!isset($state['pending_verifications']) || !is_array($state['pending_verifications'])) {
+                        $state['pending_verifications'] = array(array('tool' => 'wordpress_site_audit'));
+                    }
+                    foreach ($state['pending_verifications'] as $verification_index => $requirement) {
+                        if (self::verification_matches($requirement, $child_name, $child_args)) {
+                            unset($state['pending_verifications'][$verification_index]);
+                            break;
+                        }
+                    }
+                    $state['pending_verifications'] = array_values($state['pending_verifications']);
+                    $state['verified_after_edit'] = empty($state['pending_verifications']);
                 }
             } else {
                 $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
@@ -1411,7 +1423,12 @@ final class UAPM_Cloud_Agent_AI {
         $round = 0;
         while ($round < $max_rounds && microtime(true) < $deadline) {
             $round++;
-            self::renew_lease($lease_token, 75);
+            $live_status = (string) $wpdb->get_var($wpdb->prepare("SELECT status FROM {$table} WHERE id=%d", (int) $row->id));
+            if ($live_status !== 'processing') {
+                self::release_lease($lease_token);
+                return;
+            }
+            self::renew_lease($lease_token, 115);
             self::record_heartbeat('task #' . (int) $row->id . ' round ' . $round);
             $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': запит до AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
             $state['messages'] = self::repair_tool_call_history(self::bound_context($state['messages']));
@@ -1419,10 +1436,15 @@ final class UAPM_Cloud_Agent_AI {
             $require_tool = absint($state['successful_tool_calls'] ?? 0) < 1;
             $call_res = self::call_model($state['messages'], $require_tool);
             if (is_wp_error($call_res)) {
-                $attempts = (int)$row->attempts + 1;
-                $retryable = $attempts < 5 && strpos((string) $call_res->get_error_code(), 'uapm_ai_budget_') !== 0;
-                $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$call_res->get_error_message(),'progress_note'=>$retryable ? 'Очікує повторної спроби' : 'Помилка AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                if ($retryable) { wp_schedule_single_event(time() + 20, 'uapm_cloud_agent_process'); }
+                $attempts = absint($wpdb->get_var($wpdb->prepare("SELECT attempts FROM {$table} WHERE id=%d", (int) $row->id))) + 1;
+                $row->attempts = $attempts;
+                $err_code = (string) $call_res->get_error_code();
+                $err_http = (int) $call_res->get_error_data('status');
+                $fatal_error = strpos($err_code, 'uapm_ai_budget_') === 0 || $err_code === 'uapm_ai_no_key' || $err_code === 'uapm_ai_tools_unavailable' || in_array($err_http, array(401, 403), true);
+                $retryable = !$fatal_error && $attempts < 5;
+                $backoff = min(120, 15 * $attempts);
+                $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$call_res->get_error_message(),'progress_note'=>$retryable ? ('Повторна спроба ' . $attempts . '/5 через ' . $backoff . 'с') : 'Помилка AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                if ($retryable) { wp_schedule_single_event(time() + $backoff, 'uapm_cloud_agent_process'); }
                 self::release_lease($lease_token);
                 return;
             }
@@ -1463,6 +1485,16 @@ final class UAPM_Cloud_Agent_AI {
                 $needs_verify = !empty($state['pending_verifications']) || (!empty($state['mutated']) && empty($state['verified_after_edit']));
 
                 if ($successful_tool_calls < 1) {
+                    $no_tool_retries = absint($state['no_tool_retries'] ?? 0);
+                    if ($no_tool_retries < 1) {
+                        $state['no_tool_retries'] = $no_tool_retries + 1;
+                        $state['messages'][] = array('role'=>'user','content'=>'Не відповідай лише текстом. Обов’язково виклич потрібний інструмент (читання, аудит або редагування), щоб реально перевірити та виконати це завдання на сайті.');
+                        $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Запитую виконання через інструменти (1/1)','error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
+                        self::release_lease($lease_token);
+                        self::dispatch_worker_async();
+                        return;
+                    }
                     $wpdb->update($table, array('status'=>'failed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>'Немає успішних викликів інструментів і підтвердженого результату.','progress_note'=>'Немає підтвердженого виконання','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 } elseif ($needs_verify || !$verified_marker) {
                     $marker_retries = absint($state['completion_marker_retries'] ?? 0);
@@ -1492,8 +1524,14 @@ final class UAPM_Cloud_Agent_AI {
             foreach (array_slice($message['tool_calls'], 0, 5) as $call) {
                 $call_id = sanitize_text_field($call['id'] ?? '');
                 $name = sanitize_key($call['function']['name'] ?? '');
-                $args = json_decode((string)($call['function']['arguments'] ?? '{}'), true);
-                if (!is_array($args)) { $args = array(); }
+                $raw_args = (string) ($call['function']['arguments'] ?? '{}');
+                $args = json_decode($raw_args !== '' ? $raw_args : '{}', true);
+                if (!is_array($args)) {
+                    $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
+                    $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>wp_json_encode(array('error'=>'Некоректний JSON в аргументах інструменту ' . $name . '. Повтори виклик із валідним JSON-об’єктом.'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                    $wpdb->update($table, array('state'=>wp_json_encode($state),'progress_note'=>'Виправляю формат параметрів для ' . $name,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                    continue;
+                }
                 $wpdb->update($table, array('progress_note'=>'Раунд ' . $round . ': виконую ' . $name,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 $result = self::run_tool($name, $args, (string)$row->site_id, (int)$row->user_id);
                 $output = is_wp_error($result) ? array('error'=>$result->get_error_message()) : $result;
@@ -1569,7 +1607,7 @@ final class UAPM_Cloud_Agent_AI {
                 }
                 $safe_output = self::redact_log_value($output);
                 $tool_json = wp_json_encode($safe_output, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-                if (strlen((string)$tool_json) > 12000) { $tool_json = substr((string)$tool_json, 0, 12000) . ' [результат скорочено]'; }
+                if (strlen((string)$tool_json) > 12000) { $tool_json = (function_exists('mb_strcut') ? mb_strcut((string)$tool_json, 0, 12000, 'UTF-8') : substr((string)$tool_json, 0, 12000)) . ' [результат скорочено]'; }
                 $state['messages'][] = array('role'=>'tool','tool_call_id'=>$call_id,'content'=>$tool_json);
                 // Save each completed tool result immediately. Never replay earlier
                 // mutations merely because a later tool in the same round failed.

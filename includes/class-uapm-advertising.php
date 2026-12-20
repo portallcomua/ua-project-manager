@@ -9,6 +9,8 @@ if (!defined('ABSPATH')) {
 }
 
 final class UAPM_Advertising {
+    public const DEFAULT_PROJECT_BANNER_HTML = '<a href="https://hyperhost.ua/client/aff.php?aff=130"><img alt="Хостинг від HyperHost" src="https://hyperhost.ua/img/bannersv2/UA_728x90.png" title="Хостинг від HyperHost"></a>';
+
     const DB_VERSION = '1.0.0';
     const CRON_HOOK = 'uapm_advertising_daily';
 
@@ -402,7 +404,25 @@ final class UAPM_Advertising {
     public static function get_project_extras($project_id) {
         $all = get_option('uapm_project_display_options', array());
         $v = isset($all[(int)$project_id]) && is_array($all[(int)$project_id]) ? $all[(int)$project_id] : array();
-        return wp_parse_args($v, array('all_projects_url'=>'https://uaserver.pp.ua/','all_projects_visible'=>0,'project_banner_html'=>'','project_banner_visible'=>0,'ads_available'=>0,'adsense_enabled'=>0));
+        $parsed = wp_parse_args($v, array(
+            'all_projects_url' => 'https://uaserver.pp.ua/',
+            'all_projects_visible' => 0,
+            'project_banner_html' => '',
+            'project_banner_visible' => 1,
+            'project_banner_auto' => 1,
+            'ads_available' => 0,
+            'adsense_enabled' => 0,
+        ));
+        $raw_banner = trim((string) ($parsed['project_banner_html'] ?? ''));
+        $is_legacy_auto = !empty($parsed['project_banner_auto']) && strpos($raw_banner, 'uapm-project-promo') !== false;
+        if ($raw_banner === '' || $is_legacy_auto) {
+            $parsed['project_banner_html'] = self::DEFAULT_PROJECT_BANNER_HTML;
+            $parsed['project_banner_auto'] = 1;
+            if (!array_key_exists('project_banner_visible', $v)) {
+                $parsed['project_banner_visible'] = 1;
+            }
+        }
+        return $parsed;
     }
 
     public static function save_project_extras($project_id, $data) {
@@ -430,26 +450,21 @@ final class UAPM_Advertising {
         // A submitted custom HTML snippet is intentional even when it contains only
         // iframe/script/embed markup and therefore has no visible plain text.
         // Never replace submitted custom code with the generated promotional banner.
-        $has_submitted_custom_banner = $banner_was_submitted && trim($banner_html) !== '';
-        $should_generate_banner = !$has_submitted_custom_banner && (
-            trim(wp_strip_all_tags($banner_html)) === ''
-            || ($existing_banner_auto && $banner_html === $existing_banner_html)
-        );
-        if ($should_generate_banner && $project) {
-            $page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
-            $target_url = $page_url !== '' ? $page_url : 'https://uaserver.pp.ua/';
-            $logo = !empty($project->logo_url)
-                ? '<img src="' . esc_url($project->logo_url) . '" alt="" style="width:52px;height:52px;object-fit:contain;flex:0 0 52px">'
-                : '';
-            $description = trim((string) $project->description);
-            $banner_html = '<div class="uapm-project-promo" style="display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid #dbe3ef;border-radius:12px;background:#f8fafc;font-family:Arial,sans-serif">'
-                . $logo
-                . '<div style="min-width:0;flex:1"><strong style="display:block;font-size:16px">' . esc_html($project->name) . '</strong>'
-                . ($description !== '' ? '<span style="display:block;font-size:13px;color:#475569;margin-top:4px">' . esc_html(wp_trim_words($description, 22)) . '</span>' : '')
-                . '<a href="' . esc_url($target_url) . '" style="display:inline-block;margin-top:8px;font-weight:600">Дізнатися більше</a></div></div>';
-            $banner_html = self::sanitize_banner_html($banner_html);
+        $trimmed_banner = trim((string) $banner_html);
+        $is_default_banner = ($trimmed_banner === trim(self::DEFAULT_PROJECT_BANNER_HTML));
+        $is_legacy_auto = $existing_banner_auto && strpos($trimmed_banner, 'uapm-project-promo') !== false;
+        if ($trimmed_banner === '' || $is_legacy_auto) {
+            $banner_html = self::sanitize_banner_html(self::DEFAULT_PROJECT_BANNER_HTML);
             $banner_auto = 1;
-            if (!array_key_exists('project_banner_visible', $data) && empty($existing['project_banner_html'])) $banner_visible = 1;
+            if (!array_key_exists('project_banner_visible', $data)) {
+                $banner_visible = 1;
+            }
+        } elseif ($is_default_banner) {
+            $banner_html = self::sanitize_banner_html(self::DEFAULT_PROJECT_BANNER_HTML);
+            $banner_auto = 1;
+        } else {
+            // User supplied custom HTML banner — keep it intact and mark as non-auto.
+            $banner_auto = 0;
         }
         $all[$project_id] = array(
             'all_projects_url' => esc_url_raw($data['all_projects_url'] ?? ($existing['all_projects_url'] ?? 'https://uaserver.pp.ua/')),

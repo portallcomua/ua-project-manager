@@ -1063,7 +1063,7 @@ JS;
 
         $search = isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';
         $status_filter = isset($_GET['status']) ? sanitize_key(wp_unslash($_GET['status'])) : '';
-        if (!in_array($status_filter, array('', 'active', 'archived'), true)) $status_filter = '';
+        if (!in_array($status_filter, array('', 'active', 'development', 'paused', 'archived'), true)) $status_filter = '';
         $orderby = isset($_GET['orderby']) ? sanitize_key(wp_unslash($_GET['orderby'])) : 'name';
         $order = (isset($_GET['order']) && strtoupper(wp_unslash($_GET['order'])) === 'DESC') ? 'DESC' : 'ASC';
 
@@ -1082,7 +1082,7 @@ JS;
         echo '<input type="hidden" name="orderby" value="' . esc_attr($orderby) . '">';
         echo '<input type="hidden" name="order" value="' . esc_attr($order) . '">';
         echo '<input type="search" name="s" value="' . esc_attr($search) . '" placeholder="' . esc_attr(self::t('Пошук проєктів...', 'Search projects...')) . '"> ';
-        echo '<select name="status"><option value="" ' . selected($status_filter, '', false) . '>Усі проєкти</option><option value="active" ' . selected($status_filter, 'active', false) . '>Активні</option><option value="archived" ' . selected($status_filter, 'archived', false) . '>Архів</option></select>';
+        echo '<select name="status"><option value="" ' . selected($status_filter, '', false) . '>Усі проєкти</option><option value="active" ' . selected($status_filter, 'active', false) . '>Активні</option><option value="development" ' . selected($status_filter, 'development', false) . '>У розробці</option><option value="paused" ' . selected($status_filter, 'paused', false) . '>Призупинені</option><option value="archived" ' . selected($status_filter, 'archived', false) . '>Архів</option></select>';
         echo ' <button class="button">' . esc_html(self::t('Знайти', 'Find')) . '</button>';
         echo '</form>';
 
@@ -1240,7 +1240,7 @@ JS;
             var manual=false;
             slug.addEventListener("input",function(){ manual=true; });
             function makeSlug(value){
-                var translit={"а":"a","б":"b","в":"v","г":"g","ґ":"g","д":"d","е":"e","є":"ye","ж":"zh","з":"z","и":"i","і":"i","ї":"yi",undefined,"к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r","с":"s","т":"t","у":"u","ф":"f","х":"kh","ц":"ts","ч":"ch","ш":"sh","щ":"shch","ь":"","ю":"yu","я":"ya","ё":"yo","ъ":"","ы":"y","э":"e"};
+                var translit={"а":"a","б":"b","в":"v","г":"g","ґ":"g","д":"d","е":"e","є":"ye","ж":"zh","з":"z","и":"i","і":"i","ї":"yi","й":"y","к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r","с":"s","т":"t","у":"u","ф":"f","х":"kh","ц":"ts","ч":"ch","ш":"sh","щ":"shch","ь":"","ю":"yu","я":"ya","ё":"yo","ъ":"","ы":"y","э":"e"};
                 value=(value||"").toString().trim().toLowerCase();
                 value=value.replace(/[а-яёіїєґъьыэ]/g,function(ch){return Object.prototype.hasOwnProperty.call(translit,ch)?translit[ch]:ch;});
                 if(value.normalize) value=value.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"");
@@ -1283,7 +1283,7 @@ JS;
 
         echo '<div class="uapm-field">';
         echo '<label for="uapm-project-status">' . esc_html(self::t('Статус', 'Status')) . '</label>';
-        echo '<select id="uapm-project-status" name="project[status]">';
+        echo '<select id="uapm-project-status" name="project[status]" class="uapm-status-select">';
 
         $statuses = array(
             'active'      => self::t('Активний', 'Active'),
@@ -1321,8 +1321,6 @@ JS;
             if ($sync_status !== '') echo '<p class="description"><strong>Автоматизація:</strong> ' . esc_html($sync_status) . '</p>';
             if ($page_status !== '') echo '<p class="description"><strong>Сторінка продукту:</strong> ' . esc_html($page_status) . '</p>';
         }
-        echo '</div>';
-
 
         // Email template link per project
         echo '<div class="uapm-field"><label for="uapm-email-template-id">' . esc_html(self::t('Пов’язаний шаблон листа (для розсилок)', 'Linked Email Template')) . '</label>';
@@ -1401,9 +1399,14 @@ JS;
         $display = class_exists('UAPM_Advertising') ? UAPM_Advertising::get_project_extras($project_id) : array();
         echo '<hr><h3>' . esc_html(self::t('Відображення проєкту та реклама', 'Project Display & Advertising')) . '</h3>';
         echo '<div class="uapm-field"><label for="uapm-all-projects-url">' . esc_html(self::t('Посилання «Всі проєкти»', 'All Projects URL')) . '</label><input type="url" id="uapm-all-projects-url" name="project[all_projects_url]" value="' . esc_attr(!empty($display['all_projects_url']) ? $display['all_projects_url'] : 'https://uaserver.pp.ua/') . '" placeholder="https://uaserver.pp.ua/"><label class="uapm-inline-check"><input type="checkbox" name="project[all_projects_visible]" value="1" ' . checked(!empty($display['all_projects_visible']), true, false) . '> ' . esc_html(self::t('Відображати посилання у плагіні / додатку', 'Show link in plugin / app')) . '</label></div>';
-        echo '<div class="uapm-field"><label for="uapm-project-banner-html">' . esc_html(self::t('HTML банер для цього проєкту', 'Project HTML Banner')) . '</label><textarea id="uapm-project-banner-html" name="project[project_banner_html]" rows="4" class="large-text code">' . esc_textarea($display['project_banner_html'] ?? '') . '</textarea><input type="hidden" name="project[project_banner_visible]" value="0"><label class="uapm-inline-check"><input type="checkbox" name="project[project_banner_visible]" value="1" ' . checked(!empty($display['project_banner_visible']) || empty($display['project_banner_html']), true, false) . '> ' . esc_html(self::t('Відображати банер у плагіні / додатку', 'Display banner in plugin / app')) . '</label></div>';
-        if (!empty($display['project_banner_html'])) {
-            echo '<div style="margin-bottom:12px;padding:10px;background:#f8fafc;border:1px dashed #c3c4c7;border-radius:6px;"><strong>' . esc_html(self::t('Перегляд банера:', 'Banner preview:')) . '</strong><div style="margin-top:6px;">' . wp_kses_post($display['project_banner_html']) . '</div></div>';
+        $banner_default_html = class_exists('UAPM_Advertising') ? UAPM_Advertising::DEFAULT_PROJECT_BANNER_HTML : '';
+        $banner_value = isset($display['project_banner_html']) && trim((string) $display['project_banner_html']) !== ''
+            ? (string) $display['project_banner_html']
+            : $banner_default_html;
+        $banner_checked = array_key_exists('project_banner_visible', $display) ? !empty($display['project_banner_visible']) : true;
+        echo '<div class="uapm-field"><label for="uapm-project-banner-html">' . esc_html(self::t('HTML банер для цього проєкту', 'Project HTML Banner')) . '</label><textarea id="uapm-project-banner-html" name="project[project_banner_html]" rows="4" class="large-text code">' . esc_textarea($banner_value) . '</textarea><p class="description">' . esc_html(self::t('За замовчуванням підставлено банер HyperHost. Замініть код на власний HTML, щоб відображати інший банер (якщо поле очистити — повернеться стандартний).', 'Defaults to the HyperHost banner. Replace with your own custom HTML (clearing the field restores the default).')) . '</p><input type="hidden" name="project[project_banner_visible]" value="0"><label class="uapm-inline-check"><input type="checkbox" name="project[project_banner_visible]" value="1" ' . checked($banner_checked, true, false) . '> ' . esc_html(self::t('Відображати банер у плагіні / додатку', 'Display banner in plugin / app')) . '</label></div>';
+        if ($banner_value !== '') {
+            echo '<div class="uapm-banner-preview" style="margin-bottom:14px;padding:12px;background:#f8fafc;border:1px dashed #c3c4c7;border-radius:6px;overflow:auto;max-width:100%;"><strong>' . esc_html(self::t('Перегляд банера:', 'Banner preview:')) . '</strong><div style="margin-top:8px;">' . wp_kses_post($banner_value) . '</div></div>';
         }
         echo '<div class="uapm-field"><label class="uapm-inline-check"><input type="checkbox" name="project[ads_available]" value="1" ' . checked(!empty($display['ads_available']), true, false) . '> ' . esc_html(self::t('Доступний для розміщення реклами', 'Available for advertising')) . '</label></div>';
         $adsense_settings = class_exists('UAPM_Advertising') ? UAPM_Advertising::get_adsense_settings() : array('enabled'=>0,'publisher_id'=>'');

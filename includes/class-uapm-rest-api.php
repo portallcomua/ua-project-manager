@@ -356,6 +356,12 @@ final class UAPM_REST_API {
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($tpl_table))) === $tpl_table) {
             $rows = $wpdb->get_results("SELECT * FROM {$tpl_table} ORDER BY topic ASC, name ASC LIMIT 200", ARRAY_A);
             foreach ((array) $rows as $row) {
+                $tpl_info = class_exists('UAPM_Mailings')
+                    ? UAPM_Mailings::cmsf_template_active_info((int) $row['id'])
+                    : array('is_active' => true, 'project_id' => 0, 'project_status' => '');
+                if (empty($tpl_info['is_active'])) {
+                    continue;
+                }
                 $templates[] = array(
                     'id' => (int) $row['id'],
                     'name' => (string) ($row['name'] ?? ''),
@@ -363,6 +369,9 @@ final class UAPM_REST_API {
                     'subject' => (string) ($row['subject'] ?? ''),
                     'body' => (string) ($row['body'] ?? ''),
                     'is_html' => !empty($row['is_html']) ? 1 : 0,
+                    'project_id' => (int) ($tpl_info['project_id'] ?? 0),
+                    'project_status' => (string) ($tpl_info['project_status'] ?? ''),
+                    'is_active' => true,
                     'updated_at' => (string) ($row['updated_at'] ?? ''),
                 );
             }

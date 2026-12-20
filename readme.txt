@@ -291,6 +291,20 @@ Main capabilities:
 
 == Changelog ==
 
+= 1.5.26 =
+* Виправлено редагування проєкту в адмінці: усунуто синтаксичну помилку JS у транслітерації (`undefined` → `й`), прибрано зайвий закриваючий `</div>`, додано чітку верстку полів форми та вибору статусу (`Активний` / `У розробці` / `Призупинений` / `Архівний`).
+* Змінено HTML-банер проєкту за замовчуванням на код HyperHost (заміна користувачем на власний HTML зберігається без перезапису).
+* Шаблони розсилок на сайті та у REST API для додатка тепер показують лише шаблони активних проєктів і загальні шаблони; у «Списку шаблонів» всі шаблони залишаються доступними для редагування.
+* Оновлено розсилки: живі прогрес-бари, лічильники «Всього», «В черзі», «Успішно», «Помилки», кнопки «Пауза» / «Продовжити» без повторного відправлення вже надісланим адресам, коректне завершення статусу та автооновлення таблиці.
+* Покращено надійність `UAPM_Cloud_Agent_AI`: збільшено таймаут LLM до 40с, відновлення завислих задач за 4 хв, виправлено підтвердження верифікації для дочірніх задач, додано перевірку JSON аргументів та скасування задач на льоту, експоненційний backoff без марних повторів при помилках ключів.
+
+= 1.5.25 =
+* Fix settings-save nonce collision in UA Project Manager Settings (test-mail button used default `_wpnonce`, blocking saving settings).
+* Harden GitHub Releases updater: add fast rate-limit-free `Location` redirect fallback before HTML parsing, add 5-minute negative caching, stop remote HTTP calls inside `site_transient_update_plugins` read filter, prevent triple GitHub requests on Plugins screen, bump download timeout to 60s, add `UAPM_BASENAME` fallback to `plugin_information`, and add manual «Перевірити оновлення» row link + diagnostics panel in Settings.
+* Fix literal `\n` join and duplicate `extract_emails()` call in manual mailings recipient list.
+* Fix single-backslash path traversal check in Cloud Agent REST path validation.
+* Update GitHub Actions `auto-release.yml` so version bumps or missing release tags publish automatically without needing `[release]` in commit messages.
+
 = 1.4.6 =
 * Add live alias consistency checks for system slug, product page URL, GitHub repository, and Pay Box service.
 * Keep GitHub repository renames manual; product page and Pay Box use the existing safe synchronization flow.

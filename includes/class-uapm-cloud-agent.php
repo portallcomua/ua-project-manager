@@ -568,7 +568,7 @@ final class UAPM_Cloud_Agent {
     private static function allowed_wp_rest_path($path, $method = 'GET') {
         $path = ltrim((string) $path, '/');
         $method = strtoupper((string) $method);
-        if ($path === '' || strpos($path, '..') !== false || strpos($path, '://') !== false || strpos($path, '\\\\') !== false || !in_array($method, array('GET','POST','PUT','PATCH','DELETE'), true)) {
+        if ($path === '' || strpos($path, '..') !== false || strpos($path, '://') !== false || strpos($path, '\\') !== false || !in_array($method, array('GET','POST','PUT','PATCH','DELETE'), true)) {
             return false;
         }
         // Read-only discovery and audits may use plugin REST namespaces too.

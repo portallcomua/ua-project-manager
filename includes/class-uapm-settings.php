@@ -300,7 +300,7 @@ if (!class_exists('UAPM_Settings')) {
             if (!current_user_can('uapm_manage_settings') && !current_user_can('manage_options')) {
                 wp_die('Недостатньо прав.');
             }
-            check_admin_referer('uapm_test_mailing_email');
+            check_admin_referer('uapm_test_mailing_email', 'uapm_test_mail_nonce');
             $settings = self::get_all();
             $to = sanitize_email($settings['admin_email'] ?? get_option('admin_email'));
             $custom_from = !empty($settings['mail_custom_from_enabled']);
@@ -518,7 +518,7 @@ if (!class_exists('UAPM_Settings')) {
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Інтервал між листами (сек.)</div><div class="uapm-settings-field"><input type="number" min="10" max="30" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_interval_seconds]" value="<?php echo esc_attr($settings['mail_interval_seconds']); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Ліміт на годину</div><div class="uapm-settings-field"><input type="number" min="1" max="500" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_hourly_limit]" value="<?php echo esc_attr($settings['mail_hourly_limit']); ?>"></div></div>
                         <div class="uapm-settings-row"><div class="uapm-settings-label">Ліміт на добу</div><div class="uapm-settings-field"><input type="number" min="1" max="5000" name="<?php echo esc_attr(self::OPTION_NAME); ?>[mail_daily_limit]" value="<?php echo esc_attr($settings['mail_daily_limit']); ?>"></div></div>
-                        <?php wp_nonce_field('uapm_test_mailing_email'); ?>
+                        <?php wp_nonce_field('uapm_test_mailing_email', 'uapm_test_mail_nonce'); ?>
                         <p><button type="submit" class="button button-secondary" name="action" value="uapm_test_mailing_email" formaction="<?php echo esc_url(admin_url('admin-post.php')); ?>" formmethod="post">Надіслати тестовий лист</button> <span class="description">Лист надсилається на Email адміністратора з тестовим HTML-шаблоном.</span></p>
                     </div>
 
@@ -758,6 +758,8 @@ if (!class_exists('UAPM_Settings')) {
                             </div>
                         </div>
                     </div>
+
+                    <?php if (class_exists('UAPM_Updater') && is_callable(array('UAPM_Updater', 'render_diagnostics_section'))) { UAPM_Updater::render_diagnostics_section(); } ?>
 
                     <?php submit_button(__('Save settings', 'ua-project-manager')); ?>
                 </form>

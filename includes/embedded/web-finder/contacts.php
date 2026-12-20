@@ -1491,7 +1491,7 @@ function cmsfc_admin_page() {
         return;
     }
 
-    $templates = cmsf_templates_all();
+    $templates = class_exists('UAPM_Mailings') ? \UAPM_Mailings::filter_cmsf_templates_for_active_projects(cmsf_templates_all()) : cmsf_templates_all();
     ?>
 
     <div class="wrap cmsfc" id="cmsfc-app">
