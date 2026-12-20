@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 final class UAPM_Advertising {
     public const DEFAULT_PROJECT_BANNER_HTML = '<a href="https://hyperhost.ua/client/aff.php?aff=130"><img alt="Хостинг від HyperHost" src="https://hyperhost.ua/img/bannersv2/UA_728x90.png" title="Хостинг від HyperHost"></a>';
 
-    const DB_VERSION = '1.0.0';
+    const DB_VERSION = '1.1.0';
     const CRON_HOOK = 'uapm_advertising_daily';
 
     public static function init() {
@@ -68,6 +68,7 @@ final class UAPM_Advertising {
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             advertiser_id bigint(20) unsigned NOT NULL,
             project_ids longtext NULL,
+            placement varchar(20) NOT NULL DEFAULT 'footer',
             banner_html longtext NULL,
             banner_image varchar(500) NOT NULL DEFAULT '',
             target_url varchar(1000) NOT NULL DEFAULT '',
@@ -326,9 +327,14 @@ final class UAPM_Advertising {
 
         $projects = isset($_POST['project_ids']) ? array_values(array_unique(array_filter(array_map('absint', (array) wp_unslash($_POST['project_ids']))))) : array();
         if (!$projects) wp_die('Оберіть хоча б один проєкт.');
-        $available = self::available_project_ids();
-        $projects = array_values(array_intersect($projects, $available));
-        if (!$projects) wp_die('Вибрані проєкти вже мають розміщення реклами або недоступні.');
+        $placement = sanitize_key(wp_unslash($_POST['placement'] ?? 'footer'));
+        if (!in_array($placement, array('footer', 'right'), true)) {
+            wp_die('Оберіть коректне місце показу реклами.');
+        }
+        $available = self::available_project_ids($placement);
+        if (array_diff($projects, $available)) {
+            wp_die('Один із вибраних проєктів уже має активне або очікуване розміщення в цьому місці.');
+        }
 
         $start = sanitize_text_field(wp_unslash($_POST['start_date'] ?? ''));
         $end = sanitize_text_field(wp_unslash($_POST['end_date'] ?? ''));
@@ -351,6 +357,7 @@ final class UAPM_Advertising {
         $wpdb->insert(self::table('blocks'), array(
             'advertiser_id' => $advertiser_id,
             'project_ids' => wp_json_encode($projects),
+            'placement' => $placement,
             'banner_html' => $banner_html,
             'banner_image' => $banner_image,
             'target_url' => $target_url,
@@ -478,10 +485,10 @@ final class UAPM_Advertising {
         update_option('uapm_project_display_options', $all, false);
     }
 
-    public static function project_options($exclude_booked = true) {
+    public static function project_options($exclude_booked = true, $placement = 'footer') {
         if (!class_exists('UAPM_Projects')) return array();
         $projects = UAPM_Projects::get_all(array('status'=>'active','limit'=>200,'orderby'=>'name','order'=>'ASC'));
-        $booked = $exclude_booked ? self::booked_project_ids() : array();
+        $booked = $exclude_booked ? self::booked_project_ids($placement) : array();
         $out = array();
         foreach ($projects as $p) {
             $extra = self::get_project_extras($p->id);
@@ -491,16 +498,19 @@ final class UAPM_Advertising {
         return $out;
     }
 
-    private static function available_project_ids() {
-        return array_map('intval', array_keys(self::project_options(true)));
+    private static function available_project_ids($placement = 'footer') {
+        return array_map('intval', array_keys(self::project_options(true, $placement)));
     }
 
-    private static function booked_project_ids() {
+    private static function booked_project_ids($placement = null) {
         global $wpdb;
-        $rows = $wpdb->get_col($wpdb->prepare(
-            "SELECT project_ids FROM " . self::table('blocks') . " WHERE status IN ('active','pending_payment','scheduled') AND end_date >= %s",
-            current_time('Y-m-d')
-        ));
+        $sql = "SELECT project_ids FROM " . self::table('blocks') . " WHERE status IN ('active','pending_payment','scheduled') AND end_date >= %s";
+        $args = array(current_time('Y-m-d'));
+        if (in_array($placement, array('footer', 'right'), true)) {
+            $sql .= " AND placement = %s";
+            $args[] = $placement;
+        }
+        $rows = $wpdb->get_col($wpdb->prepare($sql, $args));
         $ids = array();
         foreach ((array)$rows as $json) {
             $values = json_decode($json, true);
@@ -733,11 +743,12 @@ final class UAPM_Advertising {
     }
 
     private static function render_block_form($advertiser) {
-        $projects = self::project_options(true);
+        $projects = self::project_options(false);
         echo '<div style="background:#fff;padding:18px;margin:20px 0;border:1px solid #ccd0d4"><h2>Додати рекламний блок — ' . esc_html($advertiser->name) . '</h2>';
-        echo '<p class="description">Проєкти з активним розміщенням автоматично прибираються зі списку доступних.</p>';
+        echo '<p class="description">Для одного проєкту можна створити окремі кампанії у футері та правій колонці. У межах одного місця одночасно допускається лише одна кампанія.</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="uapm_ad_save_block"><input type="hidden" name="advertiser_id" value="' . (int)$advertiser->id . '">';
         wp_nonce_field('uapm_ad_save_block');
+        echo '<p><label>Місце показу<br><select name="placement" required><option value="footer">Горизонтальний банер у футері</option><option value="right">Вертикальний банер праворуч</option></select></label></p>';
         echo '<p><label>Проєкти (можна вибрати декілька)<br><select name="project_ids[]" multiple size="6" required style="min-width:360px">';
         foreach ($projects as $id=>$label) echo '<option value="' . (int)$id . '">' . esc_html($label) . '</option>';
         echo '</select></label></p>';
@@ -757,7 +768,7 @@ final class UAPM_Advertising {
         global $wpdb;
         $blocks = $wpdb->get_results($wpdb->prepare("SELECT * FROM " . self::table('blocks') . " WHERE advertiser_id=%d ORDER BY id DESC", $advertiser_id));
         echo '<h2>Рекламні блоки та оплати</h2>';
-        echo '<table class="widefat striped"><thead><tr><th>Проєкти</th><th>Період</th><th>Ціна / місяць</th><th>Покази</th><th>Кліки</th><th>Оплати</th><th>Статус</th></tr></thead><tbody>';
+        echo '<table class="widefat striped"><thead><tr><th>Проєкти</th><th>Місце</th><th>Період</th><th>Ціна / місяць</th><th>Покази</th><th>Кліки</th><th>Оплати</th><th>Статус</th></tr></thead><tbody>';
         foreach ($blocks as $b) {
             $ids = json_decode($b->project_ids, true); $names = array();
             foreach ((array)$ids as $id) { $p = UAPM_Projects::get($id); if ($p) $names[] = $p->name; }
@@ -770,7 +781,7 @@ final class UAPM_Advertising {
                 $paid[] = number_format_i18n((float)$p->amount,2) . ' ' . esc_html($p->currency) . ' · ' . esc_html($type_label) . ' · ' . esc_html($p->payment_date) . ' (' . esc_html($status_label) . ')';
             }
             $status_label = $b->status === 'pending_payment' ? 'Очікує оплати' : ($b->status === 'scheduled' ? 'Заплановано' : (($b->status === 'expired' || $b->end_date < current_time('Y-m-d')) ? 'Завершено' : 'Активне'));
-            echo '<tr><td>' . esc_html(implode(', ', $names)) . '</td><td>' . esc_html($b->start_date . ' — ' . $b->end_date) . '</td><td>' . esc_html(number_format_i18n((float)$b->monthly_price,2) . ' ' . $b->currency) . '</td><td>' . (int)$stats['impressions'] . '</td><td>' . (int)$stats['clicks'] . '</td><td>' . ($paid ? implode('<br>', $paid) : '—') . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:6px"><input type="hidden" name="action" value="uapm_ad_save_payment"><input type="hidden" name="block_id" value="' . (int)$b->id . '">';
+            echo '<tr><td>' . esc_html(implode(', ', $names)) . '</td><td>' . esc_html(($b->placement ?? 'footer') === 'right' ? 'Праворуч' : 'Футер') . '</td><td>' . esc_html($b->start_date . ' — ' . $b->end_date) . '</td><td>' . esc_html(number_format_i18n((float)$b->monthly_price,2) . ' ' . $b->currency) . '</td><td>' . (int)$stats['impressions'] . '</td><td>' . (int)$stats['clicks'] . '</td><td>' . ($paid ? implode('<br>', $paid) : '—') . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:6px"><input type="hidden" name="action" value="uapm_ad_save_payment"><input type="hidden" name="block_id" value="' . (int)$b->id . '">';
             wp_nonce_field('uapm_ad_save_payment');
             echo '<input type="number" min="0" step="0.01" name="amount" placeholder="Сума" required style="width:90px"><select name="currency"><option value="UAH">грн</option><option value="USD">USD</option></select><select name="payment_type"><option value="privat_envelope">Приват Конверт</option><option value="cash">Готівка</option></select><input type="date" name="payment_date" value="' . esc_attr(current_time('Y-m-d')) . '"><button class="button button-small">Додати оплату</button></form></td><td>' . esc_html($status_label) . '</td></tr>';
         }
@@ -836,10 +847,11 @@ final class UAPM_Advertising {
         $wpdb->insert(self::table('events'), array('block_id'=>(int)$block_id,'event_type'=>$type,'visitor_hash'=>$visitor,'created_at'=>current_time('mysql')));
     }
 
-    private static function active_block_for_project($project_id) {
+    private static function active_block_for_project($project_id, $placement = 'footer') {
         global $wpdb;
+        if (!in_array($placement, array('footer', 'right'), true)) return null;
         $today = current_time('Y-m-d');
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM " . self::table('blocks') . " WHERE status='active' AND start_date<=%s AND end_date>=%s ORDER BY id DESC", $today, $today));
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM " . self::table('blocks') . " WHERE status='active' AND placement=%s AND start_date<=%s AND end_date>=%s ORDER BY id DESC", $placement, $today, $today));
         foreach ($rows as $b) {
             if (in_array((int)$project_id, array_map('intval',(array)json_decode($b->project_ids,true)), true)) return $b;
         }
@@ -892,10 +904,12 @@ final class UAPM_Advertising {
             return $html;
         });
         add_shortcode('uapm_ad', function ($atts) {
-            $atts = shortcode_atts(array('project'=>''), $atts);
+            $atts = shortcode_atts(array('project'=>'', 'placement'=>'footer'), $atts);
             $project = UAPM_Projects::get_by_slug($atts['project']);
             if (!$project) return '';
-            $block = self::active_block_for_project($project->id);
+            $placement = sanitize_key($atts['placement']);
+            if (!in_array($placement, array('footer', 'right'), true)) return '';
+            $block = self::active_block_for_project($project->id, $placement);
             if (!$block) return '';
             self::record_event($block->id, 'impression');
             return '<div class="uapm-ad-slot" data-ad-block="' . (int)$block->id . '">' . self::ad_html($block) . '</div>';
@@ -961,12 +975,16 @@ final class UAPM_Advertising {
             'callback'=>function($request) {
                 $project=UAPM_Projects::get_by_slug($request['project']);
                 if (!$project) return new WP_REST_Response(array('html'=>''),404);
-                $block=self::active_block_for_project($project->id);
+                $placement = sanitize_key($request->get_param('placement') ?: 'footer');
+                if (!in_array($placement, array('footer', 'right'), true)) {
+                    return new WP_REST_Response(array('html'=>'','active'=>false,'error'=>'invalid_placement'), 400);
+                }
+                $block=self::active_block_for_project($project->id, $placement);
                 if (!$block) {
                     $response = new WP_REST_Response(array('html'=>'','active'=>false), 200);
                 } else {
                     self::record_event($block->id,'impression');
-                    $response = new WP_REST_Response(array('html'=>self::ad_html($block),'active'=>true,'block_id'=>(int)$block->id), 200);
+                    $response = new WP_REST_Response(array('html'=>self::ad_html($block),'active'=>true,'block_id'=>(int)$block->id,'placement'=>$placement), 200);
                 }
                 $response->header('Access-Control-Allow-Origin', '*');
                 $response->header('Access-Control-Allow-Methods', 'GET, OPTIONS');
