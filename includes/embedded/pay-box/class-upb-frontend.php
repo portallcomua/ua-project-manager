@@ -159,6 +159,7 @@ class UPB_Frontend {
 						<h4 style="margin:0 0 8px">Оплата через Приват Конверт (ручне підтвердження)</h4>
 						<p style="margin:0 0 6px;font-size:13px" data-upb-pk-payee></p>
 						<p style="margin:0 0 8px;font-size:13px;background:#f8fafc;padding:8px 10px;border-radius:6px" data-upb-pk-details></p>
+						<p style="margin:0 0 8px;font-size:13px;font-weight:700;color:#166534" data-upb-pk-discount>Знижка 20% через Приват Конверт</p>
 						<p style="margin:0 0 8px;font-size:12px;color:#475569">Термін доступу: <strong data-upb-pk-term></strong>. <em>Увага: PRO активується адміністратором після перевірки надходження коштів.</em></p>
 						<form data-upb-pk-form>
 							<label style="display:block;margin-bottom:8px;font-size:13px">
