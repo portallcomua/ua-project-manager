@@ -1,3 +1,6 @@
+= 1.5.27 =
+* Fix the advertiser project selector so all active projects are listed, while projects with an existing active, pending-payment, or scheduled placement remain unavailable. Preserve the GitHub updater unchanged.
+
 = 1.5.24 =
 * Harden AI worker recovery: persist planned tool calls before side effects and each tool result immediately; interrupted calls are marked as unknown and must be checked before any retry.
 * Shorten provider HTTP timeouts and bound automatic provider failover to the primary plus up to two configured fallbacks.
