@@ -480,14 +480,28 @@ final class UAPM_Advertising {
 
     public static function project_options($exclude_booked = true) {
         if (!class_exists('UAPM_Projects')) return array();
-        $projects = UAPM_Projects::get_all(array('status'=>'active','limit'=>200,'orderby'=>'name','order'=>'ASC'));
+
+        // Advertiser selector: list every active project. The per-project
+        // ads_available display flag must not hide projects from this form.
+        // Projects with an existing placement remain excluded.
+        $projects = UAPM_Projects::get_all(array(
+            'status'  => 'active',
+            'limit'   => 200,
+            'orderby' => 'name',
+            'order'   => 'ASC',
+        ));
+
         $booked = $exclude_booked ? self::booked_project_ids() : array();
         $out = array();
-        foreach ($projects as $p) {
-            $extra = self::get_project_extras($p->id);
-            if (!$extra['ads_available'] || in_array((int)$p->id, $booked, true)) continue;
-            $out[(int)$p->id] = $p->name . ' (' . $p->project_type . ')';
+
+        foreach ((array) $projects as $p) {
+            $project_id = absint($p->id ?? 0);
+            if (!$project_id) continue;
+            if ($exclude_booked && in_array($project_id, $booked, true)) continue;
+
+            $out[$project_id] = $p->name . ' (' . $p->project_type . ')';
         }
+
         return $out;
     }
 
