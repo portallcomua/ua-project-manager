@@ -615,6 +615,10 @@ final class UAPM_Advertising {
         }
         $ids = array_values(array_unique(array_filter(array_map('absint', (array) json_decode($block->project_ids, true)))));
         if (!in_array($project_id, $ids, true)) {
+            $placement = in_array(($block->placement ?? 'footer'), array('footer', 'right'), true) ? $block->placement : 'footer';
+            if (!in_array($project_id, self::available_project_ids($placement), true)) {
+                wp_die('Цей проєкт уже має кампанію в обраному місці або реклама для нього вимкнена.');
+            }
             $ids[] = $project_id;
         }
         $wpdb->update(
@@ -670,6 +674,7 @@ final class UAPM_Advertising {
                     $placements[] = array(
                         'block_id'   => (int) $block->id,
                         'advertiser' => $block->advertiser_name ?: '—',
+                        'placement'  => ($block->placement ?? 'footer') === 'right' ? 'Праворуч' : 'Футер',
                         'project'    => $project->name,
                         'slug'       => $project->slug,
                         'sites'      => array_values(array_unique(array_filter($sites))),
@@ -682,11 +687,12 @@ final class UAPM_Advertising {
             $status = $block->status === 'pending_payment' ? 'Очікує оплати' : ($block->end_date < current_time('Y-m-d') ? 'Завершено' : 'Активне');
             $manage_url = add_query_arg(array('page'=>'uapm-advertisers','advertiser_id'=>(int)$block->advertiser_id), admin_url('admin.php'));
             $first_slug = ($p_ids && ($fp = UAPM_Projects::get($p_ids[0]))) ? $fp->slug : 'my-plugin';
-            $rest_ad_url = rest_url('uapm/v1/ad/' . rawurlencode($first_slug));
+            $placement = in_array(($block->placement ?? 'footer'), array('footer', 'right'), true) ? $block->placement : 'footer';
+            $rest_ad_url = add_query_arg('placement', $placement, rest_url('uapm/v1/ad/' . rawurlencode($first_slug)));
             $js_snippet = '<div id="uapm-ad-' . (int) $block->id . '"></div><script>fetch("' . esc_url_raw($rest_ad_url) . '").then(r=>r.json()).then(d=>{if(d&&d.html)document.getElementById("uapm-ad-' . (int) $block->id . '").innerHTML=d.html;});</script>';
 
             echo '<tr>';
-            echo '<td><strong>' . esc_html($block->advertiser_name ? $block->advertiser_name : '—') . '</strong><br><small>ID #' . (int) $block->id . '</small></td>';
+            echo '<td><strong>' . esc_html($block->advertiser_name ? $block->advertiser_name : '—') . '</strong><br><small>ID #' . (int) $block->id . ' · ' . esc_html($placement === 'right' ? 'Праворуч' : 'Футер') . '</small></td>';
             echo '<td style="max-width:260px;"><div style="border:1px dashed #c3c4c7;padding:6px;background:#fff;border-radius:4px;overflow:hidden;">' . self::ad_html($block) . '</div></td>';
             echo '<td>';
             echo $project_names ? '<strong>' . esc_html(implode(', ', $project_names)) . '</strong>' : '<em>Не прив’язано</em>';
@@ -702,7 +708,7 @@ final class UAPM_Advertising {
             echo '</form>';
             echo '</td>';
             echo '<td style="max-width:240px;">';
-            echo '<small>Shortcode:</small><br><input type="text" readonly class="regular-text code" style="width:100%" value="[uapm_ad project=&quot;' . esc_attr($first_slug) . '&quot;]" onclick="this.select()"><br>';
+            echo '<small>Shortcode:</small><br><input type="text" readonly class="regular-text code" style="width:100%" value="[uapm_ad project=&quot;' . esc_attr($first_slug) . '&quot; placement=&quot;' . esc_attr($placement) . '&quot;]" onclick="this.select()"><br>';
             echo '<small>JS / REST:</small><br><input type="text" readonly class="regular-text code" style="width:100%" value="' . esc_attr($js_snippet) . '" onclick="this.select()">';
             echo '</td>';
             echo '<td>' . esc_html($block->start_date . ' — ' . $block->end_date) . '<br><strong>' . esc_html(number_format_i18n((float)$block->monthly_price,2) . ' ' . $block->currency) . '</strong></td>';
@@ -715,12 +721,13 @@ final class UAPM_Advertising {
         echo '</tbody></table>';
 
         echo '<h2 style="margin-top:28px;">Плагіни та сайти, на яких розміщена реклама</h2>';
-        echo '<table class="widefat striped"><thead><tr><th>Блок</th><th>Рекламодавець</th><th>Плагін / Проєкт</th><th>Сайти відображення</th><th>Період</th><th>Статус</th></tr></thead><tbody>';
+        echo '<table class="widefat striped"><thead><tr><th>Блок</th><th>Рекламодавець</th><th>Місце</th><th>Плагін / Проєкт</th><th>Сайти відображення</th><th>Період</th><th>Статус</th></tr></thead><tbody>';
         if ($placements) {
             foreach ($placements as $pl) {
                 echo '<tr>';
                 echo '<td>#' . (int) $pl['block_id'] . '</td>';
                 echo '<td>' . esc_html($pl['advertiser']) . '</td>';
+                echo '<td>' . esc_html($pl['placement']) . '</td>';
                 echo '<td><strong>' . esc_html($pl['project']) . '</strong> (<code>' . esc_html($pl['slug']) . '</code>)</td>';
                 echo '<td>';
                 if ($pl['sites']) {
@@ -736,7 +743,7 @@ final class UAPM_Advertising {
                 echo '</tr>';
             }
         } else {
-            echo '<tr><td colspan="6">Ще немає проєктів із прив’язаною рекламою.</td></tr>';
+            echo '<tr><td colspan="7">Ще немає проєктів із прив’язаною рекламою.</td></tr>';
         }
         echo '</tbody></table>';
         echo '</div>';
