@@ -293,7 +293,7 @@ final class UAPM_Product_Pages {
         }
         $privat_url = $service && !empty($service['privat_konvert_url'])
             ? $service['privat_konvert_url']
-            : (class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \\UAPM\\PayBox\\UPB_Settings::get('privat_default_url') : '');
+            : (class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::get('privat_default_url') : '');
         if ($service && !empty($service['enabled']) && !empty($service['privat_konvert_enabled']) && $privat_url && strpos($template, 'uapm-privat-discount-note') === false) {
             $template .= '<p class="uapm-privat-discount-note"><strong>Знижка 20%</strong> при оплаті через Приват Конверт — кнопка покупки відкриває обидва способи оплати.</p>';
         }
