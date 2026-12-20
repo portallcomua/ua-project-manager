@@ -51,6 +51,7 @@
 		if (hasPk) {
 			els.pkPayee.textContent = service.privatPayee ? ('Отримувач: ' + service.privatPayee) : '';
 			els.pkDetails.textContent = service.privatDetails || '';
+			if (els.pkDiscount) { els.pkDiscount.textContent = 'Знижка 20% буде врахована в сумі платежу, яку покаже підтвердження заявки.'; }
 			els.pkTerm.textContent = service.privatTermLabel || '';
 			els.pkIdLabel.textContent = service.privatIdentity === 'domain'
 				? 'Домен сайту, до якого прив’язується ліцензія:'
@@ -161,6 +162,7 @@
 		els.pkBox        = q('[data-upb-pk-box]', modal);
 		els.pkPayee      = q('[data-upb-pk-payee]', modal);
 		els.pkDetails    = q('[data-upb-pk-details]', modal);
+		els.pkDiscount   = q('[data-upb-pk-discount]', modal);
 		els.pkTerm       = q('[data-upb-pk-term]', modal);
 		els.pkIdLabel    = q('[data-upb-pk-id-label]', modal);
 		els.pkIdentity   = q('[data-upb-pk-identity]', modal);

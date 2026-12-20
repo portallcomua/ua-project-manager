@@ -230,6 +230,13 @@ class UPB_Rest {
 		if ( $amount <= 0 ) {
 			return new \WP_REST_Response( array( 'message' => 'Не вдалося визначити вартість послуги. Перевірте ціну або Freemius Plan у Pay Box.' ), 400 );
 		}
+		// Privat Konvert has a fixed 20% discount. The buyer enters this exact
+		// discounted amount manually in the envelope; Freemius pricing is unchanged.
+		$discount_percent = 20;
+		$amount = round( $amount * ( 100 - $discount_percent ) / 100, 'USD' === $currency ? 2 : 0 );
+		if ( $amount <= 0 ) {
+			return new \WP_REST_Response( array( 'message' => 'Сума після застосування знижки некоректна.' ), 400 );
+		}
 		$payment_id = 0;
 		if ( $project_id && class_exists( '\\UAPM_Payments' ) ) {
 			$created = \UAPM_Payments::create_request( array(
@@ -263,7 +270,10 @@ class UPB_Rest {
 				'target'      => $target,
 				'comment'     => $payment_comment,
 				'term_label'  => $term_label,
-				'notice'      => 'PRO активовано одразу. Перейдіть за посиланням Приват Конверт і вкажіть у коментарі: ' . $payment_comment . '. Адміністратор перевірить оплату; якщо кошти не надійдуть, доступ буде скасовано.',
+				'payment_amount' => $amount,
+				'payment_currency' => $currency,
+				'discount_percent' => $discount_percent,
+				'notice'      => 'Знижка ' . $discount_percent . '%. До сплати: ' . number_format_i18n( $amount, 'USD' === $currency ? 2 : 0 ) . ' ' . ( 'USD' === $currency ? 'USD' : 'грн' ) . '. PRO активовано одразу. Перейдіть за посиланням Приват Конверт і вкажіть у коментарі: ' . $payment_comment . '. Адміністратор перевірить оплату; якщо кошти не надійдуть, доступ буде скасовано.',
 			),
 			200
 		);
