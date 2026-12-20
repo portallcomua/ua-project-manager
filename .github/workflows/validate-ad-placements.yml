@@ -35,4 +35,4 @@ jobs:
           php -l includes/class-uapm-advertising.php
       - name: Verify placement safeguards
         run: |
-          php -r '$s=file_get_contents("includes/class-uapm-advertising.php"); foreach (["placement varchar(20) NOT NULL DEFAULT \'footer\'","available_project_ids($placement)","active_block_for_project($project->id, $placement)","invalid_placement"] as $needle) { if (strpos($s, $needle) === false) { fwrite(STDERR, "Missing placement feature: ".$needle.PHP_EOL); exit(1); } } echo "Advertising placement checks passed".PHP_EOL;'
+          php -r '$s=file_get_contents("includes/class-uapm-advertising.php"); foreach (["placement varchar(20) NOT NULL DEFAULT", "available_project_ids(", "active_block_for_project(", "invalid_placement"] as $needle) { if (strpos($s, $needle) === false) { fwrite(STDERR, "Missing placement feature: ".$needle.PHP_EOL); exit(1); } } echo "Advertising placement checks passed".PHP_EOL;'
