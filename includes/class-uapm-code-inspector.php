@@ -635,6 +635,7 @@ final class UAPM_Code_Inspector {
         if (is_wp_error($snapshot)) return $snapshot;
         if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 42, 'message' => 'Файли GitHub отримано (' . absint($snapshot['files']) . '). Підготовка контексту для AI…'));
         $prompt = "Проаналізуй вихідний код програмного продукту нижче. Визнач його реальну платформу (WordPress, Android, Windows, Web/PWA або інша) за файлами репозиторію. Створи український опис для сторінки продукту та повноцінні рекламні матеріали ДВОМА мовами: українською й англійською. Сторінка сайту залишається українською. Не вигадуй функцій, інтеграцій, гарантій або PRO-можливостей, яких не підтверджує код. Якщо розділення Free/PRO неочевидне, прямо познач це, не домислюй. Рекламні тексти мають бути професійними, без емодзі, зрозумілими користувачу відповідного продукту. promo_title — точна назва проєкту, тире та коротка суть; promo_short — короткий український опис сторінки; product_description — структурований HTML-фрагмент українською; pro_benefits — підтверджені кодом переваги PRO; mailing_subject — тема українського листа; mailing_text — готовий український рекламний текст; promo_title_en — англійська назва й коротка суть; mailing_subject_en — тема англійського листа; mailing_text_en — повний англійський рекламний текст; pro_benefits_en — масив переваг PRO англійською. Обидва листи мають пояснювати призначення продукту, описувати переваги PRO та містити заклики перейти на сторінку продукту й завантажити PRO. Поверни лише JSON з полями: promo_title, promo_short, product_description, pro_benefits, mailing_subject, mailing_text, promo_title_en, mailing_subject_en, mailing_text_en, pro_benefits_en. Назва проєкту: " . $project->name . ". Тип проєкту: " . sanitize_text_field($project->project_type ?? "other") . ". Поточний опис: " . $project->description . ". Репозиторій: " . $snapshot['repository'] . " branch " . $snapshot['branch'] . ". Проаналізовано файлів: " . $snapshot['files'] . ". Джерельний код:\\n" . $snapshot['source'];
+        $settings = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
         $model = !empty($settings['openai_model']) && $settings['openai_model'] !== 'gpt-6.2-astra'
             ? sanitize_text_field($settings['openai_model'])
             : 'gpt-4o-mini';
@@ -678,8 +679,14 @@ final class UAPM_Code_Inspector {
         self::save_ai_field($project_id, 'pro_benefits_en', (array) ($data['pro_benefits_en'] ?? array()), 'list');
         UAPM_Projects::save_meta($project_id, 'ai_analysis_model', $model);
         UAPM_Projects::save_meta($project_id, 'ai_analysis_date', current_time('mysql'));
+        $page_id = 0;
         if (class_exists('UAPM_Product_Pages') && is_callable(array('UAPM_Product_Pages', 'generate'))) {
-            UAPM_Product_Pages::generate($project_id);
+            $page_result = UAPM_Product_Pages::generate($project_id);
+            if (is_wp_error($page_result)) return $page_result;
+            $page_id = absint($page_result);
+            if ($page_id && is_callable(array('UAPM_Product_Pages', 'publish_generated_page'))) {
+                UAPM_Product_Pages::publish_generated_page($project_id);
+            }
         }
         if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) {
             UAPM_Email_Templates::save_project_template($project_id);
@@ -690,7 +697,7 @@ final class UAPM_Code_Inspector {
         if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'schedule_project_sync'))) {
             UAPM_Project_Automation::schedule_project_sync($project_id);
         }
-        return array('project_id' => $project_id, 'files' => $snapshot['files'], 'model' => $model);
+        return array('project_id' => $project_id, 'page_id' => $page_id, 'files' => $snapshot['files'], 'model' => $model);
     }
 
     public static function handle_generate_all_project_marketing() {
