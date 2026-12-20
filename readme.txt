@@ -1,3 +1,10 @@
+= 1.5.28 =
+* Fix the GitHub AI analysis model setting and make bulk analysis report product-page generation failures.
+* Publish only complete, untouched AI-generated product pages; preserve manually edited drafts.
+* Always show the Pay Box purchase action alongside FREE and PRO downloads, and disclose the 20% Privat Konvert discount.
+* Apply the 20% Privat Konvert discount to the recorded amount and show the exact amount due before the buyer opens the envelope.
+* Preserve the GitHub Releases updater unchanged.
+
 = 1.5.27 =
 * Fix the advertiser project selector so all active projects are listed, while projects with an existing active, pending-payment, or scheduled placement remain unavailable. Preserve the GitHub updater unchanged.
 
