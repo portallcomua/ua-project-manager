@@ -785,7 +785,7 @@ final class UAPM_Advertising {
             wp_nonce_field('uapm_ad_save_payment');
             echo '<input type="number" min="0" step="0.01" name="amount" placeholder="Сума" required style="width:90px"><select name="currency"><option value="UAH">грн</option><option value="USD">USD</option></select><select name="payment_type"><option value="privat_envelope">Приват Конверт</option><option value="cash">Готівка</option></select><input type="date" name="payment_date" value="' . esc_attr(current_time('Y-m-d')) . '"><button class="button button-small">Додати оплату</button></form></td><td>' . esc_html($status_label) . '</td></tr>';
         }
-        if (!$blocks) echo '<tr><td colspan="7">Рекламних блоків ще немає.</td></tr>';
+        if (!$blocks) echo '<tr><td colspan="8">Рекламних блоків ще немає.</td></tr>';
         echo '</tbody></table>';
     }
 
