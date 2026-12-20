@@ -1,3 +1,8 @@
+= 1.5.27 =
+* Add independent footer and right-rail advertising placements per project; preserve existing campaigns as footer placements.
+* Expose placement-aware public ad delivery through `/wp-json/uapm/v1/ad/{project}?placement=footer|right` and the `[uapm_ad project="..." placement="..."]` shortcode.
+* Keep advertiser, manual payment confirmation, campaign dates, click tracking, and impression reporting in the existing advertising system.
+
 = 1.5.24 =
 * Harden AI worker recovery: persist planned tool calls before side effects and each tool result immediately; interrupted calls are marked as unknown and must be checked before any retry.
 * Shorten provider HTTP timeouts and bound automatic provider failover to the primary plus up to two configured fallbacks.
