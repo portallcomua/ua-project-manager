@@ -306,24 +306,28 @@ final class UAPM_Product_Pages {
     }
 
     private static function cleanup_duplicate_generated_pages($project_id, $keep_page_id) {
-        $pages = get_posts(array(
+        $records = get_posts(array(
             'post_type' => array('page','post'),
-            'post_status' => array('publish', 'draft', 'pending', 'private', 'trash'),
+            'post_status' => array('publish','draft','pending','private','trash'),
             'posts_per_page' => -1,
             'fields' => 'ids',
             'meta_key' => '_uapm_project_id',
             'meta_value' => absint($project_id),
             'no_found_rows' => true,
         ));
-        foreach ((array) $pages as $duplicate_id) {
+        $snapshots = get_option('uapm_project_post_generated_snapshots', array());
+        $legacy_snapshot = isset($snapshots[$project_id]) ? (string) $snapshots[$project_id] : '';
+        foreach ((array) $records as $duplicate_id) {
             $duplicate_id = absint($duplicate_id);
             if (!$duplicate_id || $duplicate_id === absint($keep_page_id)) continue;
-            if (get_post_meta($duplicate_id, '_uapm_generated_by', true) !== 'ua-project-manager') continue;
+            $content = (string) get_post_field('post_content', $duplicate_id);
             $stored_hash = (string) get_post_meta($duplicate_id, '_uapm_generated_content_hash', true);
-            $current_hash = hash('sha256', (string) get_post_field('post_content', $duplicate_id));
-            if ($stored_hash !== '' && hash_equals($stored_hash, $current_hash)) {
-                wp_delete_post($duplicate_id, true);
-            }
+            $current_hash = hash('sha256', $content);
+            $uapm_generated = get_post_meta($duplicate_id, '_uapm_generated_by', true) === 'ua-project-manager'
+                && $stored_hash !== '' && hash_equals($stored_hash, $current_hash);
+            $legacy_generated = get_post_type($duplicate_id) === 'post'
+                && $legacy_snapshot !== '' && hash_equals($legacy_snapshot, $content);
+            if ($uapm_generated || $legacy_generated) wp_delete_post($duplicate_id, true);
         }
     }
 
@@ -556,6 +560,9 @@ final class UAPM_Product_Pages {
         UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
         UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
         UAPM_Projects::save_meta($project_id, 'product_page_generated_at', current_time('mysql'));
+        self::cleanup_duplicate_generated_pages($project_id, absint($saved_id));
+        self::sync_project_promo_banner($project_id);
+        self::publish_generated_page($project_id);
         if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
         if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates','save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
         return absint($saved_id);
