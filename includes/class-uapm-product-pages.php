@@ -477,13 +477,12 @@ final class UAPM_Product_Pages {
 
     private static function project_service($project) {
         if (!class_exists('\\UAPM\\PayBox\\UPB_Services')) return null;
-        $service = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
+        $map = get_option('uapm_paybox_project_map', array());
+        $service_id = is_array($map) && isset($map[(int) $project->id]) ? absint($map[(int) $project->id]) : 0;
+        $service = $service_id ? \UAPM\PayBox\UPB_Services::get($service_id) : null;
+        if ($service && (($service['service_type'] ?? 'license') !== 'license')) $service = null;
+        if (!$service) $service = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
         if (!$service && !empty($project->project_key)) $service = \UAPM\PayBox\UPB_Services::by_slug($project->project_key);
-        if (!$service) {
-            $map = get_option('uapm_paybox_project_map', array());
-            $service_id = is_array($map) && isset($map[(int) $project->id]) ? absint($map[(int) $project->id]) : 0;
-            if ($service_id) $service = \UAPM\PayBox\UPB_Services::get($service_id);
-        }
         return $service;
     }
 
