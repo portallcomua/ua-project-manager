@@ -361,7 +361,7 @@ final class UAPM_Product_Pages {
             if (strpos($content, $shortcode) === false) $missing[] = $shortcode;
         }
         if (!$missing) return;
-        $updated = rtrim($content) . "\\n\\n" . implode("\\n\\n", $missing);
+        $updated = rtrim($content) . "\n\n" . implode("\n\n", $missing);
         wp_update_post(wp_slash(array('ID'=>absint($page_id),'post_content'=>$updated)));
     }
 
