@@ -131,6 +131,51 @@ class UAPM_Buttons {
         return $wpdb->get_results($wpdb->prepare($sql, $values));
     }
 
+    /**
+     * Keep the default FREE/PRO download actions in the central project-button registry.
+     * Existing manually-created buttons are never overwritten.
+     */
+    public static function sync_project_download_buttons($project_id, $free_url = '', $pro_url = '') {
+        global $wpdb;
+        $project_id = absint($project_id);
+        if (!$project_id || !class_exists('UAPM_Projects') || !UAPM_Projects::get($project_id)) return;
+
+        $definitions = array(
+            array('name' => 'Авто · FREE Download', 'button_text' => 'Завантажити FREE', 'url' => esc_url_raw($free_url), 'style' => 'primary'),
+            array('name' => 'Авто · PRO Download', 'button_text' => 'Завантажити PRO', 'url' => esc_url_raw($pro_url), 'style' => 'secondary'),
+        );
+
+        foreach ($definitions as $definition) {
+            $existing = $wpdb->get_row($wpdb->prepare(
+                'SELECT id FROM ' . self::table_name() . ' WHERE project_id = %d AND name = %s LIMIT 1',
+                $project_id,
+                $definition['name']
+            ));
+            $data = array(
+                'button_text' => $definition['button_text'],
+                'button_url' => $definition['url'] !== '' ? $definition['url'] : home_url('/'),
+                'button_type' => 'download',
+                'style' => $definition['style'],
+                'target' => '_blank',
+                'status' => $definition['url'] !== '' ? 'active' : 'inactive',
+                'updated_at' => current_time('mysql'),
+            );
+            if ($existing) {
+                $wpdb->update(self::table_name(), $data, array('id' => absint($existing->id)));
+            } elseif ($definition['url'] !== '') {
+                self::create(array(
+                    'project_id' => $project_id,
+                    'name' => $definition['name'],
+                    'button_text' => $definition['button_text'],
+                    'button_url' => $definition['url'],
+                    'button_type' => 'download',
+                    'style' => $definition['style'],
+                    'target' => '_blank',
+                ));
+            }
+        }
+    }
+
     public static function save_button() {
         if (!current_user_can('uapm_manage_projects')) {
             wp_die('Недостатньо прав.');
