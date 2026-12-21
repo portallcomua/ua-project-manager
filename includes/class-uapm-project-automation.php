@@ -368,8 +368,12 @@ final class UAPM_Project_Automation {
                 if ($is_projects_parent && !$parent_id) $parent_id = absint($item->ID);
                 $object_id = absint($item->object_id);
                 $item_project_id = absint(get_post_meta($object_id, '_uapm_project_id', true));
-                $same_project = ($item_project_id === $project_id) || ($item->type === 'post_type' && $item->object === 'post' && $object_id === $post_id);
-                if ($same_project && $item->type === 'post_type' && $item->object === 'post') {
+                $same_project = ($item_project_id === $project_id) || ($item->type === 'post_type' && in_array($item->object, array('post','page'), true) && $object_id === $post_id);
+                $same_custom_url = ($item->type === 'custom' && (
+                    untrailingslashit((string) $item->url) === untrailingslashit(get_permalink($post_id))
+                    || (function_exists('url_to_postid') && url_to_postid((string) $item->url) === $post_id)
+                ));
+                if (($same_project && $item->type === 'post_type' && $item->object === 'post') || $same_custom_url) {
                     if (!$existing_item) $existing_item = absint($item->ID);
                     else $duplicates[] = absint($item->ID);
                 } elseif ($same_project && $item->type === 'post_type' && $item->object === 'page') {
