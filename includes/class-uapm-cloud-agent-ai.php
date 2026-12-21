@@ -780,9 +780,14 @@ final class UAPM_Cloud_Agent_AI {
     }
 
     public static function rest_worker_tick($request) {
+        // Process child operations before the AI conversation queue on every system-cron tick.
+        $legacy_queue = array('ok'=>true,'processed'=>0);
+        if (class_exists('UAPM_Cloud_Agent') && is_callable(array('UAPM_Cloud_Agent', 'process_queue'))) {
+            $legacy_queue = UAPM_Cloud_Agent::process_queue();
+        }
         self::process_queue();
         $hb = get_option(self::HEARTBEAT_OPTION, array());
-        return rest_ensure_response(array('ok'=>true,'worker'=>'UA Cloud Agent AI','heartbeat'=>$hb));
+        return rest_ensure_response(array('ok'=>true,'worker'=>'UA Cloud Agent AI','legacy_queue'=>$legacy_queue,'heartbeat'=>$hb));
     }
 
     public static function rest_mobile_auth($request) {
@@ -1483,6 +1488,7 @@ final class UAPM_Cloud_Agent_AI {
                 if ($verified_marker) { $answer = preg_replace('/(?:\r?\n)?UAPM_TASK_COMPLETE\s*$/', '', $answer); }
                 $answer = trim($answer);
                 $needs_verify = !empty($state['pending_verifications']) || (!empty($state['mutated']) && empty($state['verified_after_edit']));
+                $unresolved_tool_failures = max(0, absint($state['failed_tool_calls'] ?? 0) - $successful_tool_calls);
 
                 if ($successful_tool_calls < 1) {
                     $no_tool_retries = absint($state['no_tool_retries'] ?? 0);
@@ -1496,11 +1502,11 @@ final class UAPM_Cloud_Agent_AI {
                         return;
                     }
                     $wpdb->update($table, array('status'=>'failed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>'Немає успішних викликів інструментів і підтвердженого результату.','progress_note'=>'Немає підтвердженого виконання','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                } elseif ($needs_verify || !$verified_marker) {
+                } elseif ($needs_verify || !$verified_marker || $unresolved_tool_failures > 0) {
                     $marker_retries = absint($state['completion_marker_retries'] ?? 0);
                     if ($marker_retries < 2) {
                         $state['completion_marker_retries'] = $marker_retries + 1;
-                        $extra_note = $needs_verify ? ' Ти вніс зміни на сайті, але ще не виконав фінальну перевірку (wordpress_site_audit / wordpress_get_content / wordpress_file_read) ПІСЛЯ останньої зміни. Спочатку перевір результат, переконайся що немає помилок, і лише потім поверни звіт із UAPM_TASK_COMPLETE.' : ' Перевір початкові критерії завдання. Якщо всі виконані дії підтверджені інструментами, надай фінальний звіт і додай UAPM_TASK_COMPLETE окремим останнім рядком.';
+                        $extra_note = $needs_verify ? ' Ти вніс зміни на сайті, але ще не виконав фінальну перевірку (wordpress_site_audit / wordpress_get_content / wordpress_file_read) ПІСЛЯ останньої зміни. Спочатку перевір результат, переконайся що немає помилок, і лише потім поверни звіт із UAPM_TASK_COMPLETE.' : ($unresolved_tool_failures > 0 ? ' Частина викликів інструментів завершилася помилкою. Не оголошуй завдання виконаним: повтори невдалі операції або отримай достовірну альтернативну перевірку. Якщо помилку усунути не вдалося — чесно повідом про це без UAPM_TASK_COMPLETE.' : ' Перевір початкові критерії завдання. Якщо всі виконані дії підтверджені інструментами, надай фінальний звіт і додай UAPM_TASK_COMPLETE окремим останнім рядком.');
                         $state['messages'][] = array('role'=>'user','content'=>'Продовж виконання цього самого завдання без дублювання вже виконаних змін.' . $extra_note);
                         $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'progress_note'=>'Верифікація результату (' . ($marker_retries + 1) . '/2)','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                         wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
