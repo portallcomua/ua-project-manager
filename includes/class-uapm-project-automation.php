@@ -20,6 +20,23 @@ final class UAPM_Project_Automation {
         add_action('uapm_project_created', array(__CLASS__, 'schedule_project_sync'), 30, 2);
         add_action('uapm_project_updated', array(__CLASS__, 'schedule_project_sync'), 30, 2);
         add_action('uapm_sync_single_project', array(__CLASS__, 'process_single_project_sync'), 10, 1);
+        add_filter('wp_nav_menu_objects', array(__CLASS__, 'filter_inactive_project_menu_items'), 20, 2);
+    }
+
+    /**
+     * Keep every project item saved in WordPress menus, but show only active projects publicly.
+     */
+    public static function filter_inactive_project_menu_items($items, $args = null) {
+        if (!is_array($items) || !class_exists('UAPM_Projects')) return $items;
+        foreach ($items as $key => $item) {
+            $object_id = absint($item->object_id ?? 0);
+            if (!$object_id) continue;
+            $project_id = absint(get_post_meta($object_id, '_uapm_project_id', true));
+            if (!$project_id) continue;
+            $project = UAPM_Projects::get($project_id);
+            if (!$project || ($project->status ?? '') !== 'active') unset($items[$key]);
+        }
+        return array_values($items);
     }
 
     public static function sync_project_menu($project_id) {
@@ -349,7 +366,7 @@ final class UAPM_Project_Automation {
         $project_id = absint($project->id);
         $post_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', $post_id));
         $post = $post_id ? get_post($post_id) : null;
-        if (!$post || $post->post_type !== 'post' || get_post_status($post_id) !== 'publish') {
+        if (!$post || $post->post_type !== 'post') {
             self::remove_project_menu_links($post_id, 0, $project_id);
             return;
         }
@@ -426,9 +443,5 @@ final class UAPM_Project_Automation {
         if (!$post || !in_array($post->post_type, array('page','post'), true)) return;
         $project_id = absint(get_post_meta($post->ID, '_uapm_project_id', true));
         if (!$project_id) return;
-        if ($new_status !== 'publish') {
-            self::remove_project_menu_links((int) $post->ID, 0, $project_id);
-            return;
-        }
         self::sync_project_menu($project_id);
     }}
