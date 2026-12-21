@@ -52,9 +52,7 @@ final class UAPM_Product_Pages {
             if ($slug === '' || in_array($slug, $reserved, true)) continue;
             add_rewrite_rule('^' . preg_quote($slug, '/') . '/?
         $project = UAPM_Projects::get($project_id);
-        if (!$project || empty($project->github_repository)) {
-            return;
-        }
+        if (!$project) return;
         self::generate($project_id);
     }
 
