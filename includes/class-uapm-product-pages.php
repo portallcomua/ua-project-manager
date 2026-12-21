@@ -877,7 +877,7 @@ final class UAPM_Product_Pages {
         $contacts = class_exists('UAPM_Settings') ? UAPM_Settings::get_all() : array();
         switch ($field) {
             case 'title':
-                return '<h1>' . esc_html($project->name) . '</h1>';
+                return '<h2>' . esc_html($project->name) . '</h2>';
             case 'logo':
                 return $logo ? '<p class="uapm-project-logo-wrap"><img src="' . esc_url($logo) . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:150px;height:auto"></p>' : '';
             case 'short':
