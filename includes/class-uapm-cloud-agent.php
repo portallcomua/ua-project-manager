@@ -869,7 +869,9 @@ final class UAPM_Cloud_Agent {
         if (get_transient('uapm_cloud_agent_worker_lock')) {
             return array('ok' => true, 'locked' => true, 'processed' => 0);
         }
-        set_transient('uapm_cloud_agent_worker_lock', 1, 120);
+        set_transient('uapm_cloud_agent_worker_lock', 1, 300);
+        if (function_exists('set_time_limit')) { @set_time_limit(180); }
+        if (function_exists('ignore_user_abort')) { @ignore_user_abort(true); }
 
         global $wpdb;
         $table = $wpdb->prefix . self::TABLE;
