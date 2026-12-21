@@ -404,6 +404,11 @@ final class UAPM_Product_Pages {
         if (!class_exists('\\UAPM\\PayBox\\UPB_Services')) return null;
         $service = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
         if (!$service && !empty($project->project_key)) $service = \UAPM\PayBox\UPB_Services::by_slug($project->project_key);
+        if (!$service) {
+            $map = get_option('uapm_paybox_project_map', array());
+            $service_id = is_array($map) && isset($map[(int) $project->id]) ? absint($map[(int) $project->id]) : 0;
+            if ($service_id) $service = \UAPM\PayBox\UPB_Services::get($service_id);
+        }
         return $service;
     }
 
@@ -413,7 +418,7 @@ final class UAPM_Product_Pages {
         if (!$service || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) return $result;
         $pricing = \UAPM\PayBox\UPB_Freemius::service_pricing($service);
         $amount = !empty($pricing['uah_price']) ? (float) $pricing['uah_price'] : (float) ($pricing['usd_price'] ?? 0);
-        $currency = !empty($pricing['uah_price']) ? 'UAH' : 'USD';
+        $currency = !empty($pricing['uah_price']) ? 'UAH' : (!empty($pricing['usd_price']) ? 'USD' : 'UAH');
         if ($amount <= 0) {
             $raw = (string) ($service['price'] ?? '');
             $amount = (float) preg_replace('/[^0-9.]/', '', $raw);
