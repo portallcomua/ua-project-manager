@@ -1081,9 +1081,13 @@ final class UAPM_Projects {
             if (array_key_exists('wporg_url', $data)) {
                 self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
             }
-            if (array_key_exists('product_page_url', $data) || array_key_exists('site_page_url', $data)) {
-                $raw_page_url = array_key_exists('site_page_url', $data) ? $data['site_page_url'] : $data['product_page_url'];
-                self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(trim((string) $raw_page_url)));
+            // The canonical project slug owns the product-page URL. Never persist a stale
+            // manually entered page_id URL; the page sync job will align the WordPress page slug.
+            if ($current_project) {
+                $canonical_page_slug = sanitize_title((string) ($current_project->slug ?: $current_project->project_key));
+                if ($canonical_page_slug !== '') {
+                    self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(home_url('/' . $canonical_page_slug . '/')));
+                }
             }
             if (array_key_exists('demo_url', $data)) {
                 self::save_meta($saved_project_id, 'demo_url', esc_url_raw(trim((string) $data['demo_url'])));

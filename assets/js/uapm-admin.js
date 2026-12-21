@@ -70,6 +70,10 @@
         function refresh() {
             panel.className = 'notice notice-info uapm-alias-audit';
             var expected = uapmNormalizeAlias(slug.value);
+            if (page && expected) {
+                page.value = new URL('/' + expected + '/', window.location.origin).toString();
+                page.dataset.pageAlias = expected;
+            }
             list.innerHTML = '';
             list.appendChild(state('Сторінка продукту', page ? uapmAliasFromUrl(page.value, page.dataset.pageAlias || '') : '', expected, page));
             list.appendChild(state('GitHub репозиторій', github ? uapmAliasFromRepo(github.value) : '', expected, github));
