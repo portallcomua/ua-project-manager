@@ -50,7 +50,58 @@ final class UAPM_Product_Pages {
         foreach ((array) $ids as $id) {
             $slug = sanitize_title((string) get_post_field('post_name', $id));
             if ($slug === '' || in_array($slug, $reserved, true)) continue;
-            add_rewrite_rule('^' . preg_quote($slug, '/') . '/?
+            $pattern = '^' . preg_quote($slug, '/') . '/?$';
+            $query = 'index.php?p=' . absint($id);
+            add_rewrite_rule($pattern, $query, 'top');
+        }
+    }
+
+    public static function filter_project_post_permalink($permalink, $post) {
+        if ($post instanceof WP_Post && $post->post_type === 'post' && get_post_meta($post->ID, '_uapm_project_id', true)) {
+            $slug = sanitize_title((string) $post->post_name);
+            if ($slug !== '') return user_trailingslashit(home_url('/' . $slug), 'single');
+        }
+        return $permalink;
+    }
+
+    private static function flush_product_post_rewrite_rules_if_changed() {
+        if (self::$defer_product_rewrite_flush) return;
+        $ids = get_posts(array(
+            'post_type' => 'post',
+            'post_status' => 'publish',
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'no_found_rows' => true,
+        ));
+        $signature_parts = array();
+        foreach ((array) $ids as $id) $signature_parts[] = absint($id) . ':' . (string) get_post_field('post_name', $id);
+        sort($signature_parts);
+        $signature = md5(implode('|', $signature_parts));
+        if (get_option('uapm_project_post_rewrite_signature') === $signature) return;
+        self::register_project_post_rewrite_rules();
+        flush_rewrite_rules(false);
+        update_option('uapm_project_post_rewrite_signature', $signature, false);
+    }
+
+    public static function handle_product_post_status_change($new_status, $old_status, $post) {
+        if (!$post || $post->post_type !== 'post' || !get_post_meta($post->ID, '_uapm_project_id', true)) return;
+        self::flush_product_post_rewrite_rules_if_changed();
+    }
+
+    public static function redirect_legacy_product_page_url() {
+        if (!isset($_GET['page_id'])) return;
+        $post_id = absint(wp_unslash($_GET['page_id']));
+        $post = $post_id ? get_post($post_id) : null;
+        if (!$post || $post->post_type !== 'post' || $post->post_status !== 'publish' || !get_post_meta($post_id, '_uapm_project_id', true)) return;
+        $target = get_permalink($post_id);
+        if ($target && !is_wp_error($target)) {
+            wp_safe_redirect($target, 301);
+            exit;
+        }
+    }
+
+    public static function on_project_saved($project_id, $data = array()) {
         $project = UAPM_Projects::get($project_id);
         if (!$project) return;
         self::generate($project_id);
