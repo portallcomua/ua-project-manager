@@ -80,7 +80,7 @@ final class UAPM_Product_Pages {
         $signature = md5(implode('|', $signature_parts));
         if (get_option('uapm_project_post_rewrite_signature') === $signature) return;
         self::register_project_post_rewrite_rules();
-        flush_rewrite_rules(false);
+        flush_rewrite_rules(true);
         update_option('uapm_project_post_rewrite_signature', $signature, false);
     }
 
@@ -1094,7 +1094,7 @@ final class UAPM_Product_Pages {
         if ($queue) wp_schedule_single_event(time() + 8, 'uapm_sync_project_posts_v1530');
         else {
             self::register_project_post_rewrite_rules();
-            flush_rewrite_rules(false);
+            flush_rewrite_rules(true);
             $published_ids = get_posts(array('post_type'=>'post','post_status'=>'publish','posts_per_page'=>-1,'fields'=>'ids','meta_key'=>'_uapm_project_id','no_found_rows'=>true));
             $signature_parts = array();
             foreach ((array) $published_ids as $published_id) $signature_parts[] = absint($published_id) . ':' . (string) get_post_field('post_name', $published_id);
