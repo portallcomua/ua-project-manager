@@ -467,7 +467,7 @@ final class UAPM_Product_Pages {
 
     private static function build_modular_content($project) {
         $id = absint($project->id);
-        $fields = array('logo','title','description','free_pro','price','free_download','freemius_button','privat_discount_cta','pro_download');
+        $fields = array('logo','title','description','free_pro','price','buttons');
         $content = array();
         foreach ($fields as $field) $content[] = '[uapm_project_field id="' . $id . '" field="' . $field . '"]';
         $content[] = '[uapm_project_screenshots id="' . $id . '"]';
@@ -967,6 +967,15 @@ final class UAPM_Product_Pages {
                 $label = 'free_download' === $field ? 'Скачати' : 'Скачати PRO';
                 $class = 'free_download' === $field ? 'uapm-download-free' : 'uapm-download-pro';
                 return '<p class="uapm-download-actions"><a class="button ' . esc_attr($class) . '" href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer">' . esc_html($label) . '</a></p>';
+            case 'buttons':
+                if (!class_exists('UAPM_Buttons')) return '';
+                $buttons = UAPM_Buttons::get_all(array('project_id' => $project_id, 'status' => 'active', 'limit' => 100));
+                if (!$buttons) return '';
+                $html = '<div class="uapm-project-buttons">';
+                foreach ($buttons as $button) {
+                    $html .= do_shortcode('[uapm_button id="' . absint($button->id) . '"]');
+                }
+                return $html . '</div>';
             case 'contacts':
                 $html = '<div class="uapm-product-contacts"><h3>' . esc_html(self::label('Контакти', 'Contact')) . '</h3>';
                 if (!empty($contacts['public_contact_name'])) $html .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
