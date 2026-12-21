@@ -369,8 +369,13 @@ final class UAPM_Project_Automation {
                 $object_id = absint($item->object_id);
                 $item_project_id = absint(get_post_meta($object_id, '_uapm_project_id', true));
                 $same_project = ($item_project_id === $project_id) || ($item->type === 'post_type' && in_array($item->object, array('post','page'), true) && $object_id === $post_id);
+                $custom_query = array();
+                $custom_query_string = (string) parse_url((string) $item->url, PHP_URL_QUERY);
+                if ($custom_query_string !== '') parse_str($custom_query_string, $custom_query);
+                $custom_url_id = absint($custom_query['page_id'] ?? $custom_query['p'] ?? 0);
                 $same_custom_url = ($item->type === 'custom' && (
                     untrailingslashit((string) $item->url) === untrailingslashit(get_permalink($post_id))
+                    || $custom_url_id === $post_id
                     || (function_exists('url_to_postid') && url_to_postid((string) $item->url) === $post_id)
                 ));
                 if (($same_project && $item->type === 'post_type' && $item->object === 'post') || $same_custom_url) {
