@@ -542,6 +542,9 @@ final class UAPM_Product_Pages {
             $free_download = $free_download ?: $auto_free;
             $pro_download = $pro_download ?: $auto_pro;
         }
+        if (class_exists('UAPM_Buttons') && is_callable(array('UAPM_Buttons', 'sync_project_download_buttons'))) {
+            UAPM_Buttons::sync_project_download_buttons($project_id, $free_download ?: $release_download_url, $pro_download);
+        }
         if ($repository && class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
             \UAPM\ClickCounter\UACC_Embedded::sync_project_download_buttons($project_id, $project->name, $free_download ?: $release_download_url, $pro_download);
         }
