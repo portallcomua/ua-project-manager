@@ -509,7 +509,7 @@ final class UAPM_Product_Pages {
         if ($existing) {
             $stored_hash = (string) get_post_meta($post_id, '_uapm_generated_content_hash', true);
             $current_hash = hash('sha256', (string) $existing->post_content);
-            $is_manual = ($stored_hash === '' || !hash_equals($stored_hash, $current_hash));
+            $is_manual = (trim((string) $existing->post_content) !== '') && ($stored_hash === '' || !hash_equals($stored_hash, $current_hash));
             if ($is_manual && $stored_hash === '') {
                 $snapshots = get_option('uapm_project_post_generated_snapshots', array());
                 if (isset($snapshots[$project_id]) && (string) $snapshots[$project_id] === (string) $existing->post_content) $is_manual = false;
@@ -533,6 +533,10 @@ final class UAPM_Product_Pages {
             $saved_id = wp_insert_post(wp_slash($post_data), true);
         }
         if (is_wp_error($saved_id) || !$saved_id) return is_wp_error($saved_id) ? $saved_id : new WP_Error('uapm_product_post_failed', 'Не вдалося створити запис продукту.');
+        $saved_slug = (string) get_post_field('post_name', $saved_id);
+        if ($saved_slug !== $canonical_slug) {
+            return new WP_Error('uapm_product_slug_conflict', 'WordPress не зміг встановити канонічний slug "' . $canonical_slug . '". Поточний slug: "' . $saved_slug . '". Перевірте конфлікт записів або сторінок.');
+        }
 
         update_post_meta($saved_id, '_uapm_project_id', $project_id);
         update_post_meta($saved_id, '_uapm_generated_by', 'ua-project-manager');
@@ -564,7 +568,7 @@ final class UAPM_Product_Pages {
     public static function publish_generated_page($project_id) {
         $project_id = absint($project_id);
         $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
-        if (!$project_id || !$page_id || trim((string) UAPM_Projects::get_meta($project_id, 'product_description', '')) === '') {
+        if (!$project_id || !$page_id) {
             return 0;
         }
         $page = get_post($page_id);
@@ -936,7 +940,7 @@ final class UAPM_Product_Pages {
             if ($canonical_slug !== '' && (string) $project->project_key !== $canonical_slug) {
                 $wpdb->update($wpdb->prefix . 'uapm_projects', array('project_key'=>$canonical_slug,'updated_at'=>current_time('mysql')), array('id'=>$project_id), array('%s','%s'), array('%d'));
             }
-            if (function_exists('\\UAPM\\PayBox\\sync_project_to_paybox')) \UAPM\PayBox\sync_project_to_paybox($project_id);
+            if (function_exists('UAPM\\PayBox\\sync_project_to_paybox')) \UAPM\PayBox\sync_project_to_paybox($project_id);
             $result = self::generate($project_id);
             if (is_wp_error($result)) UAPM_Projects::save_meta($project_id, 'product_page_generation_status', $result->get_error_message());
             else {
