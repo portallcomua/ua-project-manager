@@ -343,6 +343,28 @@ final class UAPM_Product_Pages {
         ));
     }
 
+    /**
+     * Append only missing UAPM/Pay Box shortcodes from the generated project template.
+     * Existing page copy and layout are preserved.
+     */
+    private static function append_missing_project_shortcodes($page_id, $generated_content) {
+        $page = get_post(absint($page_id));
+        if (!$page || $page->post_type !== 'page') return;
+        $required = array();
+        if (preg_match_all('/\\[(?:uapm_project_description|uapm_project_screenshots|uapm_project_field|upb_pay)\\b[^\\]]*\\]/', (string) $generated_content, $matches)) {
+            $required = array_values(array_unique($matches[0]));
+        }
+        if (!$required) return;
+        $content = (string) $page->post_content;
+        $missing = array();
+        foreach ($required as $shortcode) {
+            if (strpos($content, $shortcode) === false) $missing[] = $shortcode;
+        }
+        if (!$missing) return;
+        $updated = rtrim($content) . "\\n\\n" . implode("\\n\\n", $missing);
+        wp_update_post(wp_slash(array('ID'=>absint($page_id),'post_content'=>$updated)));
+    }
+
     public static function generate($project_id) {
         $project = UAPM_Projects::get($project_id);
         if (!$project || empty($project->github_repository)) {
@@ -420,6 +442,9 @@ final class UAPM_Product_Pages {
                 }
                 update_post_meta($page_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $page_id)));
             }
+            if ($published_page_is_manual) {
+                self::append_missing_project_shortcodes($page_id, $content);
+            }
             // Also update the URL slug for manually edited pages linked to this project.
             $current_page = get_post($page_id);
             if ($current_page && $current_page->post_name !== $canonical_slug) {
@@ -468,6 +493,10 @@ final class UAPM_Product_Pages {
             return is_wp_error($saved_id) ? $saved_id : new WP_Error('uapm_product_page_failed', 'Не вдалося створити сторінку продукту.');
         }
         $current_page = get_post($saved_id);
+        if ($preserve_manual_page) {
+            self::append_missing_project_shortcodes($saved_id, $content);
+            $current_page = get_post($saved_id);
+        }
         if ($current_page && $current_page->post_name !== $canonical_slug) {
             wp_update_post(array('ID' => $saved_id, 'post_name' => $canonical_slug));
         }
@@ -801,9 +830,9 @@ final class UAPM_Product_Pages {
     }
 
     public static function schedule_missing_pages_migration() {
-        if ((!current_user_can('manage_options') && !current_user_can('uapm_manage_projects')) || get_option('uapm_product_pages_migration_1249') === 'completed') return;
+        if ((!current_user_can('manage_options') && !current_user_can('uapm_manage_projects')) || get_option('uapm_product_pages_sync_1529') === 'completed') return;
         if (!wp_next_scheduled('uapm_generate_missing_product_pages')) {
-            update_option('uapm_product_pages_migration_1249', 'running', false);
+            update_option('uapm_product_pages_sync_1529', 'running', false);
             wp_schedule_single_event(time() + 10, 'uapm_generate_missing_product_pages');
         }
     }
@@ -818,7 +847,7 @@ final class UAPM_Product_Pages {
                     $projects = UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset, 'orderby' => 'name', 'order' => 'ASC'));
                     if (!$projects) break;
                     foreach ($projects as $project) {
-                        if (!empty($project->github_repository) && empty(UAPM_Projects::get_meta($project->id, 'product_page_id', 0)) && ($project->status ?? 'active') !== 'archived') {
+                        if (!empty($project->github_repository) && ($project->status ?? 'active') !== 'archived') {
                             $queue[] = absint($project->id);
                         }
                     }
@@ -827,7 +856,7 @@ final class UAPM_Product_Pages {
             update_option('uapm_product_pages_migration_queue', $queue, false);
         }
         if (!$queue) {
-            update_option('uapm_product_pages_migration_1249', 'completed', false);
+            update_option('uapm_product_pages_sync_1529', 'completed', false);
             delete_option('uapm_product_pages_migration_queue');
             return;
         }
@@ -837,7 +866,7 @@ final class UAPM_Product_Pages {
         if ($queue) {
             wp_schedule_single_event(time() + 15, 'uapm_generate_missing_product_pages');
         } else {
-            update_option('uapm_product_pages_migration_1249', 'completed', false);
+            update_option('uapm_product_pages_sync_1529', 'completed', false);
             delete_option('uapm_product_pages_migration_queue');
         }
     }
