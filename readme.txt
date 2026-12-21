@@ -1,3 +1,8 @@
+= 1.5.31 =
+* Separate the legacy site-operation queue from the long-running AI conversation worker to prevent nested execution and request timeouts.
+* Keep server-side queue processing alive after browser disconnects and extend the worker lock for long site audits.
+* Preserve GitHub Releases updater compatibility.
+
 = 1.5.30 =
 * Convert project product pages into canonical Posts in the «Проекти» category; reuse existing records and preserve manual content.
 * Synchronize project, post permalink, menu links and Pay Box aliases; redirect legacy ?page_id URLs to the canonical product URL.
