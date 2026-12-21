@@ -1015,7 +1015,9 @@ final class UAPM_Product_Pages {
             if ($canonical_slug !== '' && (string) $project->project_key !== $canonical_slug) {
                 $wpdb->update($wpdb->prefix . 'uapm_projects', array('project_key'=>$canonical_slug,'updated_at'=>current_time('mysql')), array('id'=>$project_id), array('%s','%s'), array('%d'));
             }
-            if (function_exists('UAPM\\PayBox\\sync_project_to_paybox')) \UAPM\PayBox\sync_project_to_paybox($project_id);
+            $paybox_service_id = 0;
+            if (function_exists('UAPM\\PayBox\\sync_project_to_paybox')) $paybox_service_id = \UAPM\PayBox\sync_project_to_paybox($project_id);
+            $paybox_warning = (string) get_option('uapm_paybox_project_sync_warning_' . $project_id, '');
             self::$defer_product_rewrite_flush = true;
             $result = self::generate($project_id);
             self::$defer_product_rewrite_flush = false;
@@ -1023,7 +1025,10 @@ final class UAPM_Product_Pages {
             else {
                 self::publish_generated_page($project_id);
                 if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
-                UAPM_Projects::save_meta($project_id, 'product_page_generation_status', 'Запис продукту синхронізовано: ' . current_time('mysql'));
+                $sync_status = 'Запис продукту синхронізовано: ' . current_time('mysql');
+                if ($paybox_warning !== '') $sync_status .= ' | Pay Box: ' . $paybox_warning;
+                elseif (!$paybox_service_id) $sync_status .= ' | Увага: сервіс Pay Box не синхронізовано.';
+                UAPM_Projects::save_meta($project_id, 'product_page_generation_status', $sync_status);
             }
         }
         update_option('uapm_project_posts_migration_queue_1530', $queue, false);
