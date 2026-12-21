@@ -23,8 +23,8 @@ final class UAPM_Cloud_Agent_AI {
         add_action('admin_post_uapm_cloud_agent_ai_reject', array(__CLASS__, 'reject_admin_task'));
         add_action('admin_post_uapm_cloud_agent_ai_process_now', array(__CLASS__, 'process_now'));
         add_action('rest_api_init', array(__CLASS__, 'register_routes'));
-        add_action('uapm_cloud_agent_queue_tick', array(__CLASS__, 'process_queue'));
-        add_action('uapm_cloud_agent_process', array(__CLASS__, 'process_queue'));
+        // The legacy queue and AI conversation queue are drained by separate workers.
+        // Do not run the 75-second AI loop inside the legacy admin/cron queue callback.
         add_action('uapm_cloud_agent_ai_tick', array(__CLASS__, 'process_queue'));
         add_filter('cron_schedules', array(__CLASS__, 'cron_schedules'));
         add_action('init', array(__CLASS__, 'schedule'));
