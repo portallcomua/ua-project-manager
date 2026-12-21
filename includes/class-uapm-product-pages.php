@@ -1,6 +1,6 @@
 <?php
 /**
- * Automatically creates a draft product page from a WordPress project's GitHub repository.
+ * Creates and synchronizes product posts from WordPress project data and GitHub releases.
  *
  * @package UA_Project_Manager
  */
