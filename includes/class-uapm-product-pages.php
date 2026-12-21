@@ -526,11 +526,13 @@ final class UAPM_Product_Pages {
         $release = array();
         $repo_slug = $canonical_slug;
         if (!empty($project->github_repository)) {
-            $repository = self::repository($project->github_repository);
-            if (is_wp_error($repository)) return $repository;
-            $parts = explode('/', $repository);
-            $repo_slug = sanitize_title(end($parts));
-            $release = self::release_data($repository);
+            $normalized_repository = self::repository($project->github_repository);
+            if (!is_wp_error($normalized_repository)) {
+                $repository = $normalized_repository;
+                $parts = explode('/', $repository);
+                $repo_slug = sanitize_title(end($parts));
+                $release = self::release_data($repository);
+            }
         }
         $free_download = (string) UAPM_Projects::get_meta($project_id, 'free_download_url', UAPM_Projects::get_meta($project_id, 'product_page_free_download', ''));
         $pro_download = (string) UAPM_Projects::get_meta($project_id, 'pro_download_url', UAPM_Projects::get_meta($project_id, 'product_page_pro_download', ''));
