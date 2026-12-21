@@ -28,7 +28,7 @@
 		els.body.hidden = true;
 	}
 
-	function openModal(id) {
+	function openModal(id, privatOnly) {
 		var service = D.services && D.services[id];
 		if (!service || !modal) {
 			return;
@@ -39,7 +39,7 @@
 		els.msg.hidden = true;
 		els.body.hidden = false;
 
-		var hasFs = Boolean(service.checkoutUrl);
+		var hasFs = !privatOnly && Boolean(service.checkoutUrl);
 		var hasPk = Boolean(service.privatEnabled && service.privatUrl);
 
 		els.fsBox.hidden = !hasFs;
@@ -51,7 +51,13 @@
 		if (hasPk) {
 			els.pkPayee.textContent = service.privatPayee ? ('Отримувач: ' + service.privatPayee) : '';
 			els.pkDetails.textContent = service.privatDetails || '';
-			if (els.pkDiscount) { els.pkDiscount.textContent = 'Знижка 20% буде врахована в сумі платежу, яку покаже підтвердження заявки.'; }
+			if (els.pkDiscount) {
+				var original = service.privatPriceOriginal || '';
+				var discounted = service.privatPriceDiscounted || '';
+				els.pkDiscount.textContent = original && discounted
+					? 'Стандартна ціна: ' + original + '. Знижка 20%. До сплати: ' + discounted + '.'
+					: 'Знижка 20% буде врахована в сумі платежу, яку покаже підтвердження заявки.';
+			}
 			els.pkTerm.textContent = service.privatTermLabel || '';
 			els.pkIdLabel.textContent = service.privatIdentity === 'domain'
 				? 'Домен сайту, до якого прив’язується ліцензія:'
@@ -205,7 +211,7 @@
 			var buy = event.target.closest ? event.target.closest('[data-upb-buy]') : null;
 			if (buy) {
 				event.preventDefault();
-				openModal(buy.getAttribute('data-upb-buy'));
+				openModal(buy.getAttribute('data-upb-buy'), buy.getAttribute('data-upb-privat-only') === '1');
 				return;
 			}
 			if (event.target.closest && event.target.closest('[data-upb-close]')) {

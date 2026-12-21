@@ -42,8 +42,9 @@ class UPB_Frontend {
 
 	public static function shortcode( $atts ) {
 		$a = shortcode_atts( array(
-			'id'     => '',
-			'button' => 'Придбати Преміум',
+			'id'          => '',
+            'button'      => 'Придбати Преміум',
+            'privat_only' => '0',
 		), $atts );
 
 		$id  = upb_service_id( $a['id'] );
@@ -64,7 +65,7 @@ class UPB_Frontend {
 			<?php if ( 'expiring' === $st['state'] ) : ?>
 				<div class="upb-warning">
 					⚠️ Ваш тариф закінчується через <?php echo esc_html( UPB_Util::days_word( $st['days_left'] ) ); ?>.
-					<a href="#" class="upb-link" data-upb-buy="<?php echo esc_attr( $id ); ?>">Продовжити доступ</a>.
+					<a href="#" class="upb-link" data-upb-buy="<?php echo esc_attr( $id ); ?>" data-upb-privat-only="<?php echo ! empty( $a['privat_only'] ) ? '1' : '0'; ?>">Продовжити доступ</a>.
 				</div>
 			<?php endif; ?>
 
@@ -83,9 +84,9 @@ class UPB_Frontend {
 				<div class="upb-status upb-status--ok">✅ PRO активний до <?php echo esc_html( UPB_Util::fmt_ts( $st['expires'] ) ); ?></div>
 			<?php elseif ( 'expiring' === $st['state'] ) : ?>
 				<div class="upb-status upb-status--ok">✅ PRO активний до <?php echo esc_html( UPB_Util::fmt_ts( $st['expires'] ) ); ?></div>
-				<button type="button" class="upb-btn" data-upb-buy="<?php echo esc_attr( $id ); ?>">Продовжити Преміум</button>
+				<button type="button" class="upb-btn" data-upb-buy="<?php echo esc_attr( $id ); ?>" data-upb-privat-only="<?php echo ! empty( $a['privat_only'] ) ? '1' : '0'; ?>">Продовжити Преміум</button>
 			<?php else : ?>
-				<button type="button" class="upb-btn" data-upb-buy="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $a['button'] ); ?></button>
+				<button type="button" class="upb-btn" data-upb-buy="<?php echo esc_attr( $id ); ?>" data-upb-privat-only="<?php echo ! empty( $a['privat_only'] ) ? '1' : '0'; ?>"><?php echo esc_html( $a['button'] ); ?></button>
 			<?php endif; ?>
 		</div>
 		<?php
@@ -118,6 +119,13 @@ class UPB_Frontend {
 			$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
 			$privat_on  = ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url;
 			$term_days  = (int) ( $svc['privat_konvert_term'] ?? $svc['days'] ?? 9999 );
+			$pricing = UPB_Freemius::service_pricing( $svc );
+			$price_amount = ! empty( $pricing['uah_price'] ) ? (float) $pricing['uah_price'] : (float) ( $pricing['usd_price'] ?? 0 );
+			$price_currency = ! empty( $pricing['uah_price'] ) ? 'UAH' : 'USD';
+			$price_discounted = $price_amount > 0 ? round( $price_amount * 0.8, 'USD' === $price_currency ? 2 : 0 ) : 0;
+			$price_format = static function ( $amount, $currency ) {
+				return 'USD' === $currency ? '$' . number_format_i18n( $amount, 2 ) : number_format_i18n( $amount, 0 ) . ' грн';
+			};
 			$services[ $id ] = array(
 				'id'                   => (int) $id,
 				'name'                 => $svc['name'],
@@ -132,6 +140,8 @@ class UPB_Frontend {
 				'privatIdentity'       => $svc['privat_konvert_identity'] ?? 'email',
 				'privatTermLabel'      => ( 30 === $term_days ) ? '1 місяць' : ( ( 365 === $term_days ) ? '1 рік' : 'Безстроково (9999 днів)' ),
 				'privatBlockRussian'   => ! empty( $svc['privat_konvert_block_russian'] ),
+				'privatPriceOriginal'  => $price_amount > 0 ? $price_format( $price_amount, $price_currency ) : '',
+				'privatPriceDiscounted'=> $price_discounted > 0 ? $price_format( $price_discounted, $price_currency ) : '',
 			);
 		}
 		wp_localize_script( 'upb-frontend', 'UPB', array(

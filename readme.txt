@@ -1,3 +1,10 @@
+= 1.5.30 =
+* Convert project product pages into canonical Posts in the «Проекти» category; reuse existing records and preserve manual content.
+* Synchronize project, post permalink, menu links and Pay Box aliases; redirect legacy ?page_id URLs to the canonical product URL.
+* Add movable product shortcodes for descriptions, FREE/PRO plans, UAH pricing, latest GitHub downloads, Freemius checkout and the 20% Privat Konvert payment block.
+* Keep the existing Pay Box identity and Crimea question workflow; show the original price and the discounted amount due.
+* Preserve GitHub Releases updater compatibility.
+
 = 1.5.28 =
 * Fix the GitHub AI analysis model setting and make bulk analysis report product-page generation failures.
 * Publish only complete, untouched AI-generated product pages; preserve manually edited drafts.

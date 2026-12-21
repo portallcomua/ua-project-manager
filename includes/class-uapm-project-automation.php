@@ -335,108 +335,75 @@ final class UAPM_Project_Automation {
     }
 
     private static function sync_draft_post($project_id) {
-        $project = UAPM_Projects::get($project_id);
-        if (!$project) {
-            return 0;
-        }
-        $category_id = self::category_id();
-        if (!$category_id) {
-            return 0;
-        }
-
-        $existing = get_posts(array(
-            'post_type' => 'post',
-            'post_status' => array('draft', 'pending', 'private', 'publish'),
-            'posts_per_page' => 1,
-            'fields' => 'ids',
-            'meta_key' => '_uapm_project_id',
-            'meta_value' => $project_id,
-            'no_found_rows' => true,
-        ));
-        $post_id = !empty($existing) ? (int) $existing[0] : 0;
-        $content = self::generated_post_content($project, $category_id);
-        $snapshot = get_option('uapm_project_post_generated_snapshots', array());
-        $current = $post_id ? get_post($post_id) : null;
-
-        $data = array(
-            'post_type' => 'post',
-            'post_status' => 'draft',
-            'post_title' => sanitize_text_field($project->name),
-            'post_content' => $content,
-            'post_category' => array($category_id),
-        );
-
-        if ($current) {
-            $last_generated = isset($snapshot[$project_id]) ? (string) $snapshot[$project_id] : '';
-            if ($last_generated !== '' && (string) $current->post_content !== $last_generated) {
-                // A human edited this draft: keep their text intact.
-                self::sync_menu_items($project, $post_id);
-                return $post_id;
-            }
-            $data['ID'] = $post_id;
-            $saved_id = wp_update_post(wp_slash($data), true);
-        } else {
-            $saved_id = wp_insert_post(wp_slash($data), true);
-            if (!is_wp_error($saved_id) && $saved_id) {
-                update_post_meta($saved_id, '_uapm_project_id', $project_id);
-            }
-        }
-
-        if (is_wp_error($saved_id) || !$saved_id) {
-            return 0;
-        }
-        $snapshot[$project_id] = $content;
-        update_option('uapm_project_post_generated_snapshots', $snapshot, false);
-        self::sync_menu_items($project, (int) $saved_id);
-        return (int) $saved_id;
+        $project_id = absint($project_id);
+        if (!$project_id || !class_exists('UAPM_Product_Pages')) return 0;
+        $post_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
+        $post = $post_id ? get_post($post_id) : null;
+        if ($post && $post->post_type === 'post') return $post_id;
+        $result = UAPM_Product_Pages::generate($project_id);
+        return is_wp_error($result) ? 0 : absint($result);
     }
 
     private static function sync_menu_items($project, $post_id) {
         if (!function_exists('wp_get_nav_menus') || !function_exists('wp_update_nav_menu_item')) return;
         $project_id = absint($project->id);
-        $product_page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
-        if (!$product_page_id || get_post_type($product_page_id) !== 'page' || get_post_status($product_page_id) !== 'publish') {
-            // Only published product pages may appear in public navigation.
-            self::remove_project_menu_links($product_page_id, $post_id, $project_id);
+        $post_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', $post_id));
+        $post = $post_id ? get_post($post_id) : null;
+        if (!$post || $post->post_type !== 'post' || get_post_status($post_id) !== 'publish') {
+            self::remove_project_menu_links($post_id, 0, $project_id);
             return;
         }
-        $menus = wp_get_nav_menus();
-        foreach ((array) $menus as $menu) {
+        $category = get_term_by('slug', 'proekty', 'category');
+        if (!$category) $category = get_term_by('name', 'Проекти', 'category');
+        $category_id = $category ? absint($category->term_id) : 0;
+        foreach ((array) wp_get_nav_menus() as $menu) {
             $items = wp_get_nav_menu_items($menu->term_id);
-            if (!is_array($items)) continue;
+            if (!is_array($items)) $items = array();
             $parent_id = 0;
             $existing_item = 0;
-            $duplicate_items = array();
+            $duplicates = array();
             foreach ($items as $item) {
-                $parent_slug = sanitize_title((string) $item->title);
-                if (in_array($parent_slug, array('proekty', 'proekti', 'projects'), true)) $parent_id = (int) $item->ID;
-                $item_project_id = absint(get_post_meta((int) $item->object_id, '_uapm_project_id', true));
-                if ($item->type === 'post_type' && $item->object === 'post' && $item_project_id === $project_id) {
-                    // Legacy generated project posts are drafts and must never appear in public menus.
-                    wp_delete_post((int) $item->ID, true);
-                    continue;
-                }
-                if ($item->type === 'post_type' && $item->object === 'page' && $item_project_id === $project_id
-                    && get_post_status((int) $item->object_id) !== 'publish') {
-                    wp_delete_post((int) $item->ID, true);
-                    continue;
-                }
-                if ($product_page_id && $item->type === 'post_type' && $item->object === 'page' && (int) $item->object_id === $product_page_id) {
-                    if (!$existing_item) $existing_item = (int) $item->ID;
-                    else $duplicate_items[] = (int) $item->ID;
+                $is_projects_parent = ($item->type === 'taxonomy' && $item->object === 'category' && $category_id && absint($item->object_id) === $category_id);
+                if (in_array(sanitize_title((string) $item->title), array('proekty','proekti','projects'), true)) $is_projects_parent = true;
+                if ($is_projects_parent && !$parent_id) $parent_id = absint($item->ID);
+                $object_id = absint($item->object_id);
+                $item_project_id = absint(get_post_meta($object_id, '_uapm_project_id', true));
+                $same_project = ($item_project_id === $project_id) || ($item->type === 'post_type' && in_array($item->object, array('post','page'), true) && $object_id === $post_id);
+                $custom_query = array();
+                $custom_query_string = (string) parse_url((string) $item->url, PHP_URL_QUERY);
+                if ($custom_query_string !== '') parse_str($custom_query_string, $custom_query);
+                $custom_url_id = absint($custom_query['page_id'] ?? $custom_query['p'] ?? 0);
+                $same_custom_url = ($item->type === 'custom' && (
+                    untrailingslashit((string) $item->url) === untrailingslashit(get_permalink($post_id))
+                    || $custom_url_id === $post_id
+                    || (function_exists('url_to_postid') && url_to_postid((string) $item->url) === $post_id)
+                ));
+                if (($same_project && $item->type === 'post_type' && $item->object === 'post') || $same_custom_url) {
+                    if (!$existing_item) $existing_item = absint($item->ID);
+                    else $duplicates[] = absint($item->ID);
+                } elseif ($same_project && $item->type === 'post_type' && $item->object === 'page') {
+                    $duplicates[] = absint($item->ID);
                 }
             }
-            foreach ($duplicate_items as $duplicate_id) wp_delete_post($duplicate_id, true);
+            foreach ($duplicates as $duplicate_id) wp_delete_post($duplicate_id, true);
+            if (!$parent_id && $category_id) {
+                $parent_id = absint(wp_update_nav_menu_item($menu->term_id, 0, array(
+                    'menu-item-title' => 'Проекти',
+                    'menu-item-object' => 'category',
+                    'menu-item-object-id' => $category_id,
+                    'menu-item-type' => 'taxonomy',
+                    'menu-item-status' => 'publish',
+                )));
+            }
             if (!$parent_id) continue;
-            $args = array(
+            wp_update_nav_menu_item($menu->term_id, $existing_item, array(
                 'menu-item-title' => sanitize_text_field($project->name),
-                'menu-item-object' => 'page',
-                'menu-item-object-id' => $product_page_id,
+                'menu-item-object' => 'post',
+                'menu-item-object-id' => $post_id,
                 'menu-item-type' => 'post_type',
                 'menu-item-status' => 'publish',
                 'menu-item-parent-id' => $parent_id,
-            );
-            wp_update_nav_menu_item($menu->term_id, $existing_item, $args);
+            ));
         }
     }
 
@@ -446,8 +413,8 @@ final class UAPM_Project_Automation {
             $items = wp_get_nav_menu_items($menu->term_id);
             foreach ((array) $items as $item) {
                 $item_project_id = absint(get_post_meta((int) $item->object_id, '_uapm_project_id', true));
-                $is_product_link = ($product_page_id && $item->type === 'post_type' && $item->object === 'page' && (int) $item->object_id === (int) $product_page_id)
-                    || ($project_id && $item->type === 'post_type' && $item->object === 'page' && $item_project_id === $project_id);
+                $is_product_link = ($product_page_id && $item->type === 'post_type' && in_array($item->object, array('page','post'), true) && (int) $item->object_id === (int) $product_page_id)
+                    || ($project_id && $item->type === 'post_type' && in_array($item->object, array('page','post'), true) && $item_project_id === $project_id);
                 $is_legacy_draft_link = $item->type === 'post_type' && $item->object === 'post'
                     && (($post_id && (int) $item->object_id === (int) $post_id) || ($project_id && $item_project_id === $project_id));
                 if ($is_product_link || $is_legacy_draft_link) wp_delete_post((int) $item->ID, true);
@@ -456,7 +423,7 @@ final class UAPM_Project_Automation {
     }
 
     public static function handle_product_page_status_change($new_status, $old_status, $post) {
-        if (!$post || $post->post_type !== 'page') return;
+        if (!$post || !in_array($post->post_type, array('page','post'), true)) return;
         $project_id = absint(get_post_meta($post->ID, '_uapm_project_id', true));
         if (!$project_id) return;
         if ($new_status !== 'publish') {

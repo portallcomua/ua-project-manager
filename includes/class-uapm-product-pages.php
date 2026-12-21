@@ -1,6 +1,6 @@
 <?php
 /**
- * Automatically creates a draft product page from a WordPress project's GitHub repository.
+ * Creates and synchronizes product posts from WordPress project data and GitHub releases.
  *
  * @package UA_Project_Manager
  */
@@ -10,12 +10,21 @@ if (!defined('ABSPATH')) {
 
 final class UAPM_Product_Pages {
 
+    private static $defer_product_rewrite_flush = false;
+
     public static function init() {
+        add_action('init', array(__CLASS__, 'register_project_post_rewrite_rules'), 20);
+        add_filter('post_link', array(__CLASS__, 'filter_project_post_permalink'), 10, 2);
+        add_filter('post_type_link', array(__CLASS__, 'filter_project_post_permalink'), 10, 2);
+        add_action('transition_post_status', array(__CLASS__, 'handle_product_post_status_change'), 10, 3);
+        add_action('template_redirect', array(__CLASS__, 'redirect_legacy_product_page_url'), 1);
         add_action('admin_post_uapm_generate_product_page', array(__CLASS__, 'handle_generate'));
         add_action('admin_post_uapm_save_project_download_urls', array(__CLASS__, 'handle_save_download_urls'));
         add_action('admin_post_uapm_upload_project_screenshots', array(__CLASS__, 'handle_upload_project_screenshots'));
         add_action('admin_init', array(__CLASS__, 'schedule_missing_pages_migration'), 30);
         add_action('uapm_generate_missing_product_pages', array(__CLASS__, 'process_missing_pages_migration'));
+        add_action('admin_init', array(__CLASS__, 'schedule_project_posts_migration'), 32);
+        add_action('uapm_sync_project_posts_v1530', array(__CLASS__, 'process_project_posts_migration'));
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
         add_shortcode('uapm_project_screenshots', array(__CLASS__, 'render_screenshots_shortcode'));
         add_shortcode('uapm_project_field', array(__CLASS__, 'render_project_field_shortcode'));
@@ -23,11 +32,78 @@ final class UAPM_Product_Pages {
         add_action('wp_ajax_uapm_save_product_description', array(__CLASS__, 'save_description'));
     }
 
+
+    /**
+     * Give each published UAPM product post a root-level /slug/ route,
+     * independently of the site's global permalink structure.
+     */
+    public static function register_project_post_rewrite_rules() {
+        $ids = get_posts(array(
+            'post_type' => 'post',
+            'post_status' => 'publish',
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'no_found_rows' => true,
+        ));
+        $reserved = array('wp-admin','wp-json','feed','comments','category','tag','author','page','search','embed','trackback');
+        foreach ((array) $ids as $id) {
+            $slug = sanitize_title((string) get_post_field('post_name', $id));
+            if ($slug === '' || in_array($slug, $reserved, true)) continue;
+            $pattern = '^' . preg_quote($slug, '/') . '/?$';
+            $query = 'index.php?p=' . absint($id);
+            add_rewrite_rule($pattern, $query, 'top');
+        }
+    }
+
+    public static function filter_project_post_permalink($permalink, $post) {
+        if ($post instanceof WP_Post && $post->post_type === 'post' && get_post_meta($post->ID, '_uapm_project_id', true)) {
+            $slug = sanitize_title((string) $post->post_name);
+            if ($slug !== '') return user_trailingslashit(home_url('/' . $slug), 'single');
+        }
+        return $permalink;
+    }
+
+    private static function flush_product_post_rewrite_rules_if_changed() {
+        if (self::$defer_product_rewrite_flush) return;
+        $ids = get_posts(array(
+            'post_type' => 'post',
+            'post_status' => 'publish',
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'no_found_rows' => true,
+        ));
+        $signature_parts = array();
+        foreach ((array) $ids as $id) $signature_parts[] = absint($id) . ':' . (string) get_post_field('post_name', $id);
+        sort($signature_parts);
+        $signature = md5(implode('|', $signature_parts));
+        if (get_option('uapm_project_post_rewrite_signature') === $signature) return;
+        self::register_project_post_rewrite_rules();
+        flush_rewrite_rules(true);
+        update_option('uapm_project_post_rewrite_signature', $signature, false);
+    }
+
+    public static function handle_product_post_status_change($new_status, $old_status, $post) {
+        if (!$post || $post->post_type !== 'post' || !get_post_meta($post->ID, '_uapm_project_id', true)) return;
+        self::flush_product_post_rewrite_rules_if_changed();
+    }
+
+    public static function redirect_legacy_product_page_url() {
+        if (!isset($_GET['page_id'])) return;
+        $post_id = absint(wp_unslash($_GET['page_id']));
+        $post = $post_id ? get_post($post_id) : null;
+        if (!$post || $post->post_type !== 'post' || $post->post_status !== 'publish' || !get_post_meta($post_id, '_uapm_project_id', true)) return;
+        $target = get_permalink($post_id);
+        if ($target && !is_wp_error($target)) {
+            wp_safe_redirect($target, 301);
+            exit;
+        }
+    }
+
     public static function on_project_saved($project_id, $data = array()) {
         $project = UAPM_Projects::get($project_id);
-        if (!$project || empty($project->github_repository)) {
-            return;
-        }
+        if (!$project) return;
         self::generate($project_id);
     }
 
@@ -304,24 +380,28 @@ final class UAPM_Product_Pages {
     }
 
     private static function cleanup_duplicate_generated_pages($project_id, $keep_page_id) {
-        $pages = get_posts(array(
-            'post_type' => 'page',
-            'post_status' => array('publish', 'draft', 'pending', 'private', 'trash'),
+        $records = get_posts(array(
+            'post_type' => array('page','post'),
+            'post_status' => array('publish','draft','pending','private','trash'),
             'posts_per_page' => -1,
             'fields' => 'ids',
             'meta_key' => '_uapm_project_id',
             'meta_value' => absint($project_id),
             'no_found_rows' => true,
         ));
-        foreach ((array) $pages as $duplicate_id) {
+        $snapshots = get_option('uapm_project_post_generated_snapshots', array());
+        $legacy_snapshot = isset($snapshots[$project_id]) ? (string) $snapshots[$project_id] : '';
+        foreach ((array) $records as $duplicate_id) {
             $duplicate_id = absint($duplicate_id);
             if (!$duplicate_id || $duplicate_id === absint($keep_page_id)) continue;
-            if (get_post_meta($duplicate_id, '_uapm_generated_by', true) !== 'ua-project-manager') continue;
+            $content = (string) get_post_field('post_content', $duplicate_id);
             $stored_hash = (string) get_post_meta($duplicate_id, '_uapm_generated_content_hash', true);
-            $current_hash = hash('sha256', (string) get_post_field('post_content', $duplicate_id));
-            if ($stored_hash !== '' && hash_equals($stored_hash, $current_hash)) {
-                wp_delete_post($duplicate_id, true);
-            }
+            $current_hash = hash('sha256', $content);
+            $uapm_generated = get_post_meta($duplicate_id, '_uapm_generated_by', true) === 'ua-project-manager'
+                && $stored_hash !== '' && hash_equals($stored_hash, $current_hash);
+            $legacy_generated = get_post_type($duplicate_id) === 'post'
+                && $legacy_snapshot !== '' && hash_equals($legacy_snapshot, $content);
+            if ($uapm_generated || $legacy_generated) wp_delete_post($duplicate_id, true);
         }
     }
 
@@ -347,188 +427,240 @@ final class UAPM_Product_Pages {
      * Append only missing UAPM/Pay Box shortcodes from the generated project template.
      * Existing page copy and layout are preserved.
      */
-    private static function append_missing_project_shortcodes($page_id, $generated_content) {
-        $page = get_post(absint($page_id));
-        if (!$page || $page->post_type !== 'page') return;
+    private static function append_missing_project_shortcodes($post_id, $generated_content) {
+        $post = get_post(absint($post_id));
+        if (!$post || !in_array($post->post_type, array('page','post'), true)) return;
         $required = array();
-        if (preg_match_all('/\\[(?:uapm_project_description|uapm_project_screenshots|uapm_project_field|upb_pay)\\b[^\\]]*\\]/', (string) $generated_content, $matches)) {
+        if (preg_match_all('/\[(?:uapm_project_description|uapm_project_screenshots|uapm_project_field|upb_pay)\b[^\]]*\]/', (string) $generated_content, $matches)) {
             $required = array_values(array_unique($matches[0]));
         }
         if (!$required) return;
-        $content = (string) $page->post_content;
+        $content = (string) $post->post_content;
         $missing = array();
         foreach ($required as $shortcode) {
-            if (strpos($content, $shortcode) === false) $missing[] = $shortcode;
+            $already_present = false;
+            if (preg_match('/^\[uapm_project_field\b/i', $shortcode) && preg_match('/\bfield=["\']([^"\']+)["\']/i', $shortcode, $field_match)) {
+                $field = preg_quote($field_match[1], '/');
+                $already_present = (bool) preg_match('/\[uapm_project_field\b[^\]]*\bfield=["\']' . $field . '["\'][^\]]*\]/i', $content);
+            } else {
+                $tag = preg_quote(strtok(substr($shortcode, 1), " \t]"), '/');
+                $already_present = (bool) preg_match('/\[' . $tag . '\b[^\]]*\]/i', $content);
+            }
+            if (!$already_present) $missing[] = $shortcode;
         }
         if (!$missing) return;
         $updated = rtrim($content) . "\n\n" . implode("\n\n", $missing);
-        wp_update_post(wp_slash(array('ID'=>absint($page_id),'post_content'=>$updated)));
+        wp_update_post(wp_slash(array('ID'=>absint($post_id),'post_content'=>$updated)));
+    }
+
+    private static function project_category_id() {
+        $term = get_term_by('slug', 'proekty', 'category');
+        if (!$term) $term = get_term_by('name', 'Проекти', 'category');
+        if (!$term) $term = get_term_by('name', 'Проєкти', 'category');
+        if (!$term) {
+            $created = wp_insert_term('Проекти', 'category', array('slug' => 'proekty'));
+            if (is_wp_error($created)) return 0;
+            return absint($created['term_id']);
+        }
+        return absint($term->term_id);
+    }
+
+    private static function build_modular_content($project) {
+        $id = absint($project->id);
+        $fields = array('logo','title','description','free_pro','price','free_download','freemius_button','privat_discount_cta','pro_download');
+        $content = array();
+        foreach ($fields as $field) $content[] = '[uapm_project_field id="' . $id . '" field="' . $field . '"]';
+        $content[] = '[uapm_project_screenshots id="' . $id . '"]';
+        $content[] = '[uapm_project_field id="' . $id . '" field="privat_discount_payment"]';
+        return implode("\n\n", $content);
+    }
+
+    private static function project_service($project) {
+        if (!class_exists('\\UAPM\\PayBox\\UPB_Services')) return null;
+        $map = get_option('uapm_paybox_project_map', array());
+        $service_id = is_array($map) && isset($map[(int) $project->id]) ? absint($map[(int) $project->id]) : 0;
+        $service = $service_id ? \UAPM\PayBox\UPB_Services::get($service_id) : null;
+        if ($service && (($service['service_type'] ?? 'license') !== 'license')) $service = null;
+        if (!$service) $service = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
+        if (!$service && !empty($project->project_key)) $service = \UAPM\PayBox\UPB_Services::by_slug($project->project_key);
+        return $service;
+    }
+
+    private static function project_price_data($project) {
+        $result = array('service'=>null,'pricing'=>array(),'original'=>0,'discounted'=>0,'currency'=>'UAH','original_label'=>'','discounted_label'=>'');
+        $service = self::project_service($project);
+        if (!$service || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) return $result;
+        $pricing = \UAPM\PayBox\UPB_Freemius::service_pricing($service);
+        $amount = !empty($pricing['uah_price']) ? (float) $pricing['uah_price'] : (float) ($pricing['usd_price'] ?? 0);
+        $currency = !empty($pricing['uah_price']) ? 'UAH' : (!empty($pricing['usd_price']) ? 'USD' : 'UAH');
+        if ($amount <= 0) {
+            $raw = (string) ($service['price'] ?? '');
+            $amount = (float) preg_replace('/[^0-9.]/', '', $raw);
+            if (preg_match('/(?:\$|USD)/i', $raw)) {
+                $currency = 'USD';
+                $rate = \UAPM\PayBox\UPB_Freemius::nbu_usd_rate();
+                if ($rate > 0) { $amount = ceil(($amount * $rate) / 10) * 10; $currency = 'UAH'; }
+            }
+        }
+        if ($amount > 0) {
+            $discounted = round($amount * 0.8, 'USD' === $currency ? 2 : 0);
+            $result['original'] = $amount;
+            $result['discounted'] = $discounted;
+            $result['currency'] = $currency;
+            $result['original_label'] = ('USD' === $currency ? '$' . number_format_i18n($amount, 2) : number_format_i18n($amount, 0) . ' грн');
+            $result['discounted_label'] = ('USD' === $currency ? '$' . number_format_i18n($discounted, 2) : number_format_i18n($discounted, 0) . ' грн');
+        }
+        $result['service'] = $service;
+        $result['pricing'] = $pricing;
+        return $result;
     }
 
     public static function generate($project_id) {
+        $project_id = absint($project_id);
         $project = UAPM_Projects::get($project_id);
-        if (!$project || empty($project->github_repository)) {
-            return new WP_Error('uapm_product_project', 'Для автоматичної сторінки потрібне коректне посилання на GitHub-репозиторій проєкту.');
+        if (!$project) return new WP_Error('uapm_product_project', 'Проєкт не знайдено.');
+        $canonical_slug = sanitize_title((string) ($project->slug ?: $project->project_key));
+        if ($canonical_slug === '') return new WP_Error('uapm_product_slug', 'У проєкту відсутній канонічний slug.');
+
+        $repository = '';
+        $release = array();
+        $repo_slug = $canonical_slug;
+        if (!empty($project->github_repository)) {
+            $normalized_repository = self::repository($project->github_repository);
+            if (!is_wp_error($normalized_repository)) {
+                $repository = $normalized_repository;
+                $parts = explode('/', $repository);
+                $repo_slug = sanitize_title(end($parts));
+                $release = self::release_data($repository);
+            }
         }
-        $repository = self::repository($project->github_repository);
-        if (is_wp_error($repository)) {
-            return $repository;
+        $free_download = (string) UAPM_Projects::get_meta($project_id, 'free_download_url', UAPM_Projects::get_meta($project_id, 'product_page_free_download', ''));
+        $pro_download = (string) UAPM_Projects::get_meta($project_id, 'pro_download_url', UAPM_Projects::get_meta($project_id, 'product_page_pro_download', ''));
+        $release_download_url = !empty($release['release_url']) ? $release['release_url'] : ($repository ? 'https://github.com/' . $repository . '/releases' : '');
+        if ($repository) {
+            list($auto_free, $auto_pro) = self::project_download_urls($project, $repository, $repo_slug, $release['assets'] ?? array());
+            $free_download = $free_download ?: $auto_free;
+            $pro_download = $pro_download ?: $auto_pro;
         }
-        $release = self::release_data($repository);
-        $repo_parts = explode('/', $repository);
-        $repo_slug = sanitize_title(end($repo_parts));
-        $canonical_slug = sanitize_title((string) $project->slug);
-        list($free_download, $pro_download) = self::project_download_urls($project, $repository, $repo_slug, $release['assets'] ?? array());
-        $release_download_url = !empty($release['release_url']) ? $release['release_url'] : 'https://github.com/' . $repository . '/releases';
-        $tracked_button_ids = array();
-        if (class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
-            $tracked_button_ids = \UAPM\ClickCounter\UACC_Embedded::sync_project_download_buttons(
-                $project_id,
-                $project->name,
-                $free_download ?: $release_download_url,
-                $pro_download
-            );
+        if ($repository && class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) {
+            \UAPM\ClickCounter\UACC_Embedded::sync_project_download_buttons($project_id, $project->name, $free_download ?: $release_download_url, $pro_download);
         }
-        $content = self::build_content($project, $repository, $release, $tracked_button_ids);
-        $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
-        $existing = $page_id ? get_post($page_id) : null;
+
+        $category_id = self::project_category_id();
+        if (!$category_id) return new WP_Error('uapm_project_category', 'Не вдалося знайти або створити категорію «Проекти».');
+        $content = self::build_modular_content($project);
+        $post_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
+        $existing = $post_id ? get_post($post_id) : null;
+        if (!$existing || !in_array($existing->post_type, array('post','page'), true)) { $existing = null; $post_id = 0; }
+
         if (!$existing) {
             $found = get_posts(array(
-                'post_type' => 'page',
-                'post_status' => array('draft', 'pending', 'private', 'publish'),
-                'numberposts' => 1,
+                'post_type' => array('post','page'),
+                'post_status' => array('draft','pending','private','publish'),
+                'posts_per_page' => 1,
+                'fields' => 'all',
                 'meta_key' => '_uapm_project_id',
-                'meta_value' => absint($project_id),
+                'meta_value' => $project_id,
+                'no_found_rows' => true,
             ));
-            $existing = $found ? $found[0] : null;
-            $page_id = $existing ? absint($existing->ID) : 0;
+            if ($found) { $existing = $found[0]; $post_id = absint($existing->ID); }
         }
-        // Reuse an existing page with the configured alias instead of creating a duplicate.
         if (!$existing) {
-            $alias = $canonical_slug;
-            $alias_page = $alias ? get_page_by_path($alias, OBJECT, 'page') : null;
-            if (!$alias_page && $alias) {
-                $matches = get_posts(array(
-                    'post_type' => 'page',
-                    'post_status' => array('draft', 'pending', 'private', 'publish'),
-                    'name' => $alias,
-                    'numberposts' => 1,
-                ));
-                $alias_page = $matches ? $matches[0] : null;
-            }
-            if ($alias_page) {
-                $owner_project = absint(get_post_meta($alias_page->ID, '_uapm_project_id', true));
-                if ($owner_project && $owner_project !== absint($project_id)) {
-                    return new WP_Error('uapm_product_alias_in_use', 'Наявний alias сторінки вже пов’язаний з іншим проєктом. Вкажіть для цього проєкту інший alias, щоб не створювати дублікат.');
-                }
-                $existing = $alias_page;
-                $page_id = absint($alias_page->ID);
+            $matches = get_posts(array(
+                'post_type' => array('post','page'),
+                'post_status' => array('draft','pending','private','publish'),
+                'name' => $canonical_slug,
+                'posts_per_page' => 1,
+                'no_found_rows' => true,
+            ));
+            if ($matches) {
+                $owner = absint(get_post_meta($matches[0]->ID, '_uapm_project_id', true));
+                if ($owner && $owner !== $project_id) return new WP_Error('uapm_product_alias_in_use', 'Канонічний slug уже належить іншому проєкту: ' . $canonical_slug);
+                $existing = $matches[0];
+                $post_id = absint($existing->ID);
             }
         }
-        if ($existing && $existing->post_status === 'publish') {
-            $stored_hash = (string) get_post_meta($page_id, '_uapm_generated_content_hash', true);
+        if ($existing) {
+            $owner = absint(get_post_meta($post_id, '_uapm_project_id', true));
+            if ($owner && $owner !== $project_id) return new WP_Error('uapm_product_post_owned', 'Запис уже пов’язаний з іншим проєктом; автоматичне об’єднання зупинено.');
+            if ($existing->post_type === 'page') {
+                $converted = wp_update_post(wp_slash(array('ID'=>$post_id,'post_type'=>'post','post_name'=>$canonical_slug,'post_category'=>array($category_id))), true);
+                if (is_wp_error($converted) || !$converted) return is_wp_error($converted) ? $converted : new WP_Error('uapm_convert_post', 'Не вдалося перетворити стару сторінку на запис.');
+                $existing = get_post($post_id);
+            }
+        }
+
+        $is_manual = false;
+        if ($existing) {
+            $stored_hash = (string) get_post_meta($post_id, '_uapm_generated_content_hash', true);
             $current_hash = hash('sha256', (string) $existing->post_content);
-            $published_page_is_manual = ($stored_hash === '' || !hash_equals($stored_hash, $current_hash));
-            if (!$published_page_is_manual) {
-                $updated_page = wp_update_post(wp_slash(array(
-                    'ID' => $page_id,
-                    'post_title' => sanitize_text_field($project->name),
-                    'post_name' => $canonical_slug,
-                    'post_content' => $content,
-                    'post_excerpt' => sanitize_textarea_field($project->description),
-                )), true);
-                if (is_wp_error($updated_page) || !$updated_page) {
-                    return is_wp_error($updated_page) ? $updated_page : new WP_Error('uapm_product_page_update', 'Не вдалося оновити автоматично створену сторінку продукту.');
-                }
-                update_post_meta($page_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $page_id)));
-            }
-            if ($published_page_is_manual) {
-                self::append_missing_project_shortcodes($page_id, $content);
-            }
-            // Also update the URL slug for manually edited pages linked to this project.
-            $current_page = get_post($page_id);
-            if ($current_page && $current_page->post_name !== $canonical_slug) {
-                wp_update_post(array('ID' => $page_id, 'post_name' => $canonical_slug));
-            }
-            UAPM_Projects::save_meta($project_id, 'product_page_slug', $canonical_slug);
-            UAPM_Projects::save_meta($project_id, 'product_page_id', $page_id);
-            self::cleanup_duplicate_generated_pages($project_id, $page_id);
-            UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($page_id));
-            self::sync_project_promo_banner($project_id);
-            if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
-            UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
-            UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
-            UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
-            UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
-            UAPM_Projects::save_meta($project_id, 'product_page_generated_at', current_time('mysql'));
-            if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
-            return $page_id;
-        }
-        $post_data = array(
-            'post_type' => 'page',
-            'post_status' => 'draft',
-            'post_title' => sanitize_text_field($project->name),
-            'post_name' => $canonical_slug,
-            'post_content' => $content,
-            'post_excerpt' => sanitize_textarea_field($project->description),
-        );
-        $preserve_manual_page = false;
-        if ($existing && $existing->post_status !== 'publish' && trim((string) $existing->post_content) !== '') {
-            $stored_hash = (string) get_post_meta($existing->ID, '_uapm_generated_content_hash', true);
-            $current_hash = hash('sha256', (string) $existing->post_content);
-            if ($stored_hash === '' || !hash_equals($stored_hash, $current_hash)) {
-                $preserve_manual_page = true;
+            $is_manual = (trim((string) $existing->post_content) !== '') && ($stored_hash === '' || !hash_equals($stored_hash, $current_hash));
+            if ($is_manual && $stored_hash === '') {
+                $snapshots = get_option('uapm_project_post_generated_snapshots', array());
+                if (isset($snapshots[$project_id]) && (string) $snapshots[$project_id] === (string) $existing->post_content) $is_manual = false;
             }
         }
-        if ($preserve_manual_page) {
-            // A human-edited draft is never replaced by regenerated markup.
-            $saved_id = $page_id;
-        } elseif ($page_id) {
-            $post_data['ID'] = $page_id;
-            $saved_id = wp_update_post($post_data, true);
+
+        $post_data = array('post_type'=>'post','post_title'=>sanitize_text_field($project->name),'post_name'=>$canonical_slug,'post_excerpt'=>sanitize_textarea_field($project->description),'post_category'=>array($category_id));
+        if ($existing) {
+            $categories = wp_get_post_categories($post_id);
+            if (!is_wp_error($categories)) $post_data['post_category'] = array_values(array_unique(array_merge(array_map('absint',(array)$categories),array($category_id))));
+            $post_data['ID'] = $post_id;
+            if (!$is_manual) $post_data['post_content'] = $content;
+            else {
+                $post_data['post_title'] = $existing->post_title ?: sanitize_text_field($project->name);
+                $post_data['post_excerpt'] = $existing->post_excerpt;
+            }
+            $saved_id = wp_update_post(wp_slash($post_data), true);
         } else {
-            $saved_id = wp_insert_post($post_data, true);
+            $post_data['post_status'] = 'draft';
+            $post_data['post_content'] = $content;
+            $saved_id = wp_insert_post(wp_slash($post_data), true);
         }
-        if (is_wp_error($saved_id) || !$saved_id) {
-            return is_wp_error($saved_id) ? $saved_id : new WP_Error('uapm_product_page_failed', 'Не вдалося створити сторінку продукту.');
+        if (is_wp_error($saved_id) || !$saved_id) return is_wp_error($saved_id) ? $saved_id : new WP_Error('uapm_product_post_failed', 'Не вдалося створити запис продукту.');
+        $saved_slug = (string) get_post_field('post_name', $saved_id);
+        if ($saved_slug !== $canonical_slug) {
+            return new WP_Error('uapm_product_slug_conflict', 'WordPress не зміг встановити канонічний slug "' . $canonical_slug . '". Поточний slug: "' . $saved_slug . '". Перевірте конфлікт записів або сторінок.');
         }
-        $current_page = get_post($saved_id);
-        if ($preserve_manual_page) {
-            self::append_missing_project_shortcodes($saved_id, $content);
-            $current_page = get_post($saved_id);
-        }
-        if ($current_page && $current_page->post_name !== $canonical_slug) {
-            wp_update_post(array('ID' => $saved_id, 'post_name' => $canonical_slug));
-        }
-        UAPM_Projects::save_meta($project_id, 'product_page_slug', $canonical_slug);
-        update_post_meta($saved_id, '_uapm_project_id', absint($project_id));
+
+        update_post_meta($saved_id, '_uapm_project_id', $project_id);
         update_post_meta($saved_id, '_uapm_generated_by', 'ua-project-manager');
-        if (!$preserve_manual_page) update_post_meta($saved_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $saved_id)));
+        if (!$is_manual || !$existing) update_post_meta($saved_id, '_uapm_generated_content_hash', hash('sha256', (string) get_post_field('post_content', $saved_id)));
+        if ($is_manual && get_post_meta($saved_id, '_uapm_modular_layout_version', true) !== '1.5.30') {
+            self::append_missing_project_shortcodes($saved_id, $content);
+            update_post_meta($saved_id, '_uapm_modular_layout_version', '1.5.30');
+        } elseif (!$is_manual || !$existing) {
+            update_post_meta($saved_id, '_uapm_modular_layout_version', '1.5.30');
+        }
+
+        UAPM_Projects::save_meta($project_id, 'product_page_slug', $canonical_slug);
         UAPM_Projects::save_meta($project_id, 'product_page_id', absint($saved_id));
-        self::cleanup_duplicate_generated_pages($project_id, absint($saved_id));
         UAPM_Projects::save_meta($project_id, 'product_page_url', get_permalink($saved_id));
-        self::sync_project_promo_banner($project_id);
         UAPM_Projects::save_meta($project_id, 'product_page_version', sanitize_text_field($release['version'] ?? $project->version));
         UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
         UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
         UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
         UAPM_Projects::save_meta($project_id, 'product_page_generated_at', current_time('mysql'));
-        if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates', 'save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
+        self::cleanup_duplicate_generated_pages($project_id, absint($saved_id));
+        self::sync_project_promo_banner($project_id);
+        self::publish_generated_page($project_id);
+        self::flush_product_post_rewrite_rules_if_changed();
+        if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
+        if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates','save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
         return absint($saved_id);
     }
 
     /**
-     * Publish only an untouched page generated by UAPM after its AI description is ready.
-     * Human-edited drafts are deliberately left unchanged and unpublished.
+     * Publish an untouched generated product post; preserve the status of human-edited drafts.
      */
     public static function publish_generated_page($project_id) {
         $project_id = absint($project_id);
         $page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
-        if (!$project_id || !$page_id || trim((string) UAPM_Projects::get_meta($project_id, 'product_description', '')) === '') {
+        if (!$project_id || !$page_id) {
             return 0;
         }
         $page = get_post($page_id);
-        if (!$page || $page->post_type !== 'page') return 0;
+        if (!$page || $page->post_type !== 'post') return 0;
         if ($page->post_status === 'publish') return $page_id;
         if (!in_array($page->post_status, array('draft', 'pending'), true)) return 0;
         if (get_post_meta($page_id, '_uapm_generated_by', true) !== 'ua-project-manager') return 0;
@@ -713,8 +845,30 @@ final class UAPM_Product_Pages {
         return ob_get_clean();
     }
 
+    private static function render_plan_data_items($data) {
+        if (is_string($data)) {
+            $decoded = json_decode($data, true);
+            if (is_array($decoded)) $data = $decoded;
+            else return $data !== '' ? '<li>' . esc_html($data) . '</li>' : '';
+        }
+        if (!is_array($data) || !$data) return '';
+        $html = '';
+        foreach ($data as $key => $value) {
+            $label = is_string($key) && !is_numeric($key) ? sanitize_text_field($key) : '';
+            if (is_array($value)) {
+                $nested = self::render_plan_data_items($value);
+                if ($nested !== '') $html .= '<li>' . ($label !== '' ? '<strong>' . esc_html($label) . '</strong>' : '') . '<ul>' . $nested . '</ul></li>';
+            } elseif (is_bool($value)) {
+                if ($value) $html .= '<li>' . esc_html($label !== '' ? $label : 'Так') . '</li>';
+            } elseif ($value !== null && (string) $value !== '') {
+                $html .= '<li>' . ($label !== '' ? '<strong>' . esc_html($label) . ':</strong> ' : '') . esc_html((string) $value) . '</li>';
+            }
+        }
+        return $html;
+    }
+
     public static function render_project_field_shortcode($atts) {
-        $atts = shortcode_atts(array('id' => 0, 'field' => ''), $atts, 'uapm_project_field');
+        $atts = shortcode_atts(array('id'=>0,'field'=>''), $atts, 'uapm_project_field');
         $project_id = absint($atts['id']);
         $field = sanitize_key($atts['field']);
         $project = class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
@@ -725,10 +879,40 @@ final class UAPM_Product_Pages {
             case 'title':
                 return '<h1>' . esc_html($project->name) . '</h1>';
             case 'logo':
-                return $logo ? '<img src="' . $logo . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:150px;height:auto">' : '';
+                return $logo ? '<p class="uapm-project-logo-wrap"><img src="' . esc_url($logo) . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:150px;height:auto"></p>' : '';
             case 'short':
                 $value = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
                 return $value ? '<p>' . esc_html($value) . '</p>' : '';
+            case 'description':
+                $description = (string) UAPM_Projects::get_meta($project_id, 'product_description', '');
+                if ($description !== '') return '<div class="uapm-product-long-description">' . do_shortcode(wp_kses_post($description)) . '</div>';
+                $description = (string) $project->description;
+                return $description !== '' ? '<div class="uapm-product-long-description">' . wpautop(esc_html($description)) . '</div>' : '';
+            case 'free_pro':
+                $plans = class_exists('UAPM_Projects') ? UAPM_Projects::get_plans($project_id, true) : array();
+                $html = '<section class="uapm-free-pro-conditions">';
+                $rendered = false;
+                foreach ((array) $plans as $plan) {
+                    $type = sanitize_key((string) ($plan->plan_type ?? ''));
+                    if (!in_array($type, array('free','pro'), true)) continue;
+                    $rendered = true;
+                    $html .= '<div class="uapm-product-plan uapm-product-plan--' . esc_attr($type) . '"><h2>' . esc_html(strtoupper($type)) . '</h2>';
+                    if (!empty($plan->name)) $html .= '<h3>' . esc_html($plan->name) . '</h3>';
+                    if (!empty($plan->description)) $html .= wpautop(esc_html($plan->description));
+                    $features = self::render_plan_data_items(json_decode((string) ($plan->features ?? ''), true));
+                    $limits = self::render_plan_data_items(json_decode((string) ($plan->limits_data ?? ''), true));
+                    if ($features !== '') $html .= '<h4>Можливості</h4><ul>' . $features . '</ul>';
+                    if ($limits !== '') $html .= '<h4>Умови та обмеження</h4><ul>' . $limits . '</ul>';
+                    $html .= '</div>';
+                }
+                if (!$rendered) {
+                    $free = (string) UAPM_Projects::get_meta($project_id, 'free_benefits', UAPM_Projects::get_meta($project_id, 'free_description', ''));
+                    $pro = (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', '');
+                    if ($free !== '') $html .= '<div class="uapm-product-plan uapm-product-plan--free"><h2>FREE</h2>' . wpautop(esc_html($free)) . '</div>';
+                    if ($pro !== '') $html .= '<div class="uapm-product-plan uapm-product-plan--pro"><h2>PRO</h2>' . wpautop(esc_html($pro)) . '</div>';
+                    $rendered = ($free !== '' || $pro !== '');
+                }
+                return $rendered ? $html . '</section>' : '';
             case 'pro_benefits':
                 $items = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
                 if (!$items) return '';
@@ -736,23 +920,41 @@ final class UAPM_Product_Pages {
                 foreach ($items as $item) $html .= '<li>' . esc_html(trim($item)) . '</li>';
                 return $html . '</ul>';
             case 'price':
-                if (!class_exists('\\UAPM\\PayBox\\UPB_Services') || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) return '';
-                $service = \UAPM\PayBox\UPB_Services::by_slug($project->slug);
-                if (!$service) return '';
-                $pricing = \UAPM\PayBox\UPB_Freemius::service_pricing($service);
-                if (empty($pricing['usd_price'])) return '';
-                $price = '$' . number_format_i18n((float) $pricing['usd_price'], 2);
-                if (!empty($pricing['uah_price'])) $price .= ' (≈ ' . number_format_i18n((float) $pricing['uah_price'], 0) . ' грн)';
-                return '<p><strong>' . esc_html(self::label('Ціна PRO:', 'PRO price:')) . '</strong> ' . esc_html($price) . '</p>';
+                $price_data = self::project_price_data($project);
+                return !empty($price_data['original_label']) ? '<p class="uapm-project-price"><strong>' . esc_html(self::label('Ціна PRO:', 'PRO price:')) . '</strong> ' . esc_html($price_data['original_label']) . '</p>' : '';
             case 'buy_button':
                 return do_shortcode('[upb_pay id="' . esc_attr($project->slug) . '" button="Придбати PRO"]');
+            case 'freemius_button':
+                $service = self::project_service($project);
+                if (!$service || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) return '';
+                $url = \UAPM\PayBox\UPB_Freemius::checkout_url($service);
+                if (!$url) return '';
+                $user = wp_get_current_user();
+                if ($user && is_email($user->user_email)) $url = add_query_arg(array('user_email'=>$user->user_email,'readonly_user'=>'true'), $url);
+                return '<p class="uapm-freemius-actions"><a class="button uapm-pay-freemius" href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer">Сплатити ПРО</a></p>';
+            case 'privat_discount_cta':
+                $price_data = self::project_price_data($project);
+                $service = $price_data['service'];
+                $privat_url = $service && !empty($service['privat_konvert_url']) ? $service['privat_konvert_url'] : (class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::get('privat_default_url') : '');
+                if (!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || !$privat_url || empty($price_data['original_label'])) return '';
+                return '<p class="uapm-privat-cta"><a class="button" href="#uapm-privat-payment-' . $project_id . '">Отримати ПРО зі знижкою 20%</a></p>';
+            case 'privat_discount_payment':
+                $price_data = self::project_price_data($project);
+                $service = $price_data['service'];
+                $privat_url = $service && !empty($service['privat_konvert_url']) ? $service['privat_konvert_url'] : (class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::get('privat_default_url') : '');
+                if (!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || !$privat_url || empty($price_data['original_label'])) return '';
+                $slug = sanitize_title($service['slug'] ?? $project->slug);
+                $payment = do_shortcode('[upb_pay id="' . esc_attr($slug) . '" button="Оплатити через Приват Конверт зі знижкою 20%" privat_only="1"]');
+                if (!$payment) return '';
+                return '<section class="uapm-privat-payment" id="uapm-privat-payment-' . $project_id . '"><h2>Оплата ПРО через Приват Конверт</h2><p>Стандартна ціна: <del>' . esc_html($price_data['original_label']) . '</del></p><p><strong>До сплати зі знижкою 20%: ' . esc_html($price_data['discounted_label']) . '</strong></p>' . $payment . '</section>';
             case 'free_download':
             case 'pro_download':
                 $meta = 'free_download' === $field ? 'product_page_free_download' : 'product_page_pro_download';
                 $url = (string) UAPM_Projects::get_meta($project_id, $meta, '');
                 if (!$url) return '';
-                $label = 'free_download' === $field ? self::label('Завантажити Free', 'Download Free') : self::label('Завантажити PRO', 'Download PRO');
-                return '<p><a href="' . esc_url($url) . '">' . esc_html($label) . '</a></p>';
+                $label = 'free_download' === $field ? 'Скачати' : 'Скачати PRO';
+                $class = 'free_download' === $field ? 'uapm-download-free' : 'uapm-download-pro';
+                return '<p class="uapm-download-actions"><a class="button ' . esc_attr($class) . '" href="' . esc_url($url) . '" target="_blank" rel="noopener noreferrer">' . esc_html($label) . '</a></p>';
             case 'contacts':
                 $html = '<div class="uapm-product-contacts"><h3>' . esc_html(self::label('Контакти', 'Contact')) . '</h3>';
                 if (!empty($contacts['public_contact_name'])) $html .= '<p>' . esc_html($contacts['public_contact_name']) . '</p>';
@@ -760,6 +962,8 @@ final class UAPM_Product_Pages {
                 if (!empty($contacts['public_contact_phone'])) $html .= '<p>' . esc_html($contacts['public_contact_phone']) . '</p>';
                 if (!empty($contacts['public_contact_url'])) $html .= '<p><a href="' . esc_url($contacts['public_contact_url']) . '">' . esc_html($contacts['public_contact_url']) . '</a></p>';
                 return $html . '</div>';
+            case 'version':
+                return '<p><strong>' . esc_html(self::label('Версія:', 'Version:')) . '</strong> ' . esc_html((string) UAPM_Projects::get_meta($project_id, 'product_page_version', $project->version)) . '</p>';
         }
         return '';
     }
@@ -827,6 +1031,77 @@ final class UAPM_Product_Pages {
         self::generate($project_id);
         wp_safe_redirect(add_query_arg(array('page' => 'uapm-projects', 'edit_project' => $project_id, 'download_urls_saved' => 1), admin_url('admin.php')));
         exit;
+    }
+
+    public static function schedule_project_posts_migration() {
+        if (!current_user_can('manage_options') || !class_exists('UAPM_Projects')) return;
+        if (get_option('uapm_project_posts_sync_1530') === 'completed') return;
+        if (!is_array(get_option('uapm_project_posts_migration_queue_1530', null))) {
+            $ids = array();
+            $total = UAPM_Projects::count();
+            for ($offset = 0; $offset < $total; $offset += 200) {
+                $projects = UAPM_Projects::get_all(array('limit'=>200,'offset'=>$offset,'orderby'=>'id','order'=>'ASC'));
+                if (!$projects) break;
+                foreach ($projects as $project) if (($project->status ?? 'active') !== 'archived') $ids[] = absint($project->id);
+            }
+            update_option('uapm_project_posts_migration_queue_1530', $ids, false);
+        }
+        if (!wp_next_scheduled('uapm_sync_project_posts_v1530')) {
+            update_option('uapm_project_posts_sync_1530', 'running', false);
+            wp_schedule_single_event(time() + 8, 'uapm_sync_project_posts_v1530');
+        }
+    }
+
+    public static function process_project_posts_migration() {
+        $queue = get_option('uapm_project_posts_migration_queue_1530', array());
+        if (!is_array($queue) || !$queue) {
+            update_option('uapm_project_posts_sync_1530', 'completed', false);
+            delete_option('uapm_project_posts_migration_queue_1530');
+            return;
+        }
+        $project_id = absint(array_shift($queue));
+        $project = UAPM_Projects::get($project_id);
+        if ($project && ($project->status ?? 'active') !== 'archived') {
+            global $wpdb;
+            $canonical_slug = sanitize_title((string) ($project->slug ?: $project->project_key));
+            if ($canonical_slug !== '' && ((string) $project->slug !== $canonical_slug || (string) $project->project_key !== $canonical_slug)) {
+                $wpdb->update(
+                    $wpdb->prefix . 'uapm_projects',
+                    array('slug'=>$canonical_slug,'project_key'=>$canonical_slug,'updated_at'=>current_time('mysql')),
+                    array('id'=>$project_id),
+                    array('%s','%s','%s'),
+                    array('%d')
+                );
+            }
+            $paybox_service_id = 0;
+            if (function_exists('UAPM\\PayBox\\sync_project_to_paybox')) $paybox_service_id = \UAPM\PayBox\sync_project_to_paybox($project_id);
+            $paybox_warning = (string) get_option('uapm_paybox_project_sync_warning_' . $project_id, '');
+            self::$defer_product_rewrite_flush = true;
+            $result = self::generate($project_id);
+            self::$defer_product_rewrite_flush = false;
+            if (is_wp_error($result)) UAPM_Projects::save_meta($project_id, 'product_page_generation_status', $result->get_error_message());
+            else {
+                self::publish_generated_page($project_id);
+                if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
+                $sync_status = 'Запис продукту синхронізовано: ' . current_time('mysql');
+                if ($paybox_warning !== '') $sync_status .= ' | Pay Box: ' . $paybox_warning;
+                elseif (!$paybox_service_id) $sync_status .= ' | Увага: сервіс Pay Box не синхронізовано.';
+                UAPM_Projects::save_meta($project_id, 'product_page_generation_status', $sync_status);
+            }
+        }
+        update_option('uapm_project_posts_migration_queue_1530', $queue, false);
+        if ($queue) wp_schedule_single_event(time() + 8, 'uapm_sync_project_posts_v1530');
+        else {
+            self::register_project_post_rewrite_rules();
+            flush_rewrite_rules(true);
+            $published_ids = get_posts(array('post_type'=>'post','post_status'=>'publish','posts_per_page'=>-1,'fields'=>'ids','meta_key'=>'_uapm_project_id','no_found_rows'=>true));
+            $signature_parts = array();
+            foreach ((array) $published_ids as $published_id) $signature_parts[] = absint($published_id) . ':' . (string) get_post_field('post_name', $published_id);
+            sort($signature_parts);
+            update_option('uapm_project_post_rewrite_signature', md5(implode('|', $signature_parts)), false);
+            update_option('uapm_project_posts_sync_1530', 'completed', false);
+            delete_option('uapm_project_posts_migration_queue_1530');
+        }
     }
 
     public static function schedule_missing_pages_migration() {
@@ -964,11 +1239,11 @@ final class UAPM_Product_Pages {
         $tracked_buttons = class_exists('\\UAPM\\ClickCounter\\UACC_Embedded') ? \UAPM\ClickCounter\UACC_Embedded::get_project_buttons($project_id) : array();
         wp_enqueue_media();
         echo '<div class="uapm-form" style="margin-top:16px">';
-        echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
+        echo '<h2>🌐 ' . esc_html(self::label('Запис продукту', 'Automatic product page')) . '</h2>';
         if ($logo_url) echo '<p><img src="' . esc_url($logo_url) . '" alt="' . esc_attr($project->name) . '" style="width:96px;height:96px;object-fit:contain;border:1px solid #dcdcde;border-radius:12px;padding:6px;background:#fff"> <a href="' . esc_url($logo_url) . '" target="_blank" rel="noopener noreferrer">Логотип у GitHub</a></p>';
         if ($asset_status) echo '<p class="description">' . esc_html($asset_status) . '</p>';
         if ($page_status) echo '<p class="description">' . esc_html($page_status) . '</p>';
-        echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки продукту з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
+        echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює або оновлює запис у категорії «Проекти» з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
         echo '<p>' . esc_html(self::label('Кнопок завантаження Click Counter створено: ', 'Tracked download buttons created: ')) . count($tracked_buttons) . '</p>';
         echo '<p>' . esc_html(self::label('Скріншотів у GitHub: ', 'GitHub screenshots: ')) . absint($screenshot_count) . '</p>';
         if ($screenshot_status) echo '<p class="description">' . esc_html($screenshot_status) . '</p>';
@@ -985,9 +1260,9 @@ final class UAPM_Product_Pages {
         echo '<p class="description">Вибирай реальні скриншоти інтерфейсу продукту. Вони будуть збережені в marketing-assets/screenshots/ у цьому репозиторії.</p>';
         echo '</form>';
         if ($page_id && $page_url) {
-            echo '<p><strong>' . esc_html(self::label('Сторінку створено', 'Page created')) . '</strong>';
+            echo '<p><strong>' . esc_html(self::label('Запис продукту готовий', 'Page created')) . '</strong>';
             if ($version) echo ' · ' . esc_html($version);
-            echo ' · <a href="' . esc_url($edit_url) . '">' . esc_html(self::label('Редагувати чернетку', 'Edit draft')) . '</a>';
+            echo ' · <a href="' . esc_url($edit_url) . '">' . esc_html(self::label('Редагувати запис', 'Edit draft')) . '</a>';
             echo ' · <a href="' . esc_url($page_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Переглянути', 'Preview')) . '</a></p>';
             if ($free_download) echo '<p><a href="' . esc_url($free_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Постійне посилання Free ZIP', 'Permanent Free ZIP link')) . '</a>';
             if ($pro_download) echo ' <a class="button" href="' . esc_url($pro_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Скачати PRO', 'Download PRO')) . '</a>';
@@ -1007,7 +1282,7 @@ final class UAPM_Product_Pages {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="uapm_generate_product_page"><input type="hidden" name="project_id" value="' . $project_id . '">';
         wp_nonce_field('uapm_generate_product_page_' . $project_id);
-        echo '<button type="submit" class="button button-secondary">' . esc_html(self::label('Створити / оновити чернетку зі свіжих даних GitHub', 'Create / refresh product page from GitHub')) . '</button>';
+        echo '<button type="submit" class="button button-secondary">' . esc_html(self::label('Створити / оновити запис продукту', 'Create / refresh product page from GitHub')) . '</button>';
         echo '</form></div>';
     }
 
@@ -1015,4 +1290,3 @@ final class UAPM_Product_Pages {
         return (function_exists('get_user_locale') ? strpos(get_user_locale(), 'uk') === 0 : strpos(get_locale(), 'uk') === 0) ? $uk : $en;
     }
 }
-
