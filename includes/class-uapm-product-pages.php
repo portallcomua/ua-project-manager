@@ -769,6 +769,28 @@ final class UAPM_Product_Pages {
         return ob_get_clean();
     }
 
+    private static function render_plan_data_items($data) {
+        if (is_string($data)) {
+            $decoded = json_decode($data, true);
+            if (is_array($decoded)) $data = $decoded;
+            else return $data !== '' ? '<li>' . esc_html($data) . '</li>' : '';
+        }
+        if (!is_array($data) || !$data) return '';
+        $html = '';
+        foreach ($data as $key => $value) {
+            $label = is_string($key) && !is_numeric($key) ? sanitize_text_field($key) : '';
+            if (is_array($value)) {
+                $nested = self::render_plan_data_items($value);
+                if ($nested !== '') $html .= '<li>' . ($label !== '' ? '<strong>' . esc_html($label) . '</strong>' : '') . '<ul>' . $nested . '</ul></li>';
+            } elseif (is_bool($value)) {
+                if ($value) $html .= '<li>' . esc_html($label !== '' ? $label : 'Так') . '</li>';
+            } elseif ($value !== null && (string) $value !== '') {
+                $html .= '<li>' . ($label !== '' ? '<strong>' . esc_html($label) . ':</strong> ' : '') . esc_html((string) $value) . '</li>';
+            }
+        }
+        return $html;
+    }
+
     public static function render_project_field_shortcode($atts) {
         $atts = shortcode_atts(array('id'=>0,'field'=>''), $atts, 'uapm_project_field');
         $project_id = absint($atts['id']);
@@ -791,13 +813,30 @@ final class UAPM_Product_Pages {
                 $description = (string) $project->description;
                 return $description !== '' ? '<div class="uapm-product-long-description">' . wpautop(esc_html($description)) . '</div>' : '';
             case 'free_pro':
-                $free = (string) UAPM_Projects::get_meta($project_id, 'free_benefits', UAPM_Projects::get_meta($project_id, 'free_description', ''));
-                $pro = (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', '');
-                if ($free === '' && $pro === '') return '';
+                $plans = class_exists('UAPM_Projects') ? UAPM_Projects::get_plans($project_id, true) : array();
                 $html = '<section class="uapm-free-pro-conditions">';
-                if ($free !== '') $html .= '<h2>FREE</h2><div>' . wpautop(esc_html($free)) . '</div>';
-                if ($pro !== '') $html .= '<h2>PRO</h2><div>' . wpautop(esc_html($pro)) . '</div>';
-                return $html . '</section>';
+                $rendered = false;
+                foreach ((array) $plans as $plan) {
+                    $type = sanitize_key((string) ($plan->plan_type ?? ''));
+                    if (!in_array($type, array('free','pro'), true)) continue;
+                    $rendered = true;
+                    $html .= '<div class="uapm-product-plan uapm-product-plan--' . esc_attr($type) . '"><h2>' . esc_html(strtoupper($type)) . '</h2>';
+                    if (!empty($plan->name)) $html .= '<h3>' . esc_html($plan->name) . '</h3>';
+                    if (!empty($plan->description)) $html .= wpautop(esc_html($plan->description));
+                    $features = self::render_plan_data_items(json_decode((string) ($plan->features ?? ''), true));
+                    $limits = self::render_plan_data_items(json_decode((string) ($plan->limits_data ?? ''), true));
+                    if ($features !== '') $html .= '<h4>Можливості</h4><ul>' . $features . '</ul>';
+                    if ($limits !== '') $html .= '<h4>Умови та обмеження</h4><ul>' . $limits . '</ul>';
+                    $html .= '</div>';
+                }
+                if (!$rendered) {
+                    $free = (string) UAPM_Projects::get_meta($project_id, 'free_benefits', UAPM_Projects::get_meta($project_id, 'free_description', ''));
+                    $pro = (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', '');
+                    if ($free !== '') $html .= '<div class="uapm-product-plan uapm-product-plan--free"><h2>FREE</h2>' . wpautop(esc_html($free)) . '</div>';
+                    if ($pro !== '') $html .= '<div class="uapm-product-plan uapm-product-plan--pro"><h2>PRO</h2>' . wpautop(esc_html($pro)) . '</div>';
+                    $rendered = ($free !== '' || $pro !== '');
+                }
+                return $rendered ? $html . '</section>' : '';
             case 'pro_benefits':
                 $items = preg_split('/\r\n|\r|\n/', (string) UAPM_Projects::get_meta($project_id, 'pro_benefits', ''), -1, PREG_SPLIT_NO_EMPTY);
                 if (!$items) return '';
