@@ -1065,8 +1065,14 @@ final class UAPM_Product_Pages {
         if ($project && ($project->status ?? 'active') !== 'archived') {
             global $wpdb;
             $canonical_slug = sanitize_title((string) ($project->slug ?: $project->project_key));
-            if ($canonical_slug !== '' && (string) $project->project_key !== $canonical_slug) {
-                $wpdb->update($wpdb->prefix . 'uapm_projects', array('project_key'=>$canonical_slug,'updated_at'=>current_time('mysql')), array('id'=>$project_id), array('%s','%s'), array('%d'));
+            if ($canonical_slug !== '' && ((string) $project->slug !== $canonical_slug || (string) $project->project_key !== $canonical_slug)) {
+                $wpdb->update(
+                    $wpdb->prefix . 'uapm_projects',
+                    array('slug'=>$canonical_slug,'project_key'=>$canonical_slug,'updated_at'=>current_time('mysql')),
+                    array('id'=>$project_id),
+                    array('%s','%s','%s'),
+                    array('%d')
+                );
             }
             $paybox_service_id = 0;
             if (function_exists('UAPM\\PayBox\\sync_project_to_paybox')) $paybox_service_id = \UAPM\PayBox\sync_project_to_paybox($project_id);
