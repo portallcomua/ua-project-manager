@@ -661,6 +661,18 @@ final class UAPM_Product_Pages {
         }
         $page = get_post($page_id);
         if (!$page || $page->post_type !== 'post') return 0;
+        $project = UAPM_Projects::get($project_id);
+        if (!$project) return 0;
+
+        // Only active projects may have a published product post.
+        if (($project->status ?? '') !== 'active') {
+            if ($page->post_status !== 'draft') {
+                $updated = wp_update_post(array('ID' => $page_id, 'post_status' => 'draft'), true);
+                return is_wp_error($updated) ? $updated : absint($updated);
+            }
+            return $page_id;
+        }
+
         if ($page->post_status === 'publish') return $page_id;
         if (!in_array($page->post_status, array('draft', 'pending'), true)) return 0;
         if (get_post_meta($page_id, '_uapm_generated_by', true) !== 'ua-project-manager') return 0;
