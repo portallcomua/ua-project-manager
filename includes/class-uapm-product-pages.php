@@ -1234,11 +1234,11 @@ final class UAPM_Product_Pages {
         $tracked_buttons = class_exists('\\UAPM\\ClickCounter\\UACC_Embedded') ? \UAPM\ClickCounter\UACC_Embedded::get_project_buttons($project_id) : array();
         wp_enqueue_media();
         echo '<div class="uapm-form" style="margin-top:16px">';
-        echo '<h2>🌐 ' . esc_html(self::label('Автоматична сторінка продукту', 'Automatic product page')) . '</h2>';
+        echo '<h2>🌐 ' . esc_html(self::label('Запис продукту', 'Automatic product page')) . '</h2>';
         if ($logo_url) echo '<p><img src="' . esc_url($logo_url) . '" alt="' . esc_attr($project->name) . '" style="width:96px;height:96px;object-fit:contain;border:1px solid #dcdcde;border-radius:12px;padding:6px;background:#fff"> <a href="' . esc_url($logo_url) . '" target="_blank" rel="noopener noreferrer">Логотип у GitHub</a></p>';
         if ($asset_status) echo '<p class="description">' . esc_html($asset_status) . '</p>';
         if ($page_status) echo '<p class="description">' . esc_html($page_status) . '</p>';
-        echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює чернетку сторінки продукту з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
+        echo '<p>' . esc_html(self::label('Після збереження GitHub-посилання менеджер створює або оновлює запис у категорії «Проекти» з описом, логотипом, скриншотами та відповідними посиланнями на завантаження.', 'Saving the GitHub URL creates a draft product page with platform-specific download links and the latest release details.')) . '</p>';
         echo '<p>' . esc_html(self::label('Кнопок завантаження Click Counter створено: ', 'Tracked download buttons created: ')) . count($tracked_buttons) . '</p>';
         echo '<p>' . esc_html(self::label('Скріншотів у GitHub: ', 'GitHub screenshots: ')) . absint($screenshot_count) . '</p>';
         if ($screenshot_status) echo '<p class="description">' . esc_html($screenshot_status) . '</p>';
@@ -1255,9 +1255,9 @@ final class UAPM_Product_Pages {
         echo '<p class="description">Вибирай реальні скриншоти інтерфейсу продукту. Вони будуть збережені в marketing-assets/screenshots/ у цьому репозиторії.</p>';
         echo '</form>';
         if ($page_id && $page_url) {
-            echo '<p><strong>' . esc_html(self::label('Сторінку створено', 'Page created')) . '</strong>';
+            echo '<p><strong>' . esc_html(self::label('Запис продукту готовий', 'Page created')) . '</strong>';
             if ($version) echo ' · ' . esc_html($version);
-            echo ' · <a href="' . esc_url($edit_url) . '">' . esc_html(self::label('Редагувати чернетку', 'Edit draft')) . '</a>';
+            echo ' · <a href="' . esc_url($edit_url) . '">' . esc_html(self::label('Редагувати запис', 'Edit draft')) . '</a>';
             echo ' · <a href="' . esc_url($page_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Переглянути', 'Preview')) . '</a></p>';
             if ($free_download) echo '<p><a href="' . esc_url($free_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Постійне посилання Free ZIP', 'Permanent Free ZIP link')) . '</a>';
             if ($pro_download) echo ' <a class="button" href="' . esc_url($pro_download) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::label('Скачати PRO', 'Download PRO')) . '</a>';
@@ -1277,7 +1277,7 @@ final class UAPM_Product_Pages {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="uapm_generate_product_page"><input type="hidden" name="project_id" value="' . $project_id . '">';
         wp_nonce_field('uapm_generate_product_page_' . $project_id);
-        echo '<button type="submit" class="button button-secondary">' . esc_html(self::label('Створити / оновити чернетку зі свіжих даних GitHub', 'Create / refresh product page from GitHub')) . '</button>';
+        echo '<button type="submit" class="button button-secondary">' . esc_html(self::label('Створити / оновити запис продукту', 'Create / refresh product page from GitHub')) . '</button>';
         echo '</form></div>';
     }
 
