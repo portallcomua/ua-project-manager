@@ -952,13 +952,13 @@ final class UAPM_Product_Pages {
                 $price_data = self::project_price_data($project);
                 $service = $price_data['service'];
                 $privat_url = $service && !empty($service['privat_konvert_url']) ? $service['privat_konvert_url'] : (class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::get('privat_default_url') : '');
-                if (!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || !$privat_url || empty($price_data['original_label'])) return '';
+                if (!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || !$privat_url || !wp_http_validate_url($privat_url) || empty($price_data['original_label'])) return '';
                 return '<p class="uapm-privat-cta"><a class="button" href="#uapm-privat-payment-' . $project_id . '">Отримати ПРО зі знижкою 20%</a></p>';
             case 'privat_discount_payment':
                 $price_data = self::project_price_data($project);
                 $service = $price_data['service'];
                 $privat_url = $service && !empty($service['privat_konvert_url']) ? $service['privat_konvert_url'] : (class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::get('privat_default_url') : '');
-                if (!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || !$privat_url || empty($price_data['original_label'])) return '';
+                if (!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || !$privat_url || !wp_http_validate_url($privat_url) || empty($price_data['original_label'])) return '';
                 $slug = sanitize_title($service['slug'] ?? $project->slug);
                 $payment = do_shortcode('[upb_pay id="' . esc_attr($slug) . '" button="Оплатити через Приват Конверт зі знижкою 20%" privat_only="1"]');
                 if (!$payment) return '';
