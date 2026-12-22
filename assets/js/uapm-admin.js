@@ -50,7 +50,7 @@
         var panel = document.createElement('div');
         panel.className = 'notice notice-info uapm-alias-audit';
         panel.style.cssText = 'margin:12px 0 18px;padding:10px 14px;border-left-width:4px;';
-        panel.innerHTML = '<p style="margin:0 0 6px"><strong>Звірка системної назви та аліасів</strong></p><ul style="margin:0 0 0 18px"></ul><p class="description" style="margin:6px 0 0">Системний slug — головний. Сторінка та Pay Box синхронізуються після збереження; GitHub перевіряється без автоматичного перейменування репозиторію.</p>';
+        panel.innerHTML = '<p style="margin:0 0 6px"><strong>Звірка системної назви та аліасів</strong></p><ul style="margin:0 0 0 18px"></ul><p class="description" style="margin:6px 0 0">Системний slug — еталон. Якщо GitHub-поле порожнє, підставляється https://github.com/portallcomua/{slug}. Збережене посилання не перезаписується; перевірте, що репозиторій існує.</p>';
         var list = panel.querySelector('ul');
         var slugWrap = slug.closest('.uapm-field');
         if (slugWrap && slugWrap.parentNode) slugWrap.parentNode.insertBefore(panel, slugWrap.nextSibling);
