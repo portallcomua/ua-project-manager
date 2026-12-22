@@ -1,7 +1,7 @@
 = 1.5.40 =
 * Hide Privat Konvert-only Pay Box shortcodes unless the service is enabled, the Privat method is enabled, and a valid envelope URL is configured.
 * Keep standard Freemius checkout buttons available independently of Privat Konvert settings.
-* Apply the same availability rule to the generated 20% Privat discount payment block.
+* Apply the same availability rule to the generated 20% Privat discount payment block and reject invalid envelope URLs in the REST payment endpoint.
 
 = 1.5.39 =
 * Initialize the UAPM Buttons module so `[uapm_button id="..."]` shortcodes render instead of appearing as literal text.
