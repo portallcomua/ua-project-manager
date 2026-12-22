@@ -1,3 +1,7 @@
+= 1.5.39 =
+* Initialize the UAPM Buttons module so `[uapm_button id="..."]` shortcodes render instead of appearing as literal text.
+* Preserve the existing button registry, click tracking, Pay Box purchase flow, and GitHub Releases updater.
+
 = 1.5.36 =
 * Populate an empty GitHub repository field with https://github.com/portallcomua/{system-slug} instead of the misleading owner placeholder.
 * Preserve an existing saved repository URL and clarify the canonical owner in the project form.
