@@ -1,4 +1,7 @@
-= 1.5.35 =
+= 1.5.36 =
+* Populate an empty GitHub repository field with https://github.com/portallcomua/{system-slug} instead of the misleading owner placeholder.
+* Preserve an existing saved repository URL and clarify the canonical owner in the project form.
+* Preserve GitHub Releases updater compatibility.
 * Fix product page URL persistence: validate the URL before saving project changes, accept the site's www alias, and show a clear error instead of silently ignoring an invalid host.
 * Save the custom product-page slug and URL independently from the project slug, GitHub repository, and Pay Box alias.
 * Clarify the project editor so it no longer claims the product URL is forced from the project slug.
