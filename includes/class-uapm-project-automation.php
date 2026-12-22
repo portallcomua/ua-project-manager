@@ -494,11 +494,15 @@ final class UAPM_Project_Automation {
     }
 
     private static function sort_projects_submenu($menu_id, $parent_id) {
-        $items = wp_get_nav_menu_items(absint($menu_id));
+        $items = wp_get_nav_menu_items(absint($menu_id), array('orderby' => 'menu_order', 'order' => 'ASC'));
         if (!is_array($items)) return;
         $children = array();
+        $positions = array();
         foreach ($items as $item) {
-            if (absint($item->menu_item_parent) === absint($parent_id)) $children[] = $item;
+            if (absint($item->menu_item_parent) === absint($parent_id)) {
+                $children[] = $item;
+                $positions[] = absint($item->menu_order);
+            }
         }
         if (count($children) < 2) return;
         if (class_exists('Collator')) {
@@ -513,9 +517,11 @@ final class UAPM_Project_Automation {
                 return strnatcasecmp($left, $right);
             });
         }
-        $position = 1;
-        foreach ($children as $child) {
-            wp_update_post(array('ID' => absint($child->ID), 'menu_order' => $position++));
+        // Reuse only the existing child positions. Top-level menu order and other
+        // menu groups are therefore not shifted by sorting the Projects submenu.
+        sort($positions, SORT_NUMERIC);
+        foreach ($children as $index => $child) {
+            wp_update_post(array('ID' => absint($child->ID), 'menu_order' => $positions[$index]));
         }
     }
 
