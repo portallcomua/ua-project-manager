@@ -15,7 +15,7 @@ final class UAPM_Download_Link_Migration {
     public static function init() {
         add_action('admin_init', array(__CLASS__, 'schedule_migration'), 40);
         add_action(self::CRON_HOOK, array(__CLASS__, 'process_batch'));
-        add_filter('the_content', array(__CLASS__, 'append_github_download_buttons'), 30);
+        add_shortcode('uapm_download_buttons', array(__CLASS__, 'render_download_buttons'));
     }
 
     public static function schedule_migration() {
@@ -106,7 +106,7 @@ final class UAPM_Download_Link_Migration {
         if ($permanent !== '' && self::is_latest_release_asset($permanent)) {
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', $permanent);
         }
-        UAPM_Projects::save_meta($project_id, 'download_links_sync_status', 'Посилання GitHub перевірено: ' . current_time('mysql'));
+        self::insert_shortcode_into_product_posts($project_id);\n        UAPM_Projects::save_meta($project_id, 'download_links_sync_status', 'Посилання GitHub перевірено: ' . current_time('mysql'));
     }
 
     public static function process_batch() {
@@ -134,52 +134,54 @@ final class UAPM_Download_Link_Migration {
         }
     }
 
-    public static function append_github_download_buttons($content) {
-        if (is_admin() || !is_singular('post') || !is_main_query()) {
-            return $content;
+    private static function insert_shortcode_into_product_posts($project_id) {
+        $posts = get_posts(array(
+            'post_type' => 'any',
+            'post_status' => array('publish', 'draft', 'pending', 'private'),
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'meta_value' => absint($project_id),
+            'no_found_rows' => true,
+        ));
+        foreach ($posts as $post_id) {
+            $post = get_post($post_id);
+            if (!$post || strpos($post->post_content, '[uapm_download_buttons') !== false) {
+                continue;
+            }
+            wp_update_post(wp_slash(array(
+                'ID' => $post_id,
+                'post_content' => rtrim($post->post_content) . "\n\n[uapm_download_buttons]\n",
+            )));
         }
-        $post_id = get_the_ID();
-        $project_id = absint(get_post_meta($post_id, '_uapm_project_id', true));
-        if (!$project_id || strpos((string) $content, 'uapm-github-download-actions') !== false || strpos((string) $content, 'uapm-project-buttons') !== false || strpos((string) $content, 'uapm-download-free') !== false) {
-            return $content;
-        }
+    }
+
+    public static function render_download_buttons($atts = array()) {
+        if (!class_exists('UAPM_Projects')) return '';
+        $atts = shortcode_atts(array('project_id' => 0), $atts, 'uapm_download_buttons');
+        $project_id = absint($atts['project_id']);
+        if (!$project_id) $project_id = absint(get_post_meta(get_the_ID(), '_uapm_project_id', true));
+        if (!$project_id) return '';
 
         $project = UAPM_Projects::get($project_id);
-        if (!$project || empty($project->github_repository)) {
-            return $content;
-        }
+        if (!$project || empty($project->github_repository)) return '';
 
         $free = (string) UAPM_Projects::get_meta($project_id, 'permanent_download_url', '');
         if ($free === '') $free = (string) UAPM_Projects::get_meta($project_id, 'free_download_url', '');
         if ($free === '') $free = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
-
         $pro = (string) UAPM_Projects::get_meta($project_id, 'pro_download_url', '');
         if ($pro === '') $pro = (string) UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
 
         if ($free === '' && class_exists('UAPM_GitHub')) {
             $repo = UAPM_GitHub::normalize_repository($project->github_repository);
-            if (!is_wp_error($repo)) {
-                $free = 'https://github.com/' . $repo . '/releases/latest';
-            }
+            if (!is_wp_error($repo)) $free = 'https://github.com/' . $repo . '/releases/latest';
         }
-        if ($free === '' && !empty($project->github_repository)) {
-            $free = 'https://github.com/' . trim($project->github_repository, '/') . '/releases/latest';
-        }
-        if ($free === '') {
-            return $content;
-        }
+        if ($free === '') $free = 'https://github.com/' . trim($project->github_repository, '/') . '/releases/latest';
 
         $html = '<div class="uapm-github-download-actions">';
-        if (strpos((string) $content, esc_url($free)) === false) {
-            $label = strpos($free, '/releases/latest/download/') !== false ? 'Скачати з GitHub' : 'Завантаження на GitHub';
-            $html .= '<p><a class="button uapm-download-free" href="' . esc_url($free) . '" target="_blank" rel="noopener noreferrer">' . esc_html($label) . '</a></p>';
-        }
-        if ($pro !== '' && strpos((string) $content, esc_url($pro)) === false) {
-            $html .= '<p><a class="button uapm-download-pro" href="' . esc_url($pro) . '" target="_blank" rel="noopener noreferrer">Скачати PRO</a></p>';
-        }
-        $html .= '</div>';
-
-        return $content . $html;
+        $label = strpos($free, '/releases/latest/download/') !== false ? 'Скачати FREE з GitHub' : 'Переглянути останній реліз';
+        $html .= '<a class="button uapm-download-free" href="' . esc_url($free) . '" target="_blank" rel="noopener noreferrer">' . esc_html($label) . '</a>';
+        if ($pro !== '') $html .= ' <a class="button uapm-download-pro" href="' . esc_url($pro) . '" target="_blank" rel="noopener noreferrer">Скачати PRO</a>';
+        return $html . '</div>';
     }
-}
-
+}\n
