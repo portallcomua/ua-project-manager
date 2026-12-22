@@ -485,11 +485,8 @@ final class UAPM_Project_Automation {
                 'menu-item-status' => 'publish',
                 'menu-item-parent-id' => $parent_id,
             ));
-            // Alphabetize the submenu when a project first becomes active and is added.
-            // Later manual drag-and-drop ordering in Appearance > Menus is preserved.
-            if ($was_new_item && !is_wp_error($saved_item_id) && $saved_item_id) {
-                self::sort_projects_submenu($menu->term_id, $parent_id);
-            }
+            // New active projects are added without reordering existing items.
+            // This preserves any custom order saved in Appearance > Menus.
         }
     }
 
