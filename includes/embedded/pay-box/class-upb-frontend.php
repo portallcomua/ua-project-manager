@@ -40,6 +40,18 @@ class UPB_Frontend {
 		wp_enqueue_script( 'upb-frontend', UPB_URL . 'assets/js/frontend.js', array(), UPB_VERSION, true );
 	}
 
+	/**
+	 * Приват Конверт доступний лише коли метод увімкнений для послуги
+	 * та є коректне посилання послуги або глобальне посилання.
+	 */
+	private static function privat_is_ready( $svc ) {
+		if ( ! is_array( $svc ) || empty( $svc['enabled'] ) || empty( $svc['privat_konvert_enabled'] ) ) {
+			return false;
+		}
+		$url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
+		return '' !== $url && (bool) wp_http_validate_url( $url );
+	}
+
 	public static function shortcode( $atts ) {
 		$a = shortcode_atts( array(
 			'id'          => '',
@@ -50,6 +62,10 @@ class UPB_Frontend {
 		$id  = upb_service_id( $a['id'] );
 		$svc = $id ? UPB_Services::get( $id ) : null;
 		if ( ! $svc || empty( $svc['enabled'] ) ) {
+			return '';
+		}
+		$is_privat_only = in_array( strtolower( (string) $a['privat_only'] ), array( '1', 'true', 'yes', 'on' ), true );
+		if ( $is_privat_only && ! self::privat_is_ready( $svc ) ) {
 			return '';
 		}
 		self::require_assets();
