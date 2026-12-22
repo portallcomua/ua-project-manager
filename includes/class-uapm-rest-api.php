@@ -1619,29 +1619,42 @@ final class UAPM_REST_API {
     }
 
     private static function public_project_data($project) {
+        $project_id = absint($project->id);
+        $plans = array();
+        if (class_exists('UAPM_Projects') && method_exists('UAPM_Projects', 'get_plans')) {
+            foreach ((array) UAPM_Projects::get_plans($project_id, true) as $plan) {
+                $plans[] = array(
+                    'type' => sanitize_key((string) ($plan->plan_type ?? '')),
+                    'name' => sanitize_text_field((string) ($plan->name ?? '')),
+                    'description' => sanitize_textarea_field((string) ($plan->description ?? '')),
+                    'price' => (float) ($plan->price ?? 0),
+                    'currency' => strtoupper(sanitize_text_field((string) ($plan->currency ?? 'UAH'))),
+                    'features' => json_decode((string) ($plan->features ?? ''), true) ?: array(),
+                    'limits' => json_decode((string) ($plan->limits_data ?? ''), true) ?: array(),
+                );
+            }
+        }
+
+        $product_page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
+        $product_page_url = $product_page_id ? get_permalink($product_page_id) : '';
+
         return array(
-            'id' => absint($project->id),
+            'id' => $project_id,
             'name' => sanitize_text_field($project->name),
             'slug' => sanitize_title($project->slug),
-            'description' => isset($project->description)
-                ? sanitize_textarea_field($project->description)
-                : '',
-            'type' => isset($project->project_type)
-                ? sanitize_key($project->project_type)
-                : '',
-            'version' => isset($project->version)
-                ? sanitize_text_field($project->version)
-                : '',
+            'description' => isset($project->description) ? sanitize_textarea_field($project->description) : '',
+            'promo_short' => sanitize_textarea_field((string) UAPM_Projects::get_meta($project_id, 'promo_short', '')),
+            'product_description' => wp_kses_post((string) UAPM_Projects::get_meta($project_id, 'product_description', '')),
+            'free_benefits' => sanitize_textarea_field((string) UAPM_Projects::get_meta($project_id, 'free_benefits', UAPM_Projects::get_meta($project_id, 'free_description', ''))),
+            'pro_benefits' => sanitize_textarea_field((string) UAPM_Projects::get_meta($project_id, 'pro_benefits', '')),
+            'plans' => $plans,
+            'product_page_url' => $product_page_url ? esc_url_raw($product_page_url) : '',
+            'type' => isset($project->project_type) ? sanitize_key($project->project_type) : '',
+            'version' => isset($project->version) ? sanitize_text_field($project->version) : '',
             'status' => sanitize_key($project->status),
-            'author' => isset($project->author)
-                ? sanitize_text_field($project->author)
-                : '',
-            'website' => isset($project->website_url)
-                ? esc_url_raw($project->website_url)
-                : '',
-            'documentation_url' => isset($project->documentation_url)
-                ? esc_url_raw($project->documentation_url)
-                : '',
+            'author' => isset($project->author) ? sanitize_text_field($project->author) : '',
+            'website' => isset($project->website_url) ? esc_url_raw($project->website_url) : '',
+            'documentation_url' => isset($project->documentation_url) ? esc_url_raw($project->documentation_url) : '',
         );
     }
 
