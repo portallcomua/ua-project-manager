@@ -74,6 +74,20 @@ final class UAPM_Download_Link_Migration {
             return;
         }
 
+        // Clear only legacy generated fallback URLs so the generator can resolve the real latest-release assets.
+        // Explicit values in the dedicated permanent/free/PRO fields are always preserved.
+        $manual_free = (string) UAPM_Projects::get_meta($project_id, 'permanent_download_url', '');
+        if ($manual_free === '') $manual_free = (string) UAPM_Projects::get_meta($project_id, 'free_download_url', '');
+        $legacy_free = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
+        if ($manual_free === '' && $legacy_free !== '' && !self::is_latest_release_asset($legacy_free)) {
+            UAPM_Projects::save_meta($project_id, 'product_page_free_download', '');
+        }
+        $manual_pro = (string) UAPM_Projects::get_meta($project_id, 'pro_download_url', '');
+        $legacy_pro = (string) UAPM_Projects::get_meta($project_id, 'product_page_pro_download', '');
+        if ($manual_pro === '' && $legacy_pro !== '' && !self::is_latest_release_asset($legacy_pro)) {
+            UAPM_Projects::save_meta($project_id, 'product_page_pro_download', '');
+        }
+
         $result = UAPM_Product_Pages::generate($project_id);
         if (is_wp_error($result)) {
             UAPM_Projects::save_meta($project_id, 'download_links_sync_status', $result->get_error_message());
