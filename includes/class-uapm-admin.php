@@ -1180,6 +1180,11 @@ JS;
         }
         $site_alias_mismatch = ($site_page_alias !== '' && $page_slug !== '' && $site_page_alias !== $page_slug);
         $repo_value = trim((string) $value('github_repository'));
+        // Default an empty GitHub field to this account's repository matching the canonical project slug.
+        // Existing saved repository URLs always take priority.
+        if ($repo_value === '' && $page_slug !== '') {
+            $repo_value = 'https://github.com/portallcomua/' . $page_slug;
+        }
         $repo_normalized = trim(preg_replace('#\\.git$#i', '', preg_replace('#^https?://github\\.com/#i', '', $repo_value)), '/');
         $repo_parts = preg_split('#/#', $repo_normalized);
         $repo_alias = $repo_parts ? sanitize_title(end($repo_parts)) : '';
@@ -1306,7 +1311,7 @@ JS;
         echo '</div>';
         echo '<div class="uapm-field"><label for="uapm-project-main-website">' . esc_html(self::t('Основний сайт проєкту (не сторінка продукту)', 'Main project website (not the product page)')) . '</label><input type="url" id="uapm-project-main-website" name="project[website_url]" class="large-text" style="width:100%" value="' . esc_attr($main_website_url) . '" placeholder="https://example.com"></div>';
         echo '<div class="uapm-field"><label for="uapm-project-demo-url">' . esc_html(self::t('Демо-сайт (необов’язково)', 'Demo site (optional)')) . '</label><input type="url" id="uapm-project-demo-url" name="project[demo_url]" class="large-text" style="width:100%" value="' . esc_attr($demo_url) . '" placeholder="https://demo.example.com"></div>';
-        echo '<div class="uapm-field"><label for="uapm-project-github">' . esc_html(self::t('GitHub репозиторій', 'GitHub repository')) . '</label><input type="text" id="uapm-project-github" name="project[github_repository]" class="large-text" style="width:100%;' . ($repo_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($repo_value) . '" placeholder="https://github.com/owner/' . esc_attr($page_slug) . '">';
+        echo '<div class="uapm-field"><label for="uapm-project-github">' . esc_html(self::t('GitHub репозиторій', 'GitHub repository')) . '</label><input type="text" id="uapm-project-github" name="project[github_repository]" class="large-text" style="width:100%;' . ($repo_alias_mismatch ? 'border:2px solid #d63638;box-shadow:0 0 0 1px #d63638;' : '') . '" value="' . esc_attr($repo_value) . '" placeholder="https://github.com/portallcomua/' . esc_attr($page_slug) . '">';
         if ($repo_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Назва репозиторію (' . esc_html($repo_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Перейменуйте репозиторій у GitHub або виправте посилання після перевірки сумісності.</p>';
         echo '<p class="description">' . esc_html(self::t('URL сторінки продукту можна змінювати незалежно від системної назви проєкту, GitHub-репозиторію та аліаса Pay Box. Після збереження сторінка буде синхронізована за цим URL.', 'The product page URL can be changed independently of the project slug, GitHub repository and Pay Box alias. The page will be synchronized to this URL after saving.')) . '</p></div>';
         self::field('project[wporg_url]', self::t('Посилання на WordPress.org', 'WordPress.org URL'), $wporg_url, 'url');
