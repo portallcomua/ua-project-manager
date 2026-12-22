@@ -519,7 +519,8 @@ final class UAPM_Product_Pages {
         $project_id = absint($project_id);
         $project = UAPM_Projects::get($project_id);
         if (!$project) return new WP_Error('uapm_product_project', 'Проєкт не знайдено.');
-        $canonical_slug = sanitize_title((string) ($project->slug ?: $project->project_key));
+        $saved_page_slug = (string) UAPM_Projects::get_meta($project_id, 'product_page_slug', '');
+        $canonical_slug = sanitize_title($saved_page_slug !== '' ? $saved_page_slug : (string) ($project->slug ?: $project->project_key));
         if ($canonical_slug === '') return new WP_Error('uapm_product_slug', 'У проєкту відсутній канонічний slug.');
 
         $repository = '';
