@@ -9,8 +9,8 @@ if (!defined('ABSPATH')) {
 }
 
 final class UAPM_Download_Link_Migration {
-    const MIGRATION_KEY = 'uapm_download_links_migration_1549';
-    const CRON_HOOK = 'uapm_download_links_migration_batch';
+    const MIGRATION_KEY = 'uapm_product_pages_standardized_1552';
+    const CRON_HOOK = 'uapm_product_pages_standardization_batch_1552';
 
     public static function init() {
         add_action('admin_init', array(__CLASS__, 'schedule_migration'), 40);
@@ -68,7 +68,6 @@ final class UAPM_Download_Link_Migration {
         $latest = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         self::save_missing_link($project_id, 'permanent_download_url', $latest);
         self::save_missing_link($project_id, 'free_download_url', $latest);
-        self::insert_shortcode_into_product_posts($project_id);
         UAPM_Projects::save_meta($project_id, 'download_links_sync_status', 'Посилання та сторінку продукту перевірено: ' . current_time('mysql'));
     }
 
