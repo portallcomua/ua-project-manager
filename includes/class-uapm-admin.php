@@ -1149,7 +1149,8 @@ JS;
         $promo_title_en = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'promo_title_en', '') : '';
         $page_slug = sanitize_title((string) $value('slug'));
         // Keep the product's own UAServer page separate from the project's main website/demo.
-        $site_page_url = $page_slug !== '' ? home_url('/' . $page_slug . '/') : ($project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '') : '');
+        $site_page_url = $project_id ? (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '') : '';
+        if ($site_page_url === '' && $page_slug !== '') $site_page_url = home_url('/' . $page_slug . '/');
         $main_website_url = (string) $value('website_url');
         // Older releases mirrored the product-page URL into website_url; do not show that duplicate as the main site.
         if ($site_page_url !== '' && untrailingslashit($main_website_url) === untrailingslashit($site_page_url)) {
@@ -1299,7 +1300,7 @@ JS;
         echo '</select></div>';
 
         echo '<div class="uapm-field"><label for="uapm-project-site-page-url">' . esc_html(self::t('Сторінка продукту на uaserver.pp.ua (URL)', 'Product page on uaserver.pp.ua (URL)')) . '</label>';
-        echo '<input type="url" id="uapm-project-site-page-url" data-page-alias="' . esc_attr($page_slug) . '" name="project[site_page_url]" class="large-text" style="width:100%;background:#f6f7f7" value="' . esc_attr($site_page_url) . '" readonly aria-readonly="true" placeholder="https://uaserver.pp.ua/project-alias/">';
+        echo '<input type="url" id="uapm-project-site-page-url" data-page-alias="' . esc_attr($page_slug) . '" name="project[site_page_url]" class="large-text" style="width:100%" value="' . esc_attr($site_page_url) . '" placeholder="https://uaserver.pp.ua/project-alias/">';
         if ($site_page_url) echo '<p class="uapm-generated-page-link"><a href="' . esc_url($site_page_url) . '" target="_blank" rel="noopener noreferrer">Відкрити сторінку продукту</a></p>';
         if ($site_alias_mismatch) echo '<p class="description" style="color:#b32d2e">Аліас сторінки (' . esc_html($site_page_alias) . ') не збігається із системною назвою (' . esc_html($page_slug) . '). Потрібна перевірка перед синхронізацією.</p>';
         echo '</div>';
