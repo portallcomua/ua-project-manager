@@ -1760,10 +1760,19 @@ JS;
                     );
 
                     echo '<a class="button button-small" href="' . esc_url($archive_url) . '" onclick="return confirm(' . esc_attr(wp_json_encode(self::t('Перемістити проєкт в архів?', 'Archive this project?'))) . ')">' . esc_html(self::t('В архів', 'Archive')) . '</a>';
-                } else {
-                    $purge_url = wp_nonce_url(add_query_arg(array('action' => 'uapm_permanently_delete_project', 'project_id' => (int) $project->id), admin_url('admin-post.php')), 'uapm_permanently_delete_project');
-                    echo '<a class="button button-small button-link-delete" href="' . esc_url($purge_url) . '" onclick="return confirm(' . esc_attr(wp_json_encode(self::t('Остаточно видалити проєкт і пов’язані матеріали? Цю дію неможливо скасувати.', 'Permanently delete this project and linked content? This cannot be undone.'))) . ')">' . esc_html(self::t('Видалити назавжди', 'Delete permanently')) . '</a>';
                 }
+
+                $purge_url = wp_nonce_url(
+                    add_query_arg(
+                        array(
+                            'action' => 'uapm_permanently_delete_project',
+                            'project_id' => (int) $project->id,
+                        ),
+                        admin_url('admin-post.php')
+                    ),
+                    'uapm_permanently_delete_project'
+                );
+                echo '<a class="button button-small button-link-delete" href="' . esc_url($purge_url) . '" onclick="return confirm(' . esc_attr(wp_json_encode(self::t('УВАГА! Остаточно видалити проєкт і пов’язані матеріали? Фінансова історія збережеться. Цю дію неможливо скасувати.', 'WARNING! Permanently delete this project and linked content? Financial history will be preserved. This cannot be undone.'))) . ')">' . esc_html(self::t('Видалити', 'Delete')) . '</a>';
 
                 echo '</div></td>';
             }
