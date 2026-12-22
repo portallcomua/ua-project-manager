@@ -1,3 +1,9 @@
+= 1.5.41 =
+* Fix Privat Konvert checkout initialization: print the modal and localized UPB data before footer JavaScript executes, so the purchase button opens its payment dialog.
+* Validate the envelope URL before exposing Privat checkout controls.
+* Remove the hard-coded «Оплата ПРО через Приват Конверт» heading from generated product pages; keep the price and payment action.
+* Preserve the GitHub Releases updater and existing payment request workflow.
+
 = 1.5.40 =
 * Hide Privat Konvert-only Pay Box shortcodes unless the service is enabled, the Privat method is enabled, and a valid envelope URL is configured.
 * Keep standard Freemius checkout buttons available independently of Privat Konvert settings.
