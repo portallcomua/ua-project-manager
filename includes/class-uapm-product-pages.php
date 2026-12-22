@@ -940,7 +940,9 @@ final class UAPM_Product_Pages {
                 $price_data = self::project_price_data($project);
                 return !empty($price_data['original_label']) ? '<p class="uapm-project-price"><strong>' . esc_html(self::label('Ціна PRO:', 'PRO price:')) . '</strong> ' . esc_html($price_data['original_label']) . '</p>' : '';
             case 'buy_button':
-                return do_shortcode('[upb_pay id="' . esc_attr($project->slug) . '" button="Придбати PRO"]');
+                $service = self::project_service($project);
+                if (!$service || empty($service['enabled']) || !function_exists('\\UAPM\\PayBox\\upb_service_id')) return '';
+                return do_shortcode('[upb_pay id="' . esc_attr($service['slug'] ?? $project->slug) . '" button="Придбати PRO"]');
             case 'freemius_button':
                 $service = self::project_service($project);
                 if (!$service || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) return '';
