@@ -40,9 +40,43 @@ class UAPM_Updater {
         add_action('load-plugins.php', array(__CLASS__, 'refresh_plugins_screen_update'), 1);
         add_action('load-update-core.php', array(__CLASS__, 'refresh_update_core_screen'), 1);
 
+        // Keep GitHub releases discoverable without requiring a manual "Check for updates".
+        add_filter('cron_schedules', array(__CLASS__, 'register_update_cron_schedule'));
+        add_action('init', array(__CLASS__, 'ensure_update_check_schedule'), 30);
+        add_action('uapm_github_update_check', array(__CLASS__, 'run_scheduled_update_check'));
+
         add_filter('plugin_row_meta', array(__CLASS__, 'add_plugin_row_links'), 10, 2);
         add_action('admin_post_uapm_check_update', array(__CLASS__, 'handle_manual_check'));
         add_action('admin_notices', array(__CLASS__, 'render_manual_check_notice'));
+    }
+
+    /**
+     * Register a lightweight 15-minute background update-check interval.
+     */
+    public static function register_update_cron_schedule($schedules) {
+        if (!isset($schedules['uapm_every_15_minutes'])) {
+            $schedules['uapm_every_15_minutes'] = array(
+                'interval' => 15 * MINUTE_IN_SECONDS,
+                'display' => 'Every 15 minutes (UA Project Manager)',
+            );
+        }
+        return $schedules;
+    }
+
+    /**
+     * Ensure the recurring check exists. WordPress Cron runs it on normal site traffic.
+     */
+    public static function ensure_update_check_schedule() {
+        if (!wp_next_scheduled('uapm_github_update_check')) {
+            wp_schedule_event(time() + 60, 'uapm_every_15_minutes', 'uapm_github_update_check');
+        }
+    }
+
+    /**
+     * Refresh the WordPress plugin update transient from the latest GitHub release.
+     */
+    public static function run_scheduled_update_check() {
+        self::sync_update_transient(false);
     }
 
     private static function find_plugin_file($plugins = null) {
