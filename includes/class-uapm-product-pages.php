@@ -401,7 +401,14 @@ final class UAPM_Product_Pages {
                 && $stored_hash !== '' && hash_equals($stored_hash, $current_hash);
             $legacy_generated = get_post_type($duplicate_id) === 'post'
                 && $legacy_snapshot !== '' && hash_equals($legacy_snapshot, $content);
-            if ($uapm_generated || $legacy_generated) wp_delete_post($duplicate_id, true);
+            $shortcode_only = preg_replace('/<!--.*?-->/s', '', $content);
+            $shortcode_only = preg_replace('/<\\/?(?:p|div|span|section|figure)[^>]*>/i', '', $shortcode_only);
+            $shortcode_only = preg_replace('/\\[(?:uapm_project_field|uapm_project_screenshots|uapm_download_buttons|uapm_project_description)\\b[^\\]]*\\]/i', '', $shortcode_only);
+            $shortcode_only = trim(wp_strip_all_tags($shortcode_only)) === '';
+            $legacy_uapm = $shortcode_only && (strpos($content, '[uapm_') !== false);
+            if (($uapm_generated || $legacy_generated || $legacy_uapm) && get_post_status($duplicate_id) !== 'trash') {
+                wp_trash_post($duplicate_id);
+            }
         }
     }
 
@@ -467,12 +474,15 @@ final class UAPM_Product_Pages {
 
     private static function build_modular_content($project) {
         $id = absint($project->id);
-        $fields = array('logo','title','description','free_pro','price','buy_button','buttons');
-        $content = array();
-        foreach ($fields as $field) $content[] = '[uapm_project_field id="' . $id . '" field="' . $field . '"]';
-        $content[] = '[uapm_project_screenshots id="' . $id . '"]';
-        $content[] = '[uapm_download_buttons project_id="' . $id . '"]';
-        $content[] = '[uapm_project_field id="' . $id . '" field="privat_discount_payment"]';
+        $content = array(
+            '[uapm_project_field id="' . $id . '" field="hero_image"]',
+            '[uapm_project_field id="' . $id . '" field="description"]',
+            '[uapm_project_screenshots id="' . $id . '"]',
+            '[uapm_project_field id="' . $id . '" field="free_pro"]',
+            '[uapm_project_field id="' . $id . '" field="price"]',
+            '[uapm_download_buttons project_id="' . $id . '"]',
+            '[uapm_project_field id="' . $id . '" field="privat_discount_payment"]',
+        );
         return implode("\n\n", $content);
     }
 
@@ -895,6 +905,11 @@ final class UAPM_Product_Pages {
         switch ($field) {
             case 'title':
                 return '<h2>' . esc_html($project->name) . '</h2>';
+            case 'hero_image':
+                $image_id = get_post_thumbnail_id(get_the_ID());
+                $image_url = $image_id ? wp_get_attachment_image_url($image_id, 'large') : '';
+                if (!$image_url) $image_url = $logo;
+                return $image_url ? '<figure class="uapm-product-hero-image"><img src="' . esc_url($image_url) . '" alt="' . esc_attr($project->name) . '" loading="eager" style="display:block;max-width:100%;height:auto;margin:0 auto 24px"></figure>' : '';
             case 'logo':
                 return $logo ? '<p class="uapm-project-logo-wrap"><img src="' . esc_url($logo) . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:150px;height:auto"></p>' : '';
             case 'short':
@@ -962,10 +977,7 @@ final class UAPM_Product_Pages {
                 $service = $price_data['service'];
                 $privat_url = $service && !empty($service['privat_konvert_url']) ? $service['privat_konvert_url'] : (class_exists('\\UAPM\\PayBox\\UPB_Settings') ? \UAPM\PayBox\UPB_Settings::get('privat_default_url') : '');
                 if (!$service || empty($service['enabled']) || empty($service['privat_konvert_enabled']) || !$privat_url || !wp_http_validate_url($privat_url) || empty($price_data['original_label'])) return '';
-                $slug = sanitize_title($service['slug'] ?? $project->slug);
-                $payment = do_shortcode('[upb_pay id="' . esc_attr($slug) . '" button="Оплатити через Приват Конверт зі знижкою 20%" privat_only="1"]');
-                if (!$payment) return '';
-                return '<section class="uapm-privat-payment" id="uapm-privat-payment-' . $project_id . '"><p>Стандартна ціна: <del>' . esc_html($price_data['original_label']) . '</del></p><p><strong>До сплати зі знижкою 20%: ' . esc_html($price_data['discounted_label']) . '</strong></p>' . $payment . '</section>';
+                return '<section class="uapm-privat-payment" id="uapm-privat-payment-' . $project_id . '"><p>Стандартна ціна: <del>' . esc_html($price_data['original_label']) . '</del></p><p><strong>До сплати зі знижкою 20%: ' . esc_html($price_data['discounted_label']) . '</strong></p><p><a class="button uapm-privat-payment-link" href="' . esc_url($privat_url) . '" target="_blank" rel="noopener noreferrer">Оплатити через Приват Конверт</a></p></section>';
             case 'free_download':
             case 'pro_download':
                 $meta = 'free_download' === $field ? 'product_page_free_download' : 'product_page_pro_download';
