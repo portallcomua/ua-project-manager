@@ -1081,12 +1081,25 @@ final class UAPM_Projects {
             if (array_key_exists('wporg_url', $data)) {
                 self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
             }
-            // The canonical project slug owns the product-page URL. Never persist a stale
-            // manually entered page_id URL; the page sync job will align the WordPress page slug.
-            if ($current_project) {
-                $canonical_page_slug = sanitize_title((string) ($current_project->slug ?: $current_project->project_key));
-                if ($canonical_page_slug !== '') {
-                    self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(home_url('/' . $canonical_page_slug . '/')));
+            // Preserve the editable product-page URL independently from the project/payment slug.
+            // The page generator uses product_page_slug to keep the generated WordPress URL in sync.
+            if (array_key_exists('site_page_url', $data)) {
+                $entered_page_url = esc_url_raw(trim((string) $data['site_page_url']));
+                $site_host = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+                $entered_host = strtolower((string) wp_parse_url($entered_page_url, PHP_URL_HOST));
+                if ($entered_page_url !== '' && $entered_host !== '' && $entered_host === $site_host) {
+                    $page_path = trim((string) wp_parse_url($entered_page_url, PHP_URL_PATH), '/');
+                    $page_segments = $page_path !== '' ? explode('/', $page_path) : array();
+                    $custom_page_slug = $page_segments ? sanitize_title(end($page_segments)) : '';
+                    if ($custom_page_slug !== '') {
+                        self::save_meta($saved_project_id, 'product_page_slug', $custom_page_slug);
+                        self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(home_url('/' . $custom_page_slug . '/')));
+                    } else {
+                        self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(home_url('/')));
+                    }
+                } elseif ($entered_page_url === '') {
+                    self::save_meta($saved_project_id, 'product_page_url', '');
+                    self::save_meta($saved_project_id, 'product_page_slug', '');
                 }
             }
             if (array_key_exists('demo_url', $data)) {
