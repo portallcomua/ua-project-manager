@@ -467,10 +467,11 @@ final class UAPM_Product_Pages {
 
     private static function build_modular_content($project) {
         $id = absint($project->id);
-        $fields = array('logo','title','description','free_pro','price','buttons');
+        $fields = array('logo','title','description','free_pro','price','buy_button','buttons');
         $content = array();
         foreach ($fields as $field) $content[] = '[uapm_project_field id="' . $id . '" field="' . $field . '"]';
         $content[] = '[uapm_project_screenshots id="' . $id . '"]';
+        $content[] = '[uapm_download_buttons project_id="' . $id . '"]';
         $content[] = '[uapm_project_field id="' . $id . '" field="privat_discount_payment"]';
         return implode("\n\n", $content);
     }
