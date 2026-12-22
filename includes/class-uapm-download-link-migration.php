@@ -169,4 +169,3 @@ final class UAPM_Download_Link_Migration {
     }
 }
 
-UAPM_Download_Link_Migration::init();
