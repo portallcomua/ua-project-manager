@@ -1053,6 +1053,30 @@ final class UAPM_Projects {
             self::redirect_with_notice('error', __('Форма не передала дані проєкту.', 'ua-project-manager'));
         }
 
+        // Validate and canonicalize the editable product-page URL before saving any project fields.
+        // Accept both the canonical host and its www alias; never silently ignore an invalid URL.
+        if (array_key_exists('site_page_url', $data)) {
+            $entered_page_url = esc_url_raw(trim((string) $data['site_page_url']));
+            if ($entered_page_url !== '') {
+                $site_host = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+                $entered_host = strtolower((string) wp_parse_url($entered_page_url, PHP_URL_HOST));
+                $site_host = preg_replace('/^www\\./i', '', $site_host);
+                $entered_host = preg_replace('/^www\\./i', '', $entered_host);
+                $page_path = trim((string) wp_parse_url($entered_page_url, PHP_URL_PATH), '/');
+                $page_segments = $page_path !== '' ? explode('/', $page_path) : array();
+                $custom_page_slug = $page_segments ? sanitize_title(end($page_segments)) : '';
+                if (!$entered_host || $entered_host !== $site_host || !$custom_page_slug) {
+                    $message = __('URL сторінки продукту має вести на цей сайт і містити окремий slug, наприклад https://uaserver.pp.ua/my-product/. Значення не збережено.', 'ua-project-manager');
+                    if ($is_ajax) wp_send_json_error(array('message' => $message), 422);
+                    self::redirect_with_notice('error', $message);
+                    exit;
+                }
+                $data['site_page_url'] = home_url('/' . $custom_page_slug . '/');
+            } else {
+                $data['site_page_url'] = '';
+            }
+        }
+
         $project_id = isset($_POST['project_id'])
             ? absint($_POST['project_id'])
             : 0;
@@ -1081,23 +1105,14 @@ final class UAPM_Projects {
             if (array_key_exists('wporg_url', $data)) {
                 self::save_meta($saved_project_id, 'wporg_url', esc_url_raw(trim((string) $data['wporg_url'])));
             }
-            // Preserve the editable product-page URL independently from the project/payment slug.
-            // The page generator uses product_page_slug to keep the generated WordPress URL in sync.
+            // Save the validated product-page URL independently from project and Pay Box slugs.
             if (array_key_exists('site_page_url', $data)) {
-                $entered_page_url = esc_url_raw(trim((string) $data['site_page_url']));
-                $site_host = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
-                $entered_host = strtolower((string) wp_parse_url($entered_page_url, PHP_URL_HOST));
-                if ($entered_page_url !== '' && $entered_host !== '' && $entered_host === $site_host) {
-                    $page_path = trim((string) wp_parse_url($entered_page_url, PHP_URL_PATH), '/');
-                    $page_segments = $page_path !== '' ? explode('/', $page_path) : array();
-                    $custom_page_slug = $page_segments ? sanitize_title(end($page_segments)) : '';
-                    if ($custom_page_slug !== '') {
-                        self::save_meta($saved_project_id, 'product_page_slug', $custom_page_slug);
-                        self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(home_url('/' . $custom_page_slug . '/')));
-                    } else {
-                        self::save_meta($saved_project_id, 'product_page_url', esc_url_raw(home_url('/')));
-                    }
-                } elseif ($entered_page_url === '') {
+                $entered_page_url = (string) $data['site_page_url'];
+                if ($entered_page_url !== '') {
+                    $custom_page_slug = sanitize_title(basename(untrailingslashit((string) wp_parse_url($entered_page_url, PHP_URL_PATH))));
+                    self::save_meta($saved_project_id, 'product_page_slug', $custom_page_slug);
+                    self::save_meta($saved_project_id, 'product_page_url', home_url('/' . $custom_page_slug . '/'));
+                } else {
                     self::save_meta($saved_project_id, 'product_page_url', '');
                     self::save_meta($saved_project_id, 'product_page_slug', '');
                 }
