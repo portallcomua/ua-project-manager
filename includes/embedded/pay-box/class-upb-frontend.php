@@ -13,8 +13,9 @@ class UPB_Frontend {
 		add_action( 'init', array( __CLASS__, 'shortcodes' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'maybe_assets' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'maybe_assets' ) );
-		add_action( 'wp_footer', array( __CLASS__, 'footer' ), 50 );
-		add_action( 'admin_footer', array( __CLASS__, 'footer' ), 50 );
+		// Print modal + localized data before WordPress prints footer scripts (priority 20).
+		add_action( 'wp_footer', array( __CLASS__, 'footer' ), 5 );
+		add_action( 'admin_footer', array( __CLASS__, 'footer' ), 5 );
 	}
 
 	public static function shortcodes() {
@@ -133,7 +134,7 @@ class UPB_Frontend {
 				$checkout_url = add_query_arg( array( 'user_email' => $user->user_email, 'readonly_user' => 'true' ), $checkout_url );
 			}
 			$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
-			$privat_on  = ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url;
+			$privat_on  = ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url && (bool) wp_http_validate_url( $privat_url );
 			$term_days  = (int) ( $svc['privat_konvert_term'] ?? $svc['days'] ?? 9999 );
 			$pricing = UPB_Freemius::service_pricing( $svc );
 			$price_amount = ! empty( $pricing['uah_price'] ) ? (float) $pricing['uah_price'] : (float) ( $pricing['usd_price'] ?? 0 );
