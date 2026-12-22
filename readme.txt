@@ -298,7 +298,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.5.37
+Stable tag: 1.5.38
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -327,6 +327,11 @@ Main capabilities:
 3. Standalone Pay Box, Web Finder, Click Counter, and Promo Publisher plugins are safely deactivated on activation without losing existing tables or settings.
 
 == Changelog ==
+
+= 1.5.38 =
+* Add a direct Delete button beside Archive for every project; permanently removes the project and linked content while preserving financial, customer, license and installation history.
+* Require an explicit confirmation before permanent deletion.
+
 
 = 1.5.37 =
 * Add a recurring 15-minute background GitHub release check so plugin updates appear in WordPress without manually pressing “Check for updates”.
