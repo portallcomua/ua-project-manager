@@ -1,3 +1,9 @@
+= 1.5.35 =
+* Fix product page URL persistence: validate the URL before saving project changes, accept the site's www alias, and show a clear error instead of silently ignoring an invalid host.
+* Save the custom product-page slug and URL independently from the project slug, GitHub repository, and Pay Box alias.
+* Clarify the project editor so it no longer claims the product URL is forced from the project slug.
+* Preserve GitHub Releases updater compatibility.
+
 = 1.5.34 =
 * Make the product page URL field editable in the project form.
 * Save custom product page URLs independently from project and Pay Box slugs.
@@ -289,7 +295,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.5.22
+Stable tag: 1.5.35
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
