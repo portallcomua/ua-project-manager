@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
 }
 
 final class UAPM_Project_Automation {
-    const MIGRATION_VERSION = '1.0.1';
+    const MIGRATION_VERSION = '1.0.2';
     const CATEGORY_NAME = 'Проекти';
 
     public static function init() {
@@ -18,9 +18,11 @@ final class UAPM_Project_Automation {
         add_action('admin_init', array(__CLASS__, 'schedule_assets_migration'), 31);
         add_action('uapm_process_project_assets_queue', array(__CLASS__, 'process_assets_migration'));
         add_action('uapm_project_created', array(__CLASS__, 'schedule_project_sync'), 30, 2);
+        add_action('uapm_project_updated', array(__CLASS__, 'sync_project_menu'), 20, 1);
         add_action('uapm_project_updated', array(__CLASS__, 'schedule_project_sync'), 30, 2);
         add_action('uapm_project_archived', array(__CLASS__, 'sync_project_menu'), 30, 1);
         add_action('uapm_sync_single_project', array(__CLASS__, 'process_single_project_sync'), 10, 1);
+        add_action('uapm_process_project_menu_migration', array(__CLASS__, 'process_project_menu_migration'));
         add_filter('wp_nav_menu_objects', array(__CLASS__, 'filter_inactive_project_menu_items'), 20, 2);
     }
 
@@ -300,6 +302,60 @@ final class UAPM_Project_Automation {
         // Reuse the throttled one-project-per-cron migration queue. Never run
         // hundreds of GitHub requests and page/template writes in one admin load.
         self::schedule_assets_migration();
+        self::schedule_project_menu_migration();
+    }
+
+    /** One-time cleanup and alphabetization of existing Projects menu entries. */
+    private static function schedule_project_menu_migration() {
+        if (get_option('uapm_project_menu_migration') === self::MIGRATION_VERSION
+            || wp_next_scheduled('uapm_process_project_menu_migration')) return;
+        $ids = array();
+        $total = UAPM_Projects::count();
+        for ($offset = 0; $offset < $total; $offset += 200) {
+            $projects = UAPM_Projects::get_all(array('limit' => 200, 'offset' => $offset, 'orderby' => 'id', 'order' => 'ASC'));
+            if (!$projects) break;
+            foreach ((array) $projects as $project) $ids[] = absint($project->id);
+        }
+        update_option('uapm_project_menu_migration_queue', $ids, false);
+        if ($ids) wp_schedule_single_event(time() + 5, 'uapm_process_project_menu_migration');
+        else {
+            self::sort_all_projects_submenus();
+            update_option('uapm_project_menu_migration', self::MIGRATION_VERSION, false);
+            update_option('uapm_project_automation_migration', self::MIGRATION_VERSION, false);
+        }
+    }
+
+    public static function process_project_menu_migration() {
+        $queue = get_option('uapm_project_menu_migration_queue', array());
+        if (!is_array($queue)) $queue = array();
+        $batch = array_splice($queue, 0, 25);
+        foreach ($batch as $project_id) self::sync_project_menu(absint($project_id));
+        update_option('uapm_project_menu_migration_queue', $queue, false);
+        if ($queue) {
+            wp_schedule_single_event(time() + 5, 'uapm_process_project_menu_migration');
+            return;
+        }
+        self::sort_all_projects_submenus();
+        update_option('uapm_project_menu_migration', self::MIGRATION_VERSION, false);
+        update_option('uapm_project_automation_migration', self::MIGRATION_VERSION, false);
+        delete_option('uapm_project_menu_migration_queue');
+    }
+
+    private static function sort_all_projects_submenus() {
+        if (!function_exists('wp_get_nav_menus')) return;
+        $category = get_term_by('slug', 'proekty', 'category');
+        if (!$category) $category = get_term_by('name', 'Проекти', 'category');
+        $category_id = $category ? absint($category->term_id) : 0;
+        foreach ((array) wp_get_nav_menus() as $menu) {
+            $items = wp_get_nav_menu_items($menu->term_id);
+            $parent_id = 0;
+            foreach ((array) $items as $item) {
+                $is_parent = ($item->type === 'taxonomy' && $item->object === 'category' && $category_id && absint($item->object_id) === $category_id);
+                if (in_array(sanitize_title((string) $item->title), array('proekty','proekti','projects'), true)) $is_parent = true;
+                if ($is_parent) { $parent_id = absint($item->ID); break; }
+            }
+            if ($parent_id) self::sort_projects_submenu($menu->term_id, $parent_id);
+        }
     }
 
     private static function category_id() {
