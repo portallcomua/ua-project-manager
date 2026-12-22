@@ -250,10 +250,6 @@ final class UAPM_Projects {
         $project_id = absint($project_id);
         $project = self::get($project_id);
         if (!$project) return new WP_Error('uapm_not_found', 'Проєкт не знайдено.');
-        if (($project->status ?? '') !== 'archived') {
-            return new WP_Error('uapm_project_not_archived', 'Спочатку перемістіть проєкт в архів.');
-        }
-
         $linked_posts = get_posts(array(
             'post_type' => array('page', 'post', 'nav_menu_item'),
             'post_status' => array('publish', 'draft', 'pending', 'private', 'trash'),
