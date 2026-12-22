@@ -962,7 +962,7 @@ final class UAPM_Product_Pages {
                 $slug = sanitize_title($service['slug'] ?? $project->slug);
                 $payment = do_shortcode('[upb_pay id="' . esc_attr($slug) . '" button="Оплатити через Приват Конверт зі знижкою 20%" privat_only="1"]');
                 if (!$payment) return '';
-                return '<section class="uapm-privat-payment" id="uapm-privat-payment-' . $project_id . '"><h2>Оплата ПРО через Приват Конверт</h2><p>Стандартна ціна: <del>' . esc_html($price_data['original_label']) . '</del></p><p><strong>До сплати зі знижкою 20%: ' . esc_html($price_data['discounted_label']) . '</strong></p>' . $payment . '</section>';
+                return '<section class="uapm-privat-payment" id="uapm-privat-payment-' . $project_id . '"><p>Стандартна ціна: <del>' . esc_html($price_data['original_label']) . '</del></p><p><strong>До сплати зі знижкою 20%: ' . esc_html($price_data['discounted_label']) . '</strong></p>' . $payment . '</section>';
             case 'free_download':
             case 'pro_download':
                 $meta = 'free_download' === $field ? 'product_page_free_download' : 'product_page_pro_download';
