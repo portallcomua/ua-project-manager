@@ -19,6 +19,7 @@ final class UAPM_Project_Automation {
         add_action('uapm_process_project_assets_queue', array(__CLASS__, 'process_assets_migration'));
         add_action('uapm_project_created', array(__CLASS__, 'schedule_project_sync'), 30, 2);
         add_action('uapm_project_updated', array(__CLASS__, 'schedule_project_sync'), 30, 2);
+        add_action('uapm_project_archived', array(__CLASS__, 'sync_project_menu'), 30, 1);
         add_action('uapm_sync_single_project', array(__CLASS__, 'process_single_project_sync'), 10, 1);
         add_filter('wp_nav_menu_objects', array(__CLASS__, 'filter_inactive_project_menu_items'), 20, 2);
     }
@@ -370,6 +371,12 @@ final class UAPM_Project_Automation {
             self::remove_project_menu_links($post_id, 0, $project_id);
             return;
         }
+        // Only active UAPM projects belong in the Projects navigation menu.
+        // Removing the menu item never deletes the project or its product post.
+        if (($project->status ?? '') !== 'active') {
+            self::remove_project_menu_links($post_id, 0, $project_id);
+            return;
+        }
         $category = get_term_by('slug', 'proekty', 'category');
         if (!$category) $category = get_term_by('name', 'Проекти', 'category');
         $category_id = $category ? absint($category->term_id) : 0;
@@ -413,7 +420,8 @@ final class UAPM_Project_Automation {
                 )));
             }
             if (!$parent_id) continue;
-            wp_update_nav_menu_item($menu->term_id, $existing_item, array(
+            $was_new_item = !$existing_item;
+            $saved_item_id = wp_update_nav_menu_item($menu->term_id, $existing_item, array(
                 'menu-item-title' => sanitize_text_field($project->name),
                 'menu-item-object' => 'post',
                 'menu-item-object-id' => $post_id,
@@ -421,6 +429,37 @@ final class UAPM_Project_Automation {
                 'menu-item-status' => 'publish',
                 'menu-item-parent-id' => $parent_id,
             ));
+            // Alphabetize the submenu when a project first becomes active and is added.
+            // Later manual drag-and-drop ordering in Appearance > Menus is preserved.
+            if ($was_new_item && !is_wp_error($saved_item_id) && $saved_item_id) {
+                self::sort_projects_submenu($menu->term_id, $parent_id);
+            }
+        }
+    }
+
+    private static function sort_projects_submenu($menu_id, $parent_id) {
+        $items = wp_get_nav_menu_items(absint($menu_id));
+        if (!is_array($items)) return;
+        $children = array();
+        foreach ($items as $item) {
+            if (absint($item->menu_item_parent) === absint($parent_id)) $children[] = $item;
+        }
+        if (count($children) < 2) return;
+        if (class_exists('Collator')) {
+            $collator = new Collator('uk_UA');
+            usort($children, static function ($a, $b) use ($collator) {
+                return $collator->compare((string) $a->title, (string) $b->title);
+            });
+        } else {
+            usort($children, static function ($a, $b) {
+                $left = function_exists('remove_accents') ? remove_accents((string) $a->title) : (string) $a->title;
+                $right = function_exists('remove_accents') ? remove_accents((string) $b->title) : (string) $b->title;
+                return strnatcasecmp($left, $right);
+            });
+        }
+        $position = 1;
+        foreach ($children as $child) {
+            wp_update_post(array('ID' => absint($child->ID), 'menu_order' => $position++));
         }
     }
 
