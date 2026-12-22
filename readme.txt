@@ -1,3 +1,9 @@
+= 1.5.34 =
+* Make the product page URL field editable in the project form.
+* Save custom product page URLs independently from project and Pay Box slugs.
+* Keep generated product pages aligned with the saved custom page slug.
+* Preserve GitHub Releases updater compatibility.
+
 = 1.5.31 =
 * Separate the legacy site-operation queue from the long-running AI conversation worker to prevent nested execution and request timeouts.
 * Keep server-side queue processing alive after browser disconnects and extend the worker lock for long site audits.
