@@ -1,3 +1,7 @@
+= 1.5.51 =
+* Extend the public project REST endpoint with the configured product description, Free/PRO plan features and limits, and canonical product page URL for connected plugins.
+* Keep payment credentials private; expose only public plan data and the product-page destination.
+
 = 1.5.41 =
 * Fix Privat Konvert checkout initialization: print the modal and localized UPB data before footer JavaScript executes, so the purchase button opens its payment dialog.
 * Validate the envelope URL before exposing Privat checkout controls.
