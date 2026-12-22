@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
 }
 
 final class UAPM_Download_Link_Migration {
-    const MIGRATION_KEY = 'uapm_download_links_migration_1546';
+    const MIGRATION_KEY = 'uapm_download_links_migration_1547';
     const CRON_HOOK = 'uapm_download_links_migration_batch';
 
     public static function init() {
