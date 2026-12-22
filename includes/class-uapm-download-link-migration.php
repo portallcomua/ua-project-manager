@@ -126,7 +126,7 @@ final class UAPM_Download_Link_Migration {
         }
         $post_id = get_the_ID();
         $project_id = absint(get_post_meta($post_id, '_uapm_project_id', true));
-        if (!$project_id || strpos((string) $content, 'uapm-github-download-actions') !== false) {
+        if (!$project_id || strpos((string) $content, 'uapm-github-download-actions') !== false || strpos((string) $content, 'uapm-project-buttons') !== false || strpos((string) $content, 'uapm-download-free') !== false) {
             return $content;
         }
 
