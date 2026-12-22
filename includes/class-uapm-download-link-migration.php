@@ -102,13 +102,34 @@ final class UAPM_Download_Link_Migration {
             'meta_value'=>absint($project_id),
             'no_found_rows'=>true,
         ));
+        $required = array(
+            '[uapm_project_field id="' . absint($project_id) . '" field="free_pro"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="price"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="buy_button"]',
+            '[uapm_download_buttons project_id="' . absint($project_id) . '"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="privat_discount_payment"]',
+        );
         foreach ($posts as $post_id) {
             $post = get_post($post_id);
-            if (!$post || strpos($post->post_content, '[uapm_download_buttons') !== false) continue;
-            wp_update_post(wp_slash(array(
-                'ID'=>$post_id,
-                'post_content'=>rtrim($post->post_content) . "\n\n[uapm_download_buttons project_id=\"" . absint($project_id) . "\"]\n",
-            )));
+            if (!$post) continue;
+            $content = (string) $post->post_content;
+            $missing = array();
+            foreach ($required as $shortcode) {
+                if (strpos($shortcode, 'uapm_download_buttons') !== false) {
+                    $present = strpos($content, '[uapm_download_buttons') !== false;
+                } else {
+                    preg_match('/field="([^"]+)"/', $shortcode, $match);
+                    $field = isset($match[1]) ? preg_quote($match[1], '/') : '';
+                    $present = $field !== '' && preg_match('/\\[uapm_project_field\\b(?=[^\\]]*\\bfield="' . $field . '")[^\\]]*\\]/i', $content);
+                }
+                if (!$present) $missing[] = $shortcode;
+            }
+            if ($missing) {
+                wp_update_post(wp_slash(array(
+                    'ID'=>$post_id,
+                    'post_content'=>rtrim($content) . "\n\n" . implode("\n\n", $missing) . "\n",
+                )));
+            }
         }
     }
 
