@@ -168,7 +168,7 @@ class UPB_Rest {
 		}
 
 		$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
-		if ( '' === $privat_url ) {
+		if ( '' === $privat_url || ! wp_http_validate_url( $privat_url ) ) {
 			return new \WP_REST_Response( array( 'blocked' => false, 'message' => 'Посилання Приват Конверта не налаштоване.' ), 400 );
 		}
 
