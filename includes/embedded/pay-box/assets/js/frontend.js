@@ -5,15 +5,16 @@
 	var modal, els = {}, currentService = null;
 
 	function paymentComment() {
-		var domain = (els.pkIdentity && els.pkIdentity.value || '').trim();
-		if (currentService && currentService.privatIdentity === 'domain') {
-			domain = domain.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split(/[/?#]/)[0].split(':')[0].trim().toLowerCase();
+		var identity = (els.pkIdentity && els.pkIdentity.value || '').trim();
+		var email = (els.pkEmail && els.pkEmail.value || D.userEmail || '').trim();
+		var mode = currentService && currentService.privatComment || 'email';
+		if (currentService && ['domain','domain_email'].indexOf(currentService.privatIdentity) !== -1) {
+			identity = identity.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split(/[/?#]/)[0].split(':')[0].trim().toLowerCase();
 		}
-		var identity = currentService && currentService.privatComment === 'domain' ? domain : ((D.userEmail || '').trim() || domain);
+		var value = mode === 'domain' ? identity : (mode === 'domain_email' ? [email, identity].filter(Boolean).join(' — ') : (email || identity));
 		var serviceName = currentService && currentService.name || '';
-		return identity ? identity + ' — ' + serviceName : '';
+		return value ? value + ' — ' + serviceName : '';
 	}
-
 	function updatePaymentComment() {
 		if (els.pkComment) { els.pkComment.textContent = paymentComment(); }
 		if (els.pkCopyStatus) { els.pkCopyStatus.textContent = ''; }
@@ -59,10 +60,11 @@
 					: 'Знижка 20% буде врахована в сумі платежу, яку покаже підтвердження заявки.';
 			}
 			els.pkTerm.textContent = service.privatTermLabel || '';
-			els.pkIdLabel.textContent = service.privatIdentity === 'domain'
-				? 'Домен сайту, до якого прив’язується ліцензія:'
-				: 'Ваш email (вкажіть у коментарі до платежу):';
-			els.pkIdentity.value = service.privatIdentity === 'domain' ? (D.siteDomain || '') : (D.userEmail || '');
+			var domainMode = ['domain','domain_email'].indexOf(service.privatIdentity) !== -1;
+			els.pkIdLabel.textContent = domainMode ? 'Домен сайту, до якого прив’язується ліцензія:' : 'Email покупця:';
+			els.pkIdentity.value = domainMode ? (D.siteDomain || '') : (D.userEmail || '');
+			if (els.pkEmailWrap) els.pkEmailWrap.style.display = service.privatIdentity === 'domain_email' ? 'block' : 'none';
+			if (els.pkEmail) els.pkEmail.value = D.userEmail || '';
 			updatePaymentComment();
 			els.pkCrimeaWrap.hidden = !service.privatBlockRussian;
 			els.pkFeedback.hidden = true;
@@ -113,7 +115,7 @@
 			body: JSON.stringify({
 				service: currentService.id,
 				identity: identity,
-				email: D.userEmail || (currentService.privatIdentity === 'email' ? identity : ''),
+				email: currentService.privatIdentity === 'domain_email' ? (els.pkEmail.value || '') : (D.userEmail || (currentService.privatIdentity === 'email' ? identity : '')),
 				crimea: crimea
 			})
 		})
@@ -172,6 +174,8 @@
 		els.pkTerm       = q('[data-upb-pk-term]', modal);
 		els.pkIdLabel    = q('[data-upb-pk-id-label]', modal);
 		els.pkIdentity   = q('[data-upb-pk-identity]', modal);
+		els.pkEmailWrap  = q('[data-upb-pk-email-wrap]', modal);
+		els.pkEmail      = q('[data-upb-pk-email]', modal);
 		els.pkComment    = q('[data-upb-pk-comment]', modal);
 		els.pkCopy       = q('[data-upb-pk-copy]', modal);
 		els.pkCopyStatus = q('[data-upb-pk-copy-status]', modal);
