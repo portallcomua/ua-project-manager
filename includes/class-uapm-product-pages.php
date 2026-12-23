@@ -28,6 +28,9 @@ final class UAPM_Product_Pages {
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
         add_shortcode('uapm_project_screenshots', array(__CLASS__, 'render_screenshots_shortcode'));
         add_shortcode('uapm_project_field', array(__CLASS__, 'render_project_field_shortcode'));
+        // Ensure shortcodes render in Astra, Gutenberg and classic post content.
+        add_filter('the_content', 'do_shortcode', 11);
+        add_action('wp_head', array(__CLASS__, 'print_product_page_styles'), 30);
         add_action('wp_ajax_uapm_preview_product_description', array(__CLASS__, 'preview_description'));
         add_action('wp_ajax_uapm_save_product_description', array(__CLASS__, 'save_description'));
     }
@@ -474,16 +477,42 @@ final class UAPM_Product_Pages {
 
     private static function build_modular_content($project) {
         $id = absint($project->id);
-        $content = array(
+        // Native Gutenberg Shortcode and Heading blocks: owners can move, rename or remove each section.
+        $blocks = array(
             '[uapm_project_field id="' . $id . '" field="hero_image"]',
+            '<!-- wp:heading --><h2 class="wp-block-heading">Опис</h2><!-- /wp:heading -->',
             '[uapm_project_field id="' . $id . '" field="description"]',
             '[uapm_project_screenshots id="' . $id . '"]',
+            '<!-- wp:heading --><h2 class="wp-block-heading">FREE та PRO</h2><!-- /wp:heading -->',
             '[uapm_project_field id="' . $id . '" field="free_pro"]',
             '[uapm_project_field id="' . $id . '" field="price"]',
             '[uapm_download_buttons project_id="' . $id . '"]',
             '[uapm_project_field id="' . $id . '" field="privat_discount_payment"]',
         );
+        $content = array();
+        foreach ($blocks as $block) {
+            if (strpos($block, '<!-- wp:') === 0) $content[] = $block;
+            else $content[] = "<!-- wp:shortcode -->\n" . $block . "\n<!-- /wp:shortcode -->";
+        }
         return implode("\n\n", $content);
+    }
+
+    public static function print_product_page_styles() {
+        if (!is_singular()) return;
+        $post_id = get_queried_object_id();
+        if (!$post_id || !get_post_meta($post_id, '_uapm_project_id', true)) return;
+        echo '<style id="uapm-product-page-styles">
+        .uapm-product-hero-image{margin:0 auto 28px;text-align:center}.uapm-product-hero-image img{max-height:440px;object-fit:contain;border-radius:14px}
+        .uapm-product-long-description{font-size:1.06em;line-height:1.75;margin:18px 0 30px}
+        .uapm-free-pro-conditions{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin:22px 0 30px}
+        .uapm-product-plan{padding:22px;border:1px solid #dce3eb;border-radius:14px;background:#fff;box-shadow:0 5px 18px rgba(20,40,70,.06)}
+        .uapm-product-plan--free{border-top:4px solid #8795a5}.uapm-product-plan--pro{border-top:4px solid #e4b900}
+        .uapm-product-plan h2{margin-top:0;font-size:1.35em}.uapm-project-price{font-size:1.2em;margin:22px 0}
+        .uapm-github-download-actions{margin:22px 0 30px}.uapm-download-latest{display:inline-block;padding:12px 24px;border-radius:8px;background:#1769aa;color:#fff!important;text-decoration:none;font-weight:700}
+        .uapm-privat-payment{margin:28px 0;padding:22px;border:1px solid #e4b900;border-top:5px solid #e4b900;border-radius:14px;background:#fffdf4}
+        .uapm-privat-payment-link{display:inline-block;padding:12px 22px;border-radius:8px;background:#1769aa;color:#fff!important;text-decoration:none;font-weight:700}
+        @media(max-width:600px){.uapm-product-plan{padding:16px}}
+        </style>';
     }
 
     private static function project_service($project) {
