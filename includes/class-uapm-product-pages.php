@@ -656,7 +656,12 @@ final class UAPM_Product_Pages {
                 $post_data['post_excerpt'] = $existing->post_excerpt;
                 // Keep the owner's current copy, but append the standard movable shortcode sections once.
                 $current_content = (string) $existing->post_content;
-                if (strpos($current_content, 'field="instructions"') === false || strpos($current_content, 'field="faq"') === false) {
+                $required_fields = array('logo','description','free_pro','price','download','privat_discount_payment','instructions','faq');
+                $layout_complete = true;
+                foreach ($required_fields as $required_field) {
+                    if (strpos($current_content, 'field="' . $required_field . '"') === false) { $layout_complete = false; break; }
+                }
+                if (!$layout_complete) {
                     $backup_key = '_uapm_pre_shortcode_layout_1555';
                     if (!metadata_exists('post', $post_id, $backup_key)) update_post_meta($post_id, $backup_key, $current_content);
                     $post_data['post_content'] = trim($current_content . "\n\n" . $content);
