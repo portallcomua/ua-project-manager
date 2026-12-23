@@ -96,6 +96,13 @@ class UPB_Rest {
 		}
 		$privat_url = ! empty( $svc['privat_konvert_url'] ) ? $svc['privat_konvert_url'] : (string) UPB_Settings::get( 'privat_default_url' );
 		$privat_ready = $enabled && ! empty( $svc['privat_konvert_enabled'] ) && '' !== $privat_url;
+		$privat_details = (string) ( $svc['privat_konvert_details'] ?: UPB_Settings::get( 'privat_default_details' ) );
+		if ( ! $is_uk ) {
+			$privat_details = (string) ( ( $svc['privat_konvert_details_en'] ?? '' ) ?: UPB_Settings::get( 'privat_default_details_en' ) );
+			if ( '' === trim( $privat_details ) ) {
+				$privat_details = 'Please include your purchase email address or website domain in the payment comment.';
+			}
+		}
 		return new \WP_REST_Response(
 			array(
 				'id'                   => (int) $svc['id'],
@@ -114,7 +121,7 @@ class UPB_Rest {
 				'privat_enabled'       => $privat_ready,
 				'privat_url'           => $privat_ready ? esc_url_raw( $privat_url ) : '',
 				'privat_payee'         => (string) ( $svc['privat_konvert_payee'] ?: UPB_Settings::get( 'privat_default_payee' ) ),
-				'privat_details'       => (string) ( $svc['privat_konvert_details'] ?: UPB_Settings::get( 'privat_default_details' ) ),
+				'privat_details'       => $privat_details,
 				'privat_comment'       => $svc['privat_konvert_comment'] ?? 'email',
 				'privat_identity'      => $svc['privat_konvert_identity'] ?? 'email',
 				'privat_term'          => (int) ( $svc['privat_konvert_term'] ?? 9999 ),
