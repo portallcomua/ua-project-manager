@@ -265,6 +265,14 @@ class UPB_Rest {
 			}
 		}
 
+		$locale = strtolower( sanitize_text_field( (string) $req->get_param( 'locale' ) ) );
+		$details = (string) ( $svc['privat_konvert_details'] ?: UPB_Settings::get( 'privat_default_details' ) );
+		if ( 0 !== strpos( $locale, 'uk' ) ) {
+			$details = (string) ( ( $svc['privat_konvert_details_en'] ?? '' ) ?: UPB_Settings::get( 'privat_default_details_en' ) );
+			if ( '' === trim( $details ) ) {
+				$details = 'Please include your purchase email address or website domain in the payment comment.';
+			}
+		}
 		$term = (int) ( $svc['privat_konvert_term'] ?? 9999 );
 		$term_label = ( 30 === $term ) ? '1 місяць' : ( ( 365 === $term ) ? '1 рік' : 'Безстроково (9999 днів)' );
 		$comment_mode = sanitize_key( $svc['privat_konvert_comment'] ?? 'email' );
@@ -282,7 +290,7 @@ class UPB_Rest {
 				'payment_id'  => $payment_id,
 				'payment_url' => esc_url_raw( $privat_url ),
 				'payee'       => (string) ( $svc['privat_konvert_payee'] ?: UPB_Settings::get( 'privat_default_payee' ) ),
-				'details'     => (string) ( $svc['privat_konvert_details'] ?: UPB_Settings::get( 'privat_default_details' ) ),
+				'details'     => $details,
 				'target'      => $target,
 				'comment'     => $payment_comment,
 				'term_label'  => $term_label,
