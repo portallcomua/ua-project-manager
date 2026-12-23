@@ -135,6 +135,7 @@ final class UAPM_Plugin {
             'class-uapm-webhooks.php',
             'class-uapm-code-generator.php',
             'class-uapm-code-inspector.php',
+            'class-uapm-marketplace-ready.php',
             'class-uapm-analytics.php',
             'class-uapm-reports.php',
             'class-uapm-mailings.php',
