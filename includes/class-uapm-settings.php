@@ -218,24 +218,8 @@ if (!class_exists('UAPM_Settings')) {
 
 
         public static function mail_rate_limit_check() {
-            $settings = self::get_all();
-            $usage = get_option('uapm_mail_rate_usage', array());
-            if (!is_array($usage)) $usage = array();
-            $hour = wp_date('Y-m-d-H');
-            $day = wp_date('Y-m-d');
-            $hour_count = ($usage['hour_key'] ?? '') === $hour ? absint($usage['hour_count'] ?? 0) : 0;
-            $day_count = ($usage['day_key'] ?? '') === $day ? absint($usage['day_count'] ?? 0) : 0;
-            if ($hour_count >= absint($settings['mail_hourly_limit'])) {
-                return new WP_Error('uapm_mail_hour_limit', 'Досягнуто погодинний ліміт відправлення листів.');
-            }
-            if ($day_count >= absint($settings['mail_daily_limit'])) {
-                return new WP_Error('uapm_mail_day_limit', 'Досягнуто денний ліміт відправлення листів.');
-            }
-            $last_sent = absint($usage['last_sent'] ?? 0);
-            $interval = min(30, max(10, absint($settings['mail_interval_seconds'] ?? 10)));
-            if ($last_sent && (time() - $last_sent) < $interval) {
-                return new WP_Error('uapm_mail_interval', 'Ще не минув заданий інтервал між листами.');
-            }
+            // UAPM must not impose artificial hourly, daily, or per-message limits.
+            // The actual mail transport/provider remains responsible for its own limits.
             return true;
         }
 
