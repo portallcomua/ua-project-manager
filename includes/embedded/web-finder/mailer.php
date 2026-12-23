@@ -113,20 +113,10 @@ function cmsf_rate_limit_stats() {
 }
 
 function cmsf_rate_limit_check() {
-    if (class_exists('\\UAPM_Settings') && is_callable(array('UAPM_Settings', 'mail_rate_limit_check'))) {
-        $global_limit = \UAPM_Settings::mail_rate_limit_check();
-        if (is_wp_error($global_limit)) return $global_limit;
-    }
-    $st = cmsf_rate_limit_stats();
-    if ($st['hour_limit'] > 0 && $st['hour_count'] >= $st['hour_limit']) {
-        return new \WP_Error('rate_limit_hour', sprintf('Досягнуто погодинний ліміт відправки (%d/%d). Спробуйте пізніше або змініть ліміт у Налаштуваннях Finder.', $st['hour_count'], $st['hour_limit']));
-    }
-    if ($st['day_limit'] > 0 && $st['day_count'] >= $st['day_limit']) {
-        return new \WP_Error('rate_limit_day', sprintf('Досягнуто денний ліміт відправки (%d/%d). Спробуйте завтра або змініть ліміт у Налаштуваннях Finder.', $st['day_count'], $st['day_limit']));
-    }
+    // Finder must not impose internal hourly or daily sending caps.
+    // Actual SMTP/hosting provider limits and wp_mail errors remain authoritative.
     return true;
 }
-
 function cmsf_rate_limit_record($count = 1) {
     $st = cmsf_rate_limit_stats();
     update_option('cmsf_mail_rate_usage', [
