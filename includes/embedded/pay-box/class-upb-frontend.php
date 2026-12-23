@@ -190,8 +190,11 @@ class UPB_Frontend {
 						<p style="margin:0 0 8px;font-size:12px;color:#475569">Термін доступу: <strong data-upb-pk-term></strong>. <em>Увага: PRO активується адміністратором після перевірки надходження коштів.</em></p>
 						<form data-upb-pk-form>
 							<label style="display:block;margin-bottom:8px;font-size:13px">
-								<span data-upb-pk-id-label>Ваш email (вкажіть його ж у коментарі до переказу):</span>
+								<span data-upb-pk-id-label>Ваш email:</span>
 								<input type="text" data-upb-pk-identity required style="width:100%;padding:8px;margin-top:4px;border:1px solid #cbd5e1;border-radius:6px">
+							</label>
+							<label data-upb-pk-email-wrap style="display:none;margin-bottom:8px;font-size:13px">Email покупця:
+								<input type="email" data-upb-pk-email style="width:100%;padding:8px;margin-top:4px;border:1px solid #cbd5e1;border-radius:6px">
 							</label>
 							<div class="upb-pk-comment" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px">
 								<strong style="font-size:13px">Коментар до платежу:</strong>
