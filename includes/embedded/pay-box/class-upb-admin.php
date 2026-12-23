@@ -485,7 +485,8 @@ class UPB_Admin {
 					</tr>
 					<tr>
 						<th><label for="upb-pk-details">Інструкція для покупця (передоплата)</label></th>
-						<td><textarea id="upb-pk-details" name="svc[privat_konvert_details]" rows="3" class="large-text"><?php echo esc_textarea( $v['privat_konvert_details'] ); ?></textarea></td>
+						<td><textarea id="upb-pk-details" name="svc[privat_konvert_details]" rows="3" class="large-text"><?php echo esc_textarea( $v['privat_konvert_details'] ); ?></textarea>
+							<p><label for="upb-pk-details-en">Buyer instructions (English)</label><textarea id="upb-pk-details-en" name="svc[privat_konvert_details_en]" rows="3" class="large-text"><?php echo esc_textarea( $v['privat_konvert_details_en'] ?? '' ); ?></textarea></p></td>
 					</tr>
 					<tr>
 						<th><label for="upb-pk-identity">До чого прив’язати ліцензію</label></th>
@@ -816,7 +817,8 @@ class UPB_Admin {
 					</tr>
 					<tr>
 						<th><label for="upb-def-pk-details">Інструкція передоплати (за замовчуванням)</label></th>
-						<td><textarea id="upb-def-pk-details" rows="2" class="large-text" name="opt[privat_default_details]"><?php echo esc_textarea( $o['privat_default_details'] ); ?></textarea></td>
+						<td><textarea id="upb-def-pk-details" rows="2" class="large-text" name="opt[privat_default_details]"><?php echo esc_textarea( $o['privat_default_details'] ); ?></textarea>
+							<p><label for="upb-def-pk-details-en">Buyer instructions (English, default)</label><textarea id="upb-def-pk-details-en" rows="2" class="large-text" name="opt[privat_default_details_en]"><?php echo esc_textarea( $o['privat_default_details_en'] ); ?></textarea></p></td>
 					</tr>
 					<tr>
 						<th><label for="upb-def-block-msg">Текст блокування («Чий Крим?»)</label></th>
