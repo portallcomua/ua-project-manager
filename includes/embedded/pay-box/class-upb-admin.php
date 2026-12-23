@@ -621,10 +621,7 @@ class UPB_Admin {
 					<h3>Chrome Extension / JavaScript</h3>
 					<textarea readonly rows="12" class="large-text code" onclick="this.select()"><?php echo esc_textarea( UPB_Snippet::chrome_js( $svc ) ); ?></textarea>
 				<?php endif; ?>
-				<?php if ( ! empty( $svc['freemius_product_id'] ) && ! empty( $svc['freemius_plan_id'] ) && ! empty( $svc['freemius_secret_key'] ) ) : ?>
-					<h3>Freemius Webhook URL</h3>
-					<p><input type="text" readonly class="large-text code" onclick="this.select()" value="<?php echo esc_attr( rest_url( 'upb/v1/freemius/webhook/' . (int) $id ) ); ?>"></p>
-				<?php endif; ?>
+				
 			<?php endif; ?>
 		</div>
 		<?php
