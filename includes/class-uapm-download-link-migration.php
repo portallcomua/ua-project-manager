@@ -9,8 +9,8 @@ if (!defined('ABSPATH')) {
 }
 
 final class UAPM_Download_Link_Migration {
-    const MIGRATION_KEY = 'uapm_product_pages_gutenberg_1554';
-    const CRON_HOOK = 'uapm_product_pages_gutenberg_batch_1554';
+    const MIGRATION_KEY = 'uapm_product_pages_shortcode_standard_1555';
+    const CRON_HOOK = 'uapm_product_pages_shortcode_batch_1555';
 
     public static function init() {
         add_action('admin_init', array(__CLASS__, 'schedule_migration'), 40);
