@@ -394,14 +394,18 @@ if (!class_exists('UAPM_Admin_Sections')) {
             );
 
             if (class_exists('UAPM_Code_Inspector')) {
-                if (method_exists('UAPM_Code_Inspector', 'render')) {
+                if (method_exists('UAPM_Code_Inspector', 'render_form')) {
+                    // The inspector exposes render_form(), not render()/admin_page().
+                    // Calling the real entry point prevents the misleading "module is loaded" placeholder.
+                    UAPM_Code_Inspector::render_form();
+                } elseif (method_exists('UAPM_Code_Inspector', 'render')) {
                     UAPM_Code_Inspector::render();
                 } elseif (method_exists('UAPM_Code_Inspector', 'admin_page')) {
                     UAPM_Code_Inspector::admin_page();
                 } else {
                     self::placeholder(
                         __('Code Inspector', 'ua-project-manager'),
-                        __('The code inspector module is loaded.', 'ua-project-manager'),
+                        __('The code inspector module is loaded, but has no compatible page renderer.', 'ua-project-manager'),
                         '🔍'
                     );
                 }
