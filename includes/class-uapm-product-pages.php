@@ -477,24 +477,17 @@ final class UAPM_Product_Pages {
 
     private static function build_modular_content($project) {
         $id = absint($project->id);
-        // Native Gutenberg Shortcode and Heading blocks: owners can move, rename or remove each section.
-        $blocks = array(
-            '[uapm_project_field id="' . $id . '" field="hero_image"]',
-            '<!-- wp:heading --><h2 class="wp-block-heading">Опис</h2><!-- /wp:heading -->',
+        // One consistent, fully movable shortcode-only product layout. Empty fields render nothing.
+        return implode("\n\n", array(
+            '[uapm_project_field id="' . $id . '" field="logo"]',
             '[uapm_project_field id="' . $id . '" field="description"]',
-            '[uapm_project_screenshots id="' . $id . '"]',
-            '<!-- wp:heading --><h2 class="wp-block-heading">FREE та PRO</h2><!-- /wp:heading -->',
             '[uapm_project_field id="' . $id . '" field="free_pro"]',
             '[uapm_project_field id="' . $id . '" field="price"]',
-            '[uapm_download_buttons project_id="' . $id . '"]',
+            '[uapm_project_field id="' . $id . '" field="download"]',
             '[uapm_project_field id="' . $id . '" field="privat_discount_payment"]',
-        );
-        $content = array();
-        foreach ($blocks as $block) {
-            if (strpos($block, '<!-- wp:') === 0) $content[] = $block;
-            else $content[] = "<!-- wp:shortcode -->\n" . $block . "\n<!-- /wp:shortcode -->";
-        }
-        return implode("\n\n", $content);
+            '[uapm_project_field id="' . $id . '" field="instructions"]',
+            '[uapm_project_field id="' . $id . '" field="faq"]',
+        ));
     }
 
     public static function print_product_page_styles() {
@@ -511,7 +504,14 @@ final class UAPM_Product_Pages {
         .uapm-github-download-actions{margin:22px 0 30px}.uapm-download-latest{display:inline-block;padding:12px 24px;border-radius:8px;background:#1769aa;color:#fff!important;text-decoration:none;font-weight:700}
         .uapm-privat-payment{margin:28px 0;padding:22px;border:1px solid #e4b900;border-top:5px solid #e4b900;border-radius:14px;background:#fffdf4}
         .uapm-privat-payment-link{display:inline-block;padding:12px 22px;border-radius:8px;background:#1769aa;color:#fff!important;text-decoration:none;font-weight:700}
-        @media(max-width:600px){.uapm-product-plan{padding:16px}}
+        .uapm-project-logo-wrap{text-align:center;margin:0 auto 24px}.uapm-project-logo-wrap img{max-width:180px;max-height:140px;width:auto;height:auto;object-fit:contain}
+        .uapm-product-long-description,.uapm-product-instructions{font-size:1.04em;line-height:1.75;margin:24px 0}
+        .uapm-product-instructions,.uapm-product-faq{padding:22px;border:1px solid #e1e7ef;border-radius:14px;margin:28px 0;background:#fff}
+        .uapm-product-faq-item{border-bottom:1px solid #e5e7eb;padding:14px 0}.uapm-product-faq-item:last-child{border-bottom:0}
+        .uapm-product-faq-item summary{cursor:pointer;font-weight:700}.uapm-product-faq-answer{padding:10px 0 0;line-height:1.65}
+        .uapm-product-price{font-size:1.2em;font-weight:600;margin:24px 0}
+        .uapm-free-pro-conditions{align-items:stretch}.uapm-product-plan{height:100%;box-sizing:border-box}
+        @media(max-width:600px){.uapm-product-plan{padding:16px}.uapm-product-instructions,.uapm-product-faq{padding:16px}}
         </style>';
     }
 
@@ -944,6 +944,32 @@ final class UAPM_Product_Pages {
             case 'short':
                 $value = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
                 return $value ? '<p>' . esc_html($value) . '</p>' : '';
+            case 'download':
+                if (!class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) return '';
+                $button_ids = get_posts(array(
+                    'post_type' => \\UAPM\\ClickCounter\\UACC_Embedded::CPT,
+                    'post_status' => 'publish', 'numberposts' => 1, 'fields' => 'ids',
+                    'meta_query' => array(
+                        array('key' => '_uacc_project_id', 'value' => $project_id),
+                        array('key' => '_uacc_project_role', 'value' => 'free'),
+                    ),
+                ));
+                return !empty($button_ids) ? do_shortcode('[ua_click_counter id="' . absint($button_ids[0]) . '"]') : '';
+            case 'instructions':
+                $instructions = (string) UAPM_Projects::get_meta($project_id, 'product_instructions', '');
+                return $instructions !== '' ? '<section class="uapm-product-instructions"><h2>Як користуватися</h2><div>' . wpautop(wp_kses_post($instructions)) . '</div></section>' : '';
+            case 'faq':
+                $faq = UAPM_Projects::get_meta($project_id, 'product_faq', array());
+                if (is_string($faq)) $faq = json_decode($faq, true);
+                if (!is_array($faq) || !$faq) return '';
+                $items = array();
+                foreach ($faq as $entry) {
+                    $question = sanitize_text_field($entry['question'] ?? '');
+                    $answer = wp_kses_post($entry['answer'] ?? '');
+                    if ($question === '' || trim(wp_strip_all_tags($answer)) === '') continue;
+                    $items[] = '<details class="uapm-product-faq-item"><summary>' . esc_html($question) . '</summary><div class="uapm-product-faq-answer">' . wpautop($answer) . '</div></details>';
+                }
+                return $items ? '<section class="uapm-product-faq"><h2>Поширені запитання</h2>' . implode('', $items) . '</section>' : '';
             case 'description':
                 $description = (string) UAPM_Projects::get_meta($project_id, 'product_description', '');
                 if ($description !== '') return '<div class="uapm-product-long-description">' . do_shortcode(wp_kses_post($description)) . '</div>';
