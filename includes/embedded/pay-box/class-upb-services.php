@@ -70,7 +70,10 @@ class UPB_Services {
 			$has_pk = ! empty( $in['privat_konvert_enabled'] );
 			$mode = ( $has_fs && $has_pk ) ? 'both' : ( $has_pk ? 'privat' : 'freemius' );
 		}
-		$identity_mode = ( isset( $in['privat_konvert_identity'] ) && 'domain' === $in['privat_konvert_identity'] ) ? 'domain' : 'email';
+		$identity_mode = sanitize_key( $in['privat_konvert_identity'] ?? 'email' );
+		if ( ! in_array( $identity_mode, array( 'domain', 'email', 'domain_email' ), true ) ) $identity_mode = 'email';
+		$comment_mode = sanitize_key( $in['privat_konvert_comment'] ?? 'email' );
+		if ( ! in_array( $comment_mode, array( 'domain', 'email', 'domain_email' ), true ) ) $comment_mode = 'email';
 		return array(
 			'service_type'                 => in_array( sanitize_key( $in['service_type'] ?? 'license' ), array( 'license', 'advertising' ), true ) ? sanitize_key( $in['service_type'] ?? 'license' ) : 'license',
 			'slug'                         => sanitize_title( isset( $in['slug'] ) ? $in['slug'] : '' ),
@@ -87,8 +90,8 @@ class UPB_Services {
 			'privat_konvert_url'           => esc_url_raw( trim( isset( $in['privat_konvert_url'] ) ? $in['privat_konvert_url'] : '' ), array( 'http', 'https' ) ),
 			'privat_konvert_payee'         => sanitize_text_field( isset( $in['privat_konvert_payee'] ) ? $in['privat_konvert_payee'] : '' ),
 			'privat_konvert_details'       => sanitize_textarea_field( isset( $in['privat_konvert_details'] ) ? $in['privat_konvert_details'] : '' ),
-			'privat_konvert_comment'       => ( isset( $in['privat_konvert_comment'] ) && 'domain' === $in['privat_konvert_comment'] ) ? 'domain' : 'email',
-			'privat_konvert_identity'      => ( isset( $in['privat_konvert_identity'] ) && 'domain' === $in['privat_konvert_identity'] ) ? 'domain' : 'email',
+			'privat_konvert_comment'       => $comment_mode,
+			'privat_konvert_identity'      => $identity_mode,
 			'privat_konvert_term'          => $term,
 			'privat_konvert_block_russian' => ! empty( $in['privat_konvert_block_russian'] ) ? 1 : 0,
 			'block_message'                => sanitize_textarea_field( isset( $in['block_message'] ) ? $in['block_message'] : '' ),
