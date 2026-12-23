@@ -9,8 +9,8 @@ if (!defined('ABSPATH')) {
 }
 
 final class UAPM_Download_Link_Migration {
-    const MIGRATION_KEY = 'uapm_product_pages_standardized_1553';
-    const CRON_HOOK = 'uapm_product_pages_standardization_batch_1553';
+    const MIGRATION_KEY = 'uapm_product_pages_gutenberg_1554';
+    const CRON_HOOK = 'uapm_product_pages_gutenberg_batch_1554';
 
     public static function init() {
         add_action('admin_init', array(__CLASS__, 'schedule_migration'), 40);
@@ -67,30 +67,8 @@ final class UAPM_Download_Link_Migration {
             return;
         }
 
-        // Replace legacy/manual shortcode clutter with one canonical layout.
-        // Preserve the previous content once as a post-meta backup.
-        $post_id = absint($result);
-        $post = $post_id ? get_post($post_id) : null;
-        if ($post && in_array($post->post_type, array('post','page'), true)) {
-            $backup_key = '_uapm_pre_standardization_content_1553';
-            if (!metadata_exists('post', $post_id, $backup_key)) {
-                update_post_meta($post_id, $backup_key, (string) $post->post_content);
-            }
-            $canonical = array(
-                '[uapm_project_field id="' . absint($project_id) . '" field="hero_image"]',
-                '[uapm_project_field id="' . absint($project_id) . '" field="description"]',
-                '[uapm_project_screenshots id="' . absint($project_id) . '"]',
-                '[uapm_project_field id="' . absint($project_id) . '" field="free_pro"]',
-                '[uapm_project_field id="' . absint($project_id) . '" field="price"]',
-                '[uapm_download_buttons project_id="' . absint($project_id) . '"]',
-                '[uapm_project_field id="' . absint($project_id) . '" field="privat_discount_payment"]',
-            );
-            $canonical_content = implode("\n\n", $canonical);
-            wp_update_post(wp_slash(array('ID'=>$post_id,'post_content'=>$canonical_content)));
-            update_post_meta($post_id, '_uapm_generated_content_hash', hash('sha256', $canonical_content));
-            update_post_meta($post_id, '_uapm_modular_layout_version', '1.5.53');
-            update_post_meta($post_id, '_uapm_generated_by', 'ua-project-manager');
-        }
+        // UAPM_Product_Pages::generate() now converts only unchanged generated content
+        // into editable Gutenberg blocks. Manually edited content remains untouched.
 
         $latest = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         self::save_missing_link($project_id, 'permanent_download_url', $latest);
