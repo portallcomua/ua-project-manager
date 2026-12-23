@@ -125,7 +125,12 @@ final class UAPM_Download_Link_Migration {
             $linked_post = get_post($linked_post_id);
             if (!$linked_post) continue;
             $old_content = (string) $linked_post->post_content;
-            if (strpos($old_content, 'field="instructions"') === false || strpos($old_content, 'field="faq"') === false) {
+            $required_fields = array('logo','description','free_pro','price','download','privat_discount_payment','instructions','faq');
+            $layout_complete = true;
+            foreach ($required_fields as $required_field) {
+                if (strpos($old_content, 'field="' . $required_field . '"') === false) { $layout_complete = false; break; }
+            }
+            if (!$layout_complete) {
                 $backup_key = '_uapm_pre_shortcode_layout_1555';
                 if (!metadata_exists('post', $linked_post_id, $backup_key)) update_post_meta($linked_post_id, $backup_key, $old_content);
                 wp_update_post(wp_slash(array('ID'=>$linked_post_id,'post_content'=>trim($old_content . "\n\n" . $layout))));
