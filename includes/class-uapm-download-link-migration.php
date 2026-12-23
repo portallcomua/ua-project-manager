@@ -61,6 +61,38 @@ final class UAPM_Download_Link_Migration {
             UAPM_Projects::save_meta($project_id, 'product_page_free_download', '');
         }
 
+        // This bulk repair is strictly in-place: never create a new post for an existing project.
+        $existing_page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
+        $existing_page = $existing_page_id ? get_post($existing_page_id) : null;
+        if (!$existing_page) {
+            $linked = get_posts(array(
+                'post_type' => array('post','page'),
+                'post_status' => array('draft','pending','private','publish'),
+                'posts_per_page' => 1,
+                'fields' => 'all',
+                'meta_key' => '_uapm_project_id',
+                'meta_value' => absint($project_id),
+                'no_found_rows' => true,
+            ));
+            if ($linked) $existing_page = $linked[0];
+        }
+        if (!$existing_page) {
+            $slug = sanitize_title((string) ($project->slug ?: $project->project_key));
+            $matches = get_posts(array(
+                'post_type' => array('post','page'),
+                'post_status' => array('draft','pending','private','publish'),
+                'name' => $slug,
+                'posts_per_page' => 1,
+                'fields' => 'all',
+                'no_found_rows' => true,
+            ));
+            if ($matches) $existing_page = $matches[0];
+        }
+        if (!$existing_page) {
+            UAPM_Projects::save_meta($project_id, 'download_links_sync_status', 'Пропущено: існуючий запис продукту не знайдено; новий запис не створювався.');
+            return;
+        }
+
         $result = UAPM_Product_Pages::generate($project_id);
         if (is_wp_error($result)) {
             UAPM_Projects::save_meta($project_id, 'download_links_sync_status', $result->get_error_message());
