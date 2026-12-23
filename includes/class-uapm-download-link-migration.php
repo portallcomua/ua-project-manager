@@ -9,8 +9,8 @@ if (!defined('ABSPATH')) {
 }
 
 final class UAPM_Download_Link_Migration {
-    const MIGRATION_KEY = 'uapm_product_pages_standardized_1552';
-    const CRON_HOOK = 'uapm_product_pages_standardization_batch_1552';
+    const MIGRATION_KEY = 'uapm_product_pages_standardized_1553';
+    const CRON_HOOK = 'uapm_product_pages_standardization_batch_1553';
 
     public static function init() {
         add_action('admin_init', array(__CLASS__, 'schedule_migration'), 40);
