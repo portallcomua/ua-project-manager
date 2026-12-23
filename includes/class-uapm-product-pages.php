@@ -969,7 +969,7 @@ final class UAPM_Product_Pages {
             case 'download':
                 if (!class_exists('\\UAPM\\ClickCounter\\UACC_Embedded')) return '';
                 $button_ids = get_posts(array(
-                    'post_type' => \\UAPM\\ClickCounter\\UACC_Embedded::CPT,
+                    'post_type' => \UAPM\ClickCounter\UACC_Embedded::CPT,
                     'post_status' => 'publish', 'numberposts' => 1, 'fields' => 'ids',
                     'meta_query' => array(
                         array('key' => '_uacc_project_id', 'value' => $project_id),
