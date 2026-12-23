@@ -99,10 +99,14 @@ final class UAPM_Download_Link_Migration {
     }
 
     public static function process_batch() {
+        $lock_key = self::MIGRATION_KEY . '_lock';
+        if (get_transient($lock_key)) return;
+        set_transient($lock_key, 1, 120);
         $queue = get_option(self::MIGRATION_KEY . '_queue', array());
         if (!is_array($queue) || !$queue) {
             update_option(self::MIGRATION_KEY . '_status', 'completed', false);
             delete_option(self::MIGRATION_KEY . '_queue');
+            delete_transient($lock_key);
             return;
         }
         $batch = array_splice($queue, 0, 5);
@@ -116,6 +120,7 @@ final class UAPM_Download_Link_Migration {
             update_option(self::MIGRATION_KEY . '_status', 'completed', false);
             delete_option(self::MIGRATION_KEY . '_queue');
         }
+        delete_transient($lock_key);
     }
 
     private static function insert_shortcode_into_product_posts($project_id) {
