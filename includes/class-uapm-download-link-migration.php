@@ -35,6 +35,8 @@ final class UAPM_Download_Link_Migration {
         }
         update_option(self::MIGRATION_KEY . '_status', 'running', false);
         if (!wp_next_scheduled(self::CRON_HOOK)) wp_schedule_single_event(time() + 10, self::CRON_HOOK);
+        // Advance one batch during admin requests too; do not rely only on WP-Cron traffic.
+        self::process_batch();
     }
 
     private static function is_latest_release_asset($url) {
@@ -63,6 +65,31 @@ final class UAPM_Download_Link_Migration {
         if (is_wp_error($result)) {
             UAPM_Projects::save_meta($project_id, 'download_links_sync_status', $result->get_error_message());
             return;
+        }
+
+        // Replace legacy/manual shortcode clutter with one canonical layout.
+        // Preserve the previous content once as a post-meta backup.
+        $post_id = absint($result);
+        $post = $post_id ? get_post($post_id) : null;
+        if ($post && in_array($post->post_type, array('post','page'), true)) {
+            $backup_key = '_uapm_pre_standardization_content_1553';
+            if (!metadata_exists('post', $post_id, $backup_key)) {
+                update_post_meta($post_id, $backup_key, (string) $post->post_content);
+            }
+            $canonical = array(
+                '[uapm_project_field id="' . absint($project_id) . '" field="hero_image"]',
+                '[uapm_project_field id="' . absint($project_id) . '" field="description"]',
+                '[uapm_project_screenshots id="' . absint($project_id) . '"]',
+                '[uapm_project_field id="' . absint($project_id) . '" field="free_pro"]',
+                '[uapm_project_field id="' . absint($project_id) . '" field="price"]',
+                '[uapm_download_buttons project_id="' . absint($project_id) . '"]',
+                '[uapm_project_field id="' . absint($project_id) . '" field="privat_discount_payment"]',
+            );
+            $canonical_content = implode("\\n\\n", $canonical);
+            wp_update_post(wp_slash(array('ID'=>$post_id,'post_content'=>$canonical_content)));
+            update_post_meta($post_id, '_uapm_generated_content_hash', hash('sha256', $canonical_content));
+            update_post_meta($post_id, '_uapm_modular_layout_version', '1.5.53');
+            update_post_meta($post_id, '_uapm_generated_by', 'ua-project-manager');
         }
 
         $latest = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
