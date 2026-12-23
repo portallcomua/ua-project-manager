@@ -1060,7 +1060,7 @@ final class UAPM_Cloud_Agent_AI {
         return $repaired;
     }
 
-    private static function call_single_provider($provider, $key, $model, $messages, $tools, $require_tool) {
+    private static function call_single_provider($provider, $key, $model, $messages, $tools, $require_tool, $response_format = null) {
         $catalog = self::provider_catalog();
         $cfg = $catalog[$provider] ?? $catalog['openai'];
         $body = array(
@@ -1071,6 +1071,12 @@ final class UAPM_Cloud_Agent_AI {
             'temperature' => 0.2,
             'max_tokens' => 4500,
         );
+        if (empty($tools)) {
+            unset($body['tools'], $body['tool_choice']);
+        }
+        if (is_array($response_format) && !empty($response_format['type'])) {
+            $body['response_format'] = $response_format;
+        }
         if ($provider === 'openai') {
             $body['parallel_tool_calls'] = false;
         }
@@ -1117,6 +1123,89 @@ final class UAPM_Cloud_Agent_AI {
             'provider' => $provider,
             'model' => $body['model'],
         );
+    }
+
+    /**
+     * Translate UA Multilang content with the centrally configured primary/fallback AI providers.
+     * Reuses provider keys and per-provider daily token budgets from UA Cloud Agent AI.
+     */
+    public static function translate_multilang($title, $excerpt, $content) {
+        $settings = self::settings();
+        $catalog = self::provider_catalog();
+        $candidates = array_slice(self::provider_candidates($settings), 0, 4);
+        $daily_limit = absint($settings['daily_token_limit'] ?? 500000);
+        $daily_key = 'uapm_ai_daily_tokens_' . wp_date('Ymd');
+        $messages = array(
+            array('role' => 'system', 'content' => 'Translate the supplied Ukrainian WordPress content into natural English. Preserve HTML structure, shortcodes and links. Return JSON with exactly title, excerpt, content string properties. Do not add commentary.'),
+            array('role' => 'user', 'content' => wp_json_encode(array(
+                'title' => (string) $title,
+                'excerpt' => (string) $excerpt,
+                'content' => (string) $content,
+            ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)),
+        );
+
+        $last_error = new WP_Error('uapm_multilang_no_provider', 'У UA Project Manager не налаштований доступний AI-провайдер.');
+        foreach ($candidates as $provider) {
+            $key = self::provider_key($provider, $settings);
+            if ($key === '') { continue; }
+
+            $provider_daily_key = 'uapm_ai_daily_tokens_' . wp_date('Ymd') . '_' . $provider;
+            $provider_daily_used = absint(get_option($provider_daily_key, $provider === 'openai' ? get_option($daily_key, 0) : 0));
+            if ($daily_limit > 0 && $provider_daily_used >= $daily_limit) {
+                $last_error = new WP_Error('uapm_multilang_budget_' . $provider, $catalog[$provider]['label'] . ': денний ліміт ' . $daily_limit . ' токенів вичерпано; перевіряю резервного провайдера.');
+                continue;
+            }
+
+            $model = sanitize_text_field((string) ($settings['models'][$provider] ?? ($provider === 'openai' ? ($settings['model'] ?? '') : '')));
+            if ($model === '' && $provider === 'openai' && class_exists('UAPM_Settings')) {
+                $global_settings = UAPM_Settings::get_all();
+                $model = sanitize_text_field((string) ($global_settings['openai_model'] ?? ''));
+            }
+            $default_model = $catalog[$provider]['default_model'];
+            if ($model === '') { $model = $default_model; }
+
+            $result = self::call_single_provider($provider, $key, $model, $messages, array(), false, array('type' => 'json_object'));
+            if (is_wp_error($result) && $model !== $default_model && self::is_unsupported_model_error($result)) {
+                $result = self::call_single_provider($provider, $key, $default_model, $messages, array(), false, array('type' => 'json_object'));
+                if (!is_wp_error($result)) {
+                    if ($provider === 'openai') {
+                        $settings['model'] = $default_model;
+                    } else {
+                        if (!isset($settings['models']) || !is_array($settings['models'])) { $settings['models'] = array(); }
+                        $settings['models'][$provider] = $default_model;
+                    }
+                    update_option(self::OPTION, $settings, false);
+                }
+            }
+
+            if (is_wp_error($result)) {
+                $last_error = $result;
+                continue;
+            }
+
+            $raw = (string) ($result['message']['content'] ?? '');
+            $translation = json_decode($raw, true);
+            if (!is_array($translation) || empty($translation['title']) || empty($translation['content'])) {
+                $last_error = new WP_Error('uapm_multilang_bad_json', $catalog[$provider]['label'] . ' повернув некоректний формат перекладу.');
+                continue;
+            }
+
+            $tokens = absint($result['usage']['total_tokens'] ?? 0);
+            if ($tokens > 0) {
+                update_option($daily_key, absint(get_option($daily_key, 0)) + $tokens, false);
+                update_option($provider_daily_key, $provider_daily_used + $tokens, false);
+            }
+
+            return array(
+                'title' => sanitize_text_field($translation['title']),
+                'excerpt' => sanitize_textarea_field($translation['excerpt'] ?? ''),
+                'content' => wp_kses_post($translation['content']),
+                'provider' => sanitize_key($result['provider'] ?? $provider),
+                'model' => sanitize_text_field($result['model'] ?? $model),
+            );
+        }
+
+        return $last_error;
     }
 
     private static function is_unsupported_model_error($error) {
