@@ -878,6 +878,7 @@ class UPB_Admin {
 				'privat_default_url'     => esc_url_raw( trim( $in['privat_default_url'] ?? '' ), array( 'http', 'https' ) ),
 				'privat_default_payee'   => sanitize_text_field( $in['privat_default_payee'] ?? '' ),
 				'privat_default_details' => sanitize_textarea_field( $in['privat_default_details'] ?? '' ),
+				'privat_default_details_en' => sanitize_textarea_field( $in['privat_default_details_en'] ?? '' ),
 				'privat_block_message'   => sanitize_textarea_field( $in['privat_block_message'] ?? '' ),
 				'privat_block_audio_url' => esc_url_raw( trim( $in['privat_block_audio_url'] ?? '' ), array( 'http', 'https' ) ),
 			),
