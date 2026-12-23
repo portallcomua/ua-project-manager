@@ -1682,17 +1682,17 @@ final class UAPM_REST_API {
         }
 
         $domain_input = sanitize_text_field((string) $request->get_param('domain'));
-        $domain = \\UAPM\\PayBox\\UPB_Freemius::normalize_domain($domain_input);
+        $domain = \UAPM\PayBox\UPB_Freemius::normalize_domain($domain_input);
         if (!$domain || $domain !== strtolower($domain_input)) {
             return new WP_Error('uapm_multilang_domain', 'Не вказано коректний домен сайту.', array('status' => 400));
         }
 
-        $service = \\UAPM\\PayBox\\UPB_Services::by_slug('ua-multilang');
+        $service = \UAPM\PayBox\UPB_Services::by_slug('ua-multilang');
         if (!is_array($service) || empty($service['id']) || empty($service['enabled'])) {
             return new WP_Error('uapm_multilang_service', 'Послугу UA Multilang вимкнено або не знайдено в Pay Box.', array('status' => 403));
         }
 
-        $license = \\UAPM\\PayBox\\UPB_Freemius::get_domain_license((int) $service['id'], $domain);
+        $license = \UAPM\PayBox\UPB_Freemius::get_domain_license((int) $service['id'], $domain);
         if (!$license) {
             return new WP_Error('uapm_multilang_license', 'Для цього домену немає активної ліцензії UA Multilang PRO.', array('status' => 403));
         }
