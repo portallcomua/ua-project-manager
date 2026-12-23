@@ -477,7 +477,7 @@ class UPB_Admin {
 					</tr>
 					<tr>
 						<th><label for="upb-pk-url">Посилання Приват Конверт</label></th>
-						<td><input id="upb-pk-url" name="svc[privat_konvert_url]" type="url" class="large-text" value="<?php echo esc_attr( $v['privat_konvert_url'] ); ?>" placeholder="https://www.privat24.ua/send/..."><p class="description">Залиште URL порожнім, щоб використовувати один спільний Приват Конверт із загальних налаштувань Pay Box для всіх плагінів.</p></td>
+						<td><input id="upb-pk-url" name="svc[privat_konvert_url]" type="url" class="large-text" value="<?php echo esc_attr( $v['privat_konvert_url'] ); ?>" placeholder="https://www.privat24.ua/send/..."><p class="description">Залиште URL порожнім, щоб використовувати один спільний Приват Конверт із загальних налаштувань Pay Box для всіх плагінів.</p><?php $default_konvert = (string) UPB_Settings::get( 'privat_default_url' ); if ( $default_konvert ) : ?><p><a href="<?php echo esc_url( $default_konvert ); ?>" target="_blank" rel="noopener">Загальний Приват-Конверт: <?php echo esc_html( $default_konvert ); ?></a> <button type="button" class="button" id="upb-use-default-kover">Додати в поле</button></p><script>document.getElementById('upb-use-default-kover')?.addEventListener('click',function(){var f=document.getElementById('upb-pk-url');if(f){f.value=<?php echo wp_json_encode( $default_konvert ); ?>;f.dispatchEvent(new Event('change',{bubbles:true}));}});</script><?php endif; ?></td>
 					</tr>
 					<tr>
 						<th><label for="upb-pk-payee">Отримувач / примітка карти</label></th>
@@ -494,8 +494,9 @@ class UPB_Admin {
 								<input type="hidden" name="svc[privat_konvert_identity]" value="domain"><strong>Домен сайту — один сайт + localhost</strong>
 							<?php else : ?>
 								<select id="upb-pk-identity" name="svc[privat_konvert_identity]">
-									<option value="domain" <?php selected( $v['privat_konvert_identity'], 'domain' ); ?>>Домен сайту</option>
-									<option value="email" <?php selected( $v['privat_konvert_identity'], 'email' ); ?>>Email покупця</option>
+									<option value="domain" <?php selected( $v['privat_konvert_identity'], 'domain' ); ?>>Домен</option>
+									<option value="email" <?php selected( $v['privat_konvert_identity'], 'email' ); ?>>Email</option>
+									<option value="domain_email" <?php selected( $v['privat_konvert_identity'], 'domain_email' ); ?>>Домен і email</option>
 								</select>
 							<?php endif; ?>
 							<p class="description">Для ліцензії на один сайт вибирайте домен. Це поле визначає, до чого буде прив’язана активація PRO.</p>
@@ -507,6 +508,7 @@ class UPB_Admin {
 							<select id="upb-pk-comment" name="svc[privat_konvert_comment]">
 								<option value="email" <?php selected( $v['privat_konvert_comment'], 'email' ); ?>>Email покупця</option>
 								<option value="domain" <?php selected( $v['privat_konvert_comment'], 'domain' ); ?>>Домен сайту</option>
+								<option value="domain_email" <?php selected( $v['privat_konvert_comment'], 'domain_email' ); ?>>Домен і email</option>
 							</select>
 							<p class="description">До email або домену автоматично додається назва плагіна. Покупець копіює весь коментар однією кнопкою.</p>
 						</td>
@@ -567,16 +569,17 @@ class UPB_Admin {
 						<td><input id="upb-fs-plan" name="svc[freemius_plan_id]" type="text" class="regular-text code" value="<?php echo esc_attr( $v['freemius_plan_id'] ); ?>"></td>
 					</tr>
 					<tr>
-						<th><label for="upb-fs-checkout">Freemius Checkout URL</label></th>
-						<td><input id="upb-fs-checkout" name="svc[freemius_checkout_url]" type="url" class="large-text" value="<?php echo esc_attr( $v['freemius_checkout_url'] ); ?>" placeholder="https://checkout.freemius.com/..."></td>
-					</tr>
-					<tr>
-						<th><label for="upb-fs-api-token">Freemius API Bearer Token</label></th>
-						<td><input id="upb-fs-api-token" name="svc[freemius_api_token]" type="password" class="large-text code" value="" autocomplete="new-password" placeholder="<?php echo ! empty( $v['freemius_api_token'] ) ? 'API Token збережено — залиште порожнім, щоб не змінювати' : 'Вставте API Bearer Token'; ?>"></td>
-					</tr>
-					<tr>
 						<th><label for="upb-fs-secret">Freemius Product Secret Key</label></th>
 						<td><input id="upb-fs-secret" name="svc[freemius_secret_key]" type="password" class="large-text code" value="" autocomplete="new-password" placeholder="<?php echo ! empty( $v['freemius_secret_key'] ) ? 'Ключ збережено — залиште порожнім, щоб не змінювати' : 'Вставте Product Secret Key'; ?>"></td>
+					</tr>
+					<tr>
+						<th><label for="upb-fs-api-token">API Bearer Authorization Token</label></th>
+						<td><input id="upb-fs-api-token" name="svc[freemius_api_token]" type="password" class="large-text code" value="" autocomplete="new-password" placeholder="<?php echo ! empty( $v['freemius_api_token'] ) ? 'Токен збережено — залиште порожнім, щоб не змінювати' : 'Вставте API Bearer Authorization Token'; ?>"></td>
+					</tr>
+					<tr>
+						<th><label for="upb-fs-checkout">Freemius Checkout URL</label></th>
+						<td><input id="upb-fs-checkout" name="svc[freemius_checkout_url]" type="url" class="large-text" value="<?php echo esc_attr( $v['freemius_checkout_url'] ); ?>" placeholder="https://checkout.freemius.com/...">
+						<?php if ( $id ) : ?><p class="description">Webhook URL (вкажіть його у Freemius → Webhooks):</p><input id="upb-fs-webhook" type="text" readonly class="large-text code" onclick="this.select()" value="<?php echo esc_attr( rest_url( 'upb/v1/freemius/webhook/' . (int) $id ) ); ?>"><button type="button" class="button" onclick="var f=document.getElementById('upb-fs-webhook');f.select();document.execCommand('copy');this.textContent='Скопійовано';">Копіювати webhook</button><?php endif; ?></td>
 					</tr>
 					<tr>
 						<th><label for="upb-days">Загальний термін дії (днів)</label></th>
