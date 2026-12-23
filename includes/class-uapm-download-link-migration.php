@@ -67,8 +67,51 @@ final class UAPM_Download_Link_Migration {
             return;
         }
 
-        // UAPM_Product_Pages::generate() preserves existing copy, appends the standard shortcode layout once,
-        // and backs up then disables Elementor metadata on linked product records.
+        // Apply the same shortcode sections to every already-linked duplicate record.
+        $linked_posts = get_posts(array(
+            'post_type' => array('post','page'),
+            'post_status' => array('draft','pending','private','publish'),
+            'posts_per_page' => -1,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'meta_value' => absint($project_id),
+            'no_found_rows' => true,
+        ));
+        $shortcodes = array(
+            '[uapm_project_field id="' . absint($project_id) . '" field="logo"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="description"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="free_pro"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="price"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="download"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="privat_discount_payment"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="instructions"]',
+            '[uapm_project_field id="' . absint($project_id) . '" field="faq"]',
+        );
+        $layout = implode("\n\n", $shortcodes);
+        foreach ((array) $linked_posts as $linked_post_id) {
+            $linked_post_id = absint($linked_post_id);
+            $linked_post = get_post($linked_post_id);
+            if (!$linked_post) continue;
+            $old_content = (string) $linked_post->post_content;
+            if (strpos($old_content, 'field="instructions"') === false || strpos($old_content, 'field="faq"') === false) {
+                $backup_key = '_uapm_pre_shortcode_layout_1555';
+                if (!metadata_exists('post', $linked_post_id, $backup_key)) update_post_meta($linked_post_id, $backup_key, $old_content);
+                wp_update_post(wp_slash(array('ID'=>$linked_post_id,'post_content'=>trim($old_content . "\n\n" . $layout))));
+            }
+            $elementor_data = get_post_meta($linked_post_id, '_elementor_data', true);
+            if ($elementor_data !== '') {
+                foreach (array('_elementor_data','_elementor_page_settings','_elementor_edit_mode','_elementor_template_type') as $elementor_key) {
+                    $elementor_value = get_post_meta($linked_post_id, $elementor_key, true);
+                    if ($elementor_value !== '') {
+                        $backup_meta_key = '_uapm_backup_' . $elementor_key . '_1555';
+                        if (!metadata_exists('post', $linked_post_id, $backup_meta_key)) update_post_meta($linked_post_id, $backup_meta_key, $elementor_value);
+                        delete_post_meta($linked_post_id, $elementor_key);
+                    }
+                }
+            }
+        }
+
+        // Existing page records are updated in place; no additional posts are created by this migration.
 
         $latest = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         self::save_missing_link($project_id, 'permanent_download_url', $latest);
