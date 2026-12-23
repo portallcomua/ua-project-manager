@@ -85,7 +85,7 @@ final class UAPM_Download_Link_Migration {
                 '[uapm_download_buttons project_id="' . absint($project_id) . '"]',
                 '[uapm_project_field id="' . absint($project_id) . '" field="privat_discount_payment"]',
             );
-            $canonical_content = implode("\\n\\n", $canonical);
+            $canonical_content = implode("\n\n", $canonical);
             wp_update_post(wp_slash(array('ID'=>$post_id,'post_content'=>$canonical_content)));
             update_post_meta($post_id, '_uapm_generated_content_hash', hash('sha256', $canonical_content));
             update_post_meta($post_id, '_uapm_modular_layout_version', '1.5.53');
