@@ -1670,7 +1670,7 @@ final class UAPM_REST_API {
      * Access is limited to domains with an active UA Multilang PayBox license.
      */
     public static function translate_ua_multilang($request) {
-        if (!class_exists('UAPM_Projects') || !class_exists('UAPM_Settings')
+        if (!class_exists('UAPM_Projects') || !class_exists('UAPM_Cloud_Agent_AI')
             || !class_exists('\\UAPM\\PayBox\\UPB_Services')
             || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) {
             return new WP_Error('uapm_multilang_unavailable', 'Центральний сервіс перекладу тимчасово недоступний.', array('status' => 503));
@@ -1714,49 +1714,21 @@ final class UAPM_REST_API {
         }
         set_transient($rate_key, $used + 1, DAY_IN_SECONDS);
 
-        $api_key = UAPM_Settings::get_openai_key();
-        if (is_wp_error($api_key) || trim((string) $api_key) === '') {
-            return new WP_Error('uapm_multilang_ai_key', 'У центральних налаштуваннях UA Project Manager не налаштований OpenAI API key.', array('status' => 503));
-        }
-        $settings = UAPM_Settings::get_all();
-        $model = !empty($settings['openai_model']) ? sanitize_text_field($settings['openai_model']) : 'gpt-4o-mini';
-        $payload = array(
-            'model' => $model,
-            'response_format' => array('type' => 'json_object'),
-            'messages' => array(
-                array('role' => 'system', 'content' => 'Translate the supplied Ukrainian WordPress content into natural English. Preserve HTML structure, shortcodes and links. Return JSON with exactly title, excerpt, content string properties. Do not add commentary.'),
-                array('role' => 'user', 'content' => wp_json_encode(array('title' => $title, 'excerpt' => $excerpt, 'content' => $content), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)),
-            ),
-        );
-        $response = wp_remote_post('https://api.openai.com/v1/chat/completions', array(
-            'timeout' => 100,
-            'redirection' => 0,
-            'headers' => array(
-                'Authorization' => 'Bearer ' . trim((string) $api_key),
-                'Content-Type' => 'application/json',
-                'Accept' => 'application/json',
-            ),
-            'body' => wp_json_encode($payload),
-        ));
-        if (is_wp_error($response)) {
-            return new WP_Error('uapm_multilang_ai_http', 'Не вдалося з’єднатися з OpenAI: ' . sanitize_text_field($response->get_error_message()), array('status' => 502));
-        }
-        $http_code = (int) wp_remote_retrieve_response_code($response);
-        $body = json_decode(wp_remote_retrieve_body($response), true);
-        $message = $body['choices'][0]['message']['content'] ?? '';
-        $translation = is_string($message) ? json_decode($message, true) : null;
-        if ($http_code < 200 || $http_code >= 300 || !is_array($translation)
-            || empty($translation['title']) || empty($translation['content'])) {
-            $error = !empty($body['error']['message']) ? sanitize_text_field($body['error']['message']) : 'OpenAI повернув некоректну відповідь.';
-            return new WP_Error('uapm_multilang_ai_response', $error, array('status' => 502));
+        $translation = UAPM_Cloud_Agent_AI::translate_multilang($title, $excerpt, $content);
+        if (is_wp_error($translation)) {
+            return new WP_Error(
+                'uapm_multilang_ai_failed',
+                sanitize_text_field($translation->get_error_message()),
+                array('status' => 502)
+            );
         }
 
         return rest_ensure_response(array(
             'success' => true,
             'translation' => array(
-                'title' => sanitize_text_field($translation['title']),
+                'title' => sanitize_text_field($translation['title'] ?? ''),
                 'excerpt' => sanitize_textarea_field($translation['excerpt'] ?? ''),
-                'content' => wp_kses_post($translation['content']),
+                'content' => wp_kses_post($translation['content'] ?? ''),
             ),
         ));
     }
