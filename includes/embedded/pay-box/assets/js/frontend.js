@@ -190,6 +190,7 @@
 		if (els.pkIdentity) {
 			els.pkIdentity.addEventListener('input', updatePaymentComment);
 		}
+		if (els.pkEmail) { els.pkEmail.addEventListener('input', updatePaymentComment); }
 		if (els.pkCopy) {
 			els.pkCopy.addEventListener('click', function () {
 				var value = paymentComment();
