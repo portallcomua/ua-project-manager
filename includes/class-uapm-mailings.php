@@ -781,26 +781,8 @@ class UAPM_Mailings {
                 return;
             }
 
-            if (class_exists('UAPM_Settings')) {
-                $limit = UAPM_Settings::mail_rate_limit_check();
-                if (is_wp_error($limit)) {
-                    $code = $limit->get_error_code();
-                    // AJAX batches follow the working UA Email Newsletter pattern:
-                    // send a small group in one request, but never bypass hourly/daily caps.
-                    if (!($ignore_interval && $code === 'uapm_mail_interval')) {
-                        if ($schedule_next) {
-                            $settings = UAPM_Settings::get_all();
-                            $delay = $code === 'uapm_mail_day_limit'
-                                ? DAY_IN_SECONDS
-                                : ($code === 'uapm_mail_interval'
-                                    ? max(10, absint($settings['mail_interval_seconds'] ?? 60))
-                                    : HOUR_IN_SECONDS);
-                            wp_schedule_single_event(time() + $delay, 'uapm_process_mailing_recipient', array($mailing_id));
-                        }
-                        return;
-                    }
-                }
-            }
+            // No UAPM hourly/daily cap or artificial per-recipient delay.
+            // wp_mail()/SMTP provider errors are still recorded normally.
 
             $email = strtolower(sanitize_email((string) ($next->email ?? '')));
             $sent = absint($mailing->sent_count);
