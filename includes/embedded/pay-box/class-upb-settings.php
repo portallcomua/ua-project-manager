@@ -14,7 +14,8 @@ class UPB_Settings {
 			'delete_data'            => 0,
 			'privat_default_url'     => '',
 			'privat_default_payee'   => '',
-			'privat_default_details' => 'Вкажіть у коментарі до переказу ваш email або домен сайту.',
+			'privat_default_details'    => 'Вкажіть у коментарі до переказу ваш email або домен сайту.',
+			'privat_default_details_en' => 'Please include your purchase email address or website domain in the payment comment.',
 			'privat_block_message'   => 'Оплата відхилена: доступ не надається особам, які заперечують територіальну цілісність України.',
 			'privat_block_audio_url' => '',
 		);
