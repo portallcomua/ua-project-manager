@@ -67,8 +67,8 @@ final class UAPM_Download_Link_Migration {
             return;
         }
 
-        // UAPM_Product_Pages::generate() now converts only unchanged generated content
-        // into editable Gutenberg blocks. Manually edited content remains untouched.
+        // UAPM_Product_Pages::generate() preserves existing copy, appends the standard shortcode layout once,
+        // and backs up then disables Elementor metadata on linked product records.
 
         $latest = (string) UAPM_Projects::get_meta($project_id, 'product_page_free_download', '');
         self::save_missing_link($project_id, 'permanent_download_url', $latest);
