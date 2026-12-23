@@ -97,6 +97,12 @@ final class UAPM_REST_API {
             ),
         ));
 
+        register_rest_route(self::NAMESPACE, '/projects/ua-multilang/translate', array(
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => array(__CLASS__, 'translate_ua_multilang'),
+            'permission_callback' => '__return_true',
+        ));
+
         register_rest_route(self::NAMESPACE, '/activation', array(
             'methods' => WP_REST_Server::READABLE,
             'callback' => array(__CLASS__, 'activation_status'),
@@ -1636,7 +1642,8 @@ final class UAPM_REST_API {
         }
 
         $product_page_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
-        $product_page_url = $product_page_id ? get_permalink($product_page_id) : '';
+        $product_page_url = (string) UAPM_Projects::get_meta($project_id, 'product_page_url', '');
+        if ($product_page_url === '' && $product_page_id) { $product_page_url = get_permalink($product_page_id); }
 
         return array(
             'id' => $project_id,
@@ -1656,6 +1663,102 @@ final class UAPM_REST_API {
             'website' => isset($project->website_url) ? esc_url_raw($project->website_url) : '',
             'documentation_url' => isset($project->documentation_url) ? esc_url_raw($project->documentation_url) : '',
         );
+    }
+
+    /**
+     * Translate UA Multilang content through the central UAPM OpenAI key.
+     * Access is limited to domains with an active UA Multilang PayBox license.
+     */
+    public static function translate_ua_multilang($request) {
+        if (!class_exists('UAPM_Projects') || !class_exists('UAPM_Settings')
+            || !class_exists('\\UAPM\\PayBox\\UPB_Services')
+            || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) {
+            return new WP_Error('uapm_multilang_unavailable', 'Центральний сервіс перекладу тимчасово недоступний.', array('status' => 503));
+        }
+
+        $project = UAPM_Projects::get_by_slug('ua-multilang');
+        if (!$project || sanitize_key((string) $project->status) !== 'active') {
+            return new WP_Error('uapm_multilang_project', 'Проєкт UA Multilang неактивний або не знайдений.', array('status' => 404));
+        }
+
+        $domain_input = sanitize_text_field((string) $request->get_param('domain'));
+        $domain = \\UAPM\\PayBox\\UPB_Freemius::normalize_domain($domain_input);
+        if (!$domain || $domain !== strtolower($domain_input)) {
+            return new WP_Error('uapm_multilang_domain', 'Не вказано коректний домен сайту.', array('status' => 400));
+        }
+
+        $service = \\UAPM\\PayBox\\UPB_Services::by_slug('ua-multilang');
+        if (!is_array($service) || empty($service['id']) || empty($service['enabled'])) {
+            return new WP_Error('uapm_multilang_service', 'Послугу UA Multilang вимкнено або не знайдено в Pay Box.', array('status' => 403));
+        }
+
+        $license = \\UAPM\\PayBox\\UPB_Freemius::get_domain_license((int) $service['id'], $domain);
+        if (!$license) {
+            return new WP_Error('uapm_multilang_license', 'Для цього домену немає активної ліцензії UA Multilang PRO.', array('status' => 403));
+        }
+
+        $title = sanitize_text_field((string) $request->get_param('title'));
+        $excerpt = sanitize_textarea_field((string) $request->get_param('excerpt'));
+        $content = wp_kses_post((string) $request->get_param('content'));
+        if ($title === '' || $content === '') {
+            return new WP_Error('uapm_multilang_empty', 'Немає вмісту для перекладу.', array('status' => 400));
+        }
+        if (strlen($title . $excerpt . $content) > 50000) {
+            return new WP_Error('uapm_multilang_too_large', 'Обсяг вмісту для одного перекладу перевищує 50 000 символів.', array('status' => 413));
+        }
+
+        $rate_key = 'uapm_multilang_translate_' . hash('sha256', $domain . '|' . gmdate('Y-m-d'));
+        $used = absint(get_transient($rate_key));
+        if ($used >= 250) {
+            return new WP_Error('uapm_multilang_rate_limit', 'Досягнуто денний ліміт AI-перекладів для цього домену. Спробуйте завтра.', array('status' => 429));
+        }
+        set_transient($rate_key, $used + 1, DAY_IN_SECONDS);
+
+        $api_key = UAPM_Settings::get_openai_key();
+        if (is_wp_error($api_key) || trim((string) $api_key) === '') {
+            return new WP_Error('uapm_multilang_ai_key', 'У центральних налаштуваннях UA Project Manager не налаштований OpenAI API key.', array('status' => 503));
+        }
+        $settings = UAPM_Settings::get_all();
+        $model = !empty($settings['openai_model']) ? sanitize_text_field($settings['openai_model']) : 'gpt-4o-mini';
+        $payload = array(
+            'model' => $model,
+            'response_format' => array('type' => 'json_object'),
+            'messages' => array(
+                array('role' => 'system', 'content' => 'Translate the supplied Ukrainian WordPress content into natural English. Preserve HTML structure, shortcodes and links. Return JSON with exactly title, excerpt, content string properties. Do not add commentary.'),
+                array('role' => 'user', 'content' => wp_json_encode(array('title' => $title, 'excerpt' => $excerpt, 'content' => $content), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)),
+            ),
+        );
+        $response = wp_remote_post('https://api.openai.com/v1/chat/completions', array(
+            'timeout' => 100,
+            'redirection' => 0,
+            'headers' => array(
+                'Authorization' => 'Bearer ' . trim((string) $api_key),
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+            ),
+            'body' => wp_json_encode($payload),
+        ));
+        if (is_wp_error($response)) {
+            return new WP_Error('uapm_multilang_ai_http', 'Не вдалося з’єднатися з OpenAI: ' . sanitize_text_field($response->get_error_message()), array('status' => 502));
+        }
+        $http_code = (int) wp_remote_retrieve_response_code($response);
+        $body = json_decode(wp_remote_retrieve_body($response), true);
+        $message = $body['choices'][0]['message']['content'] ?? '';
+        $translation = is_string($message) ? json_decode($message, true) : null;
+        if ($http_code < 200 || $http_code >= 300 || !is_array($translation)
+            || empty($translation['title']) || empty($translation['content'])) {
+            $error = !empty($body['error']['message']) ? sanitize_text_field($body['error']['message']) : 'OpenAI повернув некоректну відповідь.';
+            return new WP_Error('uapm_multilang_ai_response', $error, array('status' => 502));
+        }
+
+        return rest_ensure_response(array(
+            'success' => true,
+            'translation' => array(
+                'title' => sanitize_text_field($translation['title']),
+                'excerpt' => sanitize_textarea_field($translation['excerpt'] ?? ''),
+                'content' => wp_kses_post($translation['content']),
+            ),
+        ));
     }
 
     /**
