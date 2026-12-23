@@ -46,6 +46,8 @@ final class UAPM_Admin {
             'uapm-hub-tasks' => 'Задачі',
             'uapm-hub-statistics' => 'Статистика',
             'uapm-hub-settings' => 'Налаштування',
+            'uapm-hub-marketplaces' => 'Маркетплейси',
+            'uapm-hub-marketplaces' => 'Маркетплейси',
         );
 
         $referral_slugs = array('uapm-referrals', 'uapm-referral', 'uapm-referral-system');
@@ -397,6 +399,7 @@ final class UAPM_Admin {
             'uapm-hub-tasks' => array('uapm-tasks', 'uapm-milestones', 'uapm-task-sync'),
             'uapm-hub-statistics' => array('uapm-analytics', 'uapm-reports'),
             'uapm-hub-referrals' => array('uapm-referrals', 'uapm-referral', 'uapm-referral-system'),
+            'uapm-hub-marketplaces' => array('uapm-marketplaces'),
             'uapm-hub-settings' => array('uapm-settings', 'uapm-import', 'uapm-export', 'uapm-dependencies', 'uapm-search', 'uapm-github', 'uapm-code-generator', 'uapm-code-inspector', 'uapm-integrations', 'uapm-downloads', 'uapm-installations', 'uapm-sync'),
         );
 
@@ -442,6 +445,7 @@ final class UAPM_Admin {
             'uapm-referrals' => 'Реферальна система',
             'uapm-referral' => 'Реферальна система',
             'uapm-referral-system' => 'Реферальна система',
+            'uapm-marketplaces' => 'Готовність продуктів',
             'uapm-settings' => 'Загальні налаштування',
             'uapm-import' => 'Імпорт даних',
             'uapm-export' => 'Експорт проєктів CSV',
@@ -583,6 +587,9 @@ final class UAPM_Admin {
             )),
             'uapm-hub-referrals' => array('title' => 'Реферальна система', 'description' => 'Реферальні інструменти.', 'links' => array(
                 array('Реферальна система', 'uapm-referrals', 'Керування реферальними посиланнями та переходами.')
+            )),
+            'uapm-hub-marketplaces' => array('title' => 'Маркетплейси', 'description' => 'Перевірка готовності продуктів і підготовка дистрибутивів для каталогів та маркетплейсів.', 'links' => array(
+                array('Готовність продуктів', 'uapm-marketplaces', 'Аналіз GitHub-репозиторіїв і контрольний список для WordPress.org, Envato та TemplateMonster.')
             )),
             'uapm-hub-settings' => array('title' => 'Налаштування', 'description' => 'Системні параметри та інструменти.', 'links' => array(
                 array('Загальні налаштування', 'uapm-settings', 'Параметри UA Project Manager.'),
