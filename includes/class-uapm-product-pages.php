@@ -959,7 +959,10 @@ final class UAPM_Product_Pages {
                 if (!$image_url) $image_url = $logo;
                 return $image_url ? '<figure class="uapm-product-hero-image"><img src="' . esc_url($image_url) . '" alt="' . esc_attr($project->name) . '" loading="eager" style="display:block;max-width:100%;height:auto;margin:0 auto 24px"></figure>' : '';
             case 'logo':
-                return $logo ? '<p class="uapm-project-logo-wrap"><img src="' . esc_url($logo) . '" alt="' . esc_attr($project->name) . '" style="display:block;max-width:150px;height:auto"></p>' : '';
+                $featured_id = get_post_thumbnail_id(get_queried_object_id());
+                $image_url = $featured_id ? wp_get_attachment_image_url($featured_id, 'large') : '';
+                if (!$image_url) $image_url = $logo;
+                return $image_url ? '<p class="uapm-project-logo-wrap"><img src="' . esc_url($image_url) . '" alt="' . esc_attr($project->name) . '" loading="lazy"></p>' : '';
             case 'short':
                 $value = (string) UAPM_Projects::get_meta($project_id, 'promo_short', $project->description);
                 return $value ? '<p>' . esc_html($value) . '</p>' : '';
