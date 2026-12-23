@@ -189,14 +189,18 @@ class UPB_Rest {
 			}
 		}
 
-		$identity_mode = ( ( $svc['privat_konvert_identity'] ?? 'email' ) === 'domain' ) ? 'domain' : 'email';
+		$identity_mode = sanitize_key( $svc['privat_konvert_identity'] ?? 'email' );
+		if ( ! in_array( $identity_mode, array( 'domain', 'email', 'domain_email' ), true ) ) $identity_mode = 'email';
 		$raw_identity  = trim( sanitize_text_field( (string) $req->get_param( 'identity' ) ) );
 		$buyer_email   = sanitize_email( (string) $req->get_param( 'email' ) );
 
-		if ( 'domain' === $identity_mode ) {
+		if ( in_array( $identity_mode, array( 'domain', 'domain_email' ), true ) ) {
 			$target = UPB_Freemius::normalize_domain( $raw_identity );
 			if ( '' === $target ) {
 				return new \WP_REST_Response( array( 'message' => 'Вкажіть коректний домен сайту (наприклад, mysite.com.ua).' ), 400 );
+			}
+			if ( 'domain_email' === $identity_mode && ! is_email( $buyer_email ) ) {
+				return new \WP_REST_Response( array( 'message' => 'Вкажіть коректний email покупця.' ), 400 );
 			}
 		} else {
 			$target = sanitize_email( $raw_identity ?: $buyer_email );
@@ -243,7 +247,7 @@ class UPB_Rest {
 				'project_id'        => $project_id,
 				'customer_email'    => $buyer_email,
 				'activation_target' => $target,
-				'activation_type'   => $identity_mode,
+				'activation_type'   => in_array( $identity_mode, array( 'domain', 'domain_email' ), true ) ? 'domain' : 'email',
 				'amount'            => $amount,
 				'currency'          => $currency,
 				'payment_method'    => 'privat_envelope',
@@ -256,8 +260,13 @@ class UPB_Rest {
 
 		$term = (int) ( $svc['privat_konvert_term'] ?? 9999 );
 		$term_label = ( 30 === $term ) ? '1 місяць' : ( ( 365 === $term ) ? '1 рік' : 'Безстроково (9999 днів)' );
-		$comment_mode = ( ( $svc['privat_konvert_comment'] ?? 'email' ) === 'domain' ) ? 'domain' : 'email';
-		$comment_identity = ( 'domain' === $comment_mode ) ? $target : ( $buyer_email ?: $target );
+		$comment_mode = sanitize_key( $svc['privat_konvert_comment'] ?? 'email' );
+		if ( ! in_array( $comment_mode, array( 'domain', 'email', 'domain_email' ), true ) ) $comment_mode = 'email';
+		if ( 'domain_email' === $comment_mode ) {
+			$comment_identity = trim( $buyer_email . ' — ' . $target, ' —' );
+		} else {
+			$comment_identity = ( 'domain' === $comment_mode ) ? $target : ( $buyer_email ?: $target );
+		}
 		$payment_comment = $comment_identity . ' — ' . sanitize_text_field( (string) ( $svc['name'] ?? 'Плагін' ) );
 
 		return new \WP_REST_Response(
