@@ -1077,7 +1077,7 @@ final class UAPM_Cloud_Agent_AI {
         if (is_array($response_format) && !empty($response_format['type'])) {
             $body['response_format'] = $response_format;
         }
-        if ($provider === 'openai') {
+        if ($provider === 'openai' && !empty($tools)) {
             $body['parallel_tool_calls'] = false;
         }
         $headers = array(
