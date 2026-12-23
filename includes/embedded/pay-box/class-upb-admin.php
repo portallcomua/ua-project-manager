@@ -495,18 +495,7 @@ class UPB_Admin {
 								<option value="email" <?php selected( $v['privat_konvert_identity'], 'email' ); ?>>Email</option>
 								<option value="domain_email" <?php selected( $v['privat_konvert_identity'], 'domain_email' ); ?>>Домен і email</option>
 							</select>
-							<p class="description">Для ліцензії на один сайт вибирайте домен. Це поле визначає, до чого буде прив’язана активація PRO.</p>
-						</td>
-					</tr>
-					<tr>
-						<th><label for="upb-pk-comment">Що вказати в коментарі до платежу</label></th>
-						<td>
-							<select id="upb-pk-comment" name="svc[privat_konvert_comment]">
-								<option value="email" <?php selected( $v['privat_konvert_comment'], 'email' ); ?>>Email покупця</option>
-								<option value="domain" <?php selected( $v['privat_konvert_comment'], 'domain' ); ?>>Домен сайту</option>
-								<option value="domain_email" <?php selected( $v['privat_konvert_comment'], 'domain_email' ); ?>>Домен і email</option>
-							</select>
-							<p class="description">До email або домену автоматично додається назва плагіна. Покупець копіює весь коментар однією кнопкою.</p>
+							<p class="description">Це єдине налаштування: визначає прив’язку PRO та дані, які покупець вказує в коментарі платежу. «Домен і email» зберігає обидва значення.</p>
 						</td>
 					</tr>
 					<tr>
