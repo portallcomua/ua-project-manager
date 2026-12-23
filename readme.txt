@@ -1,3 +1,7 @@
+= 1.5.57 =
+* Add a domain-license-checked central translation endpoint for UA Multilang. Translation requests use the centrally stored OpenAI key; no API key is sent to remote plugin installs.
+* Extend the public project endpoint with configured Free/PRO plan details and the canonical product page URL.
+
 = 1.5.51 =
 * Extend the public project REST endpoint with the configured product description, Free/PRO plan features and limits, and canonical product page URL for connected plugins.
 * Keep payment credentials private; expose only public plan data and the product-page destination.
@@ -317,7 +321,7 @@ Tags: project management, licensing, freemius, payments, tasks, outreach
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.5.38
+Stable tag: 1.5.57
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
