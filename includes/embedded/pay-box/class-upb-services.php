@@ -72,8 +72,7 @@ class UPB_Services {
 		}
 		$identity_mode = sanitize_key( $in['privat_konvert_identity'] ?? 'email' );
 		if ( ! in_array( $identity_mode, array( 'domain', 'email', 'domain_email' ), true ) ) $identity_mode = 'email';
-		$comment_mode = sanitize_key( $in['privat_konvert_comment'] ?? 'email' );
-		if ( ! in_array( $comment_mode, array( 'domain', 'email', 'domain_email' ), true ) ) $comment_mode = 'email';
+		$comment_mode = $identity_mode; // One buyer identity setting drives both license binding and payment comment.
 		return array(
 			'service_type'                 => in_array( sanitize_key( $in['service_type'] ?? 'license' ), array( 'license', 'advertising' ), true ) ? sanitize_key( $in['service_type'] ?? 'license' ) : 'license',
 			'slug'                         => sanitize_title( isset( $in['slug'] ) ? $in['slug'] : '' ),
