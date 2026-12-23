@@ -659,18 +659,18 @@ final class UAPM_Product_Pages {
                 if (strpos($current_content, 'field="instructions"') === false || strpos($current_content, 'field="faq"') === false) {
                     $backup_key = '_uapm_pre_shortcode_layout_1555';
                     if (!metadata_exists('post', $post_id, $backup_key)) update_post_meta($post_id, $backup_key, $current_content);
-                    $post_data['post_content'] = trim($current_content . "\\n\\n" . $content);
+                    $post_data['post_content'] = trim($current_content . "\n\n" . $content);
                 }
-                // Disable Elementor on UAPM product records only; retain a full meta backup first.
-                $elementor_data = get_post_meta($post_id, '_elementor_data', true);
-                if ($elementor_data !== '') {
-                    foreach (array('_elementor_data','_elementor_page_settings','_elementor_edit_mode','_elementor_template_type') as $elementor_key) {
-                        $elementor_value = get_post_meta($post_id, $elementor_key, true);
-                        if ($elementor_value !== '') {
-                            $backup_meta_key = '_uapm_backup_' . $elementor_key . '_1555';
-                            if (!metadata_exists('post', $post_id, $backup_meta_key)) update_post_meta($post_id, $backup_meta_key, $elementor_value);
-                            delete_post_meta($post_id, $elementor_key);
-                        }
+            }
+            // Disable Elementor for every linked product record, including posts with empty post_content.
+            $elementor_data = get_post_meta($post_id, '_elementor_data', true);
+            if ($elementor_data !== '') {
+                foreach (array('_elementor_data','_elementor_page_settings','_elementor_edit_mode','_elementor_template_type') as $elementor_key) {
+                    $elementor_value = get_post_meta($post_id, $elementor_key, true);
+                    if ($elementor_value !== '') {
+                        $backup_meta_key = '_uapm_backup_' . $elementor_key . '_1555';
+                        if (!metadata_exists('post', $post_id, $backup_meta_key)) update_post_meta($post_id, $backup_meta_key, $elementor_value);
+                        delete_post_meta($post_id, $elementor_key);
                     }
                 }
             }
