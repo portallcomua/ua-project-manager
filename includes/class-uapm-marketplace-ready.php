@@ -17,6 +17,7 @@ final class UAPM_Marketplace_Ready {
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 30);
         add_action('admin_post_uapm_marketplace_scan', array(__CLASS__, 'handle_scan'));
         add_action('admin_post_uapm_marketplace_scan_all', array(__CLASS__, 'handle_scan_all'));
+        add_action('admin_post_uapm_marketplace_build', array(__CLASS__, 'handle_build'));
     }
 
     public static function register_menu() {
@@ -83,6 +84,34 @@ final class UAPM_Marketplace_Ready {
         }
         update_option(self::OPTION, $profiles, false);
         self::redirect_notice(sprintf('Перевірено проєктів: %1$d. Пропущено без коректного GitHub-репозиторію: %2$d.', $scanned, $skipped), $scanned ? 'success' : 'warning');
+    }
+
+    public static function handle_build() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+        check_admin_referer('uapm_marketplace_build');
+        $repo = isset($_POST['repository']) ? sanitize_text_field(wp_unslash($_POST['repository'])) : '';
+        $repo = preg_replace('#^https?://github\\.com/#i', '', trim($repo));
+        $repo = preg_replace('/\\.git$/i', '', $repo);
+        $repo = trim($repo, '/');
+        $branch = isset($_POST['branch']) ? sanitize_text_field(wp_unslash($_POST['branch'])) : 'main';
+        $type = isset($_POST['project_type']) ? sanitize_text_field(wp_unslash($_POST['project_type'])) : '';
+        if (!class_exists('UAPM_Marketplace_Builder')) {
+            self::redirect_notice('Модуль збірки архівів не завантажено.', 'error');
+        }
+        $build = UAPM_Marketplace_Builder::build($repo, $branch, $type);
+        $profiles = self::profiles();
+        if (is_wp_error($build)) {
+            $profiles[$repo]['build_error'] = $build->get_error_message();
+            update_option(self::OPTION, $profiles, false);
+            self::redirect_notice('Помилка збірки: ' . $build->get_error_message(), 'error');
+        }
+        $profiles[$repo]['builds'] = $build['targets'];
+        $profiles[$repo]['build_version'] = $build['version'];
+        $profiles[$repo]['build_error'] = '';
+        update_option(self::OPTION, $profiles, false);
+        self::redirect_notice('Архіви створено: ' . implode(', ', array_keys($build['targets'])) . '. Це підготовлені пакети, а не підтвердження проходження перевірки маркетплейсу.', 'success');
     }
 
     private static function redirect_notice($message, $type) {
@@ -206,6 +235,22 @@ final class UAPM_Marketplace_Ready {
         foreach ($profiles as $repo => $profile) {
             echo '<div class="card" style="max-width:1050px;padding:16px;margin:16px 0">';
             echo '<h2><a href="' . esc_url('https://github.com/' . rawurlencode($repo)) . '" target="_blank" rel="noopener">' . esc_html($repo) . '</a></h2>';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:12px 0;padding:12px;background:#f6f7f7">';
+            echo '<input type="hidden" name="action" value="uapm_marketplace_build">';
+            wp_nonce_field('uapm_marketplace_build');
+            echo '<input type="hidden" name="repository" value="' . esc_attr($repo) . '">';
+            echo '<input type="hidden" name="branch" value="' . esc_attr(isset($profile['branch']) ? $profile['branch'] : 'main') . '">';
+            echo '<input type="hidden" name="project_type" value="' . esc_attr(isset($profile['project_type']) ? $profile['project_type'] : '') . '">';
+            echo '<button class="button button-secondary">Створити архіви для доступних маркетплейсів</button></form>';
+            if (!empty($profile['build_error'])) { echo '<div class="notice notice-error inline"><p>' . esc_html($profile['build_error']) . '</p></div>'; }
+            if (!empty($profile['builds']) && is_array($profile['builds'])) {
+                echo '<p><strong>Остання збірка:</strong></p><ul>';
+                foreach ($profile['builds'] as $target => $artifact) {
+                    if (empty($artifact['url'])) { continue; }
+                    echo '<li><a href="' . esc_url($artifact['url']) . '" target="_blank" rel="noopener">' . esc_html($target . ' — ' . ($artifact['file'] ?? 'ZIP')) . '</a> (' . size_format(absint($artifact['size'] ?? 0)) . ')</li>';
+                }
+                echo '</ul>';
+            }
             if (!empty($profile['error'])) {
                 echo '<div class="notice notice-error inline"><p>' . esc_html($profile['error']) . '</p></div>';
             } else {
