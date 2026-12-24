@@ -35,6 +35,7 @@ function wp_next_scheduled($hook) { return 1; }
 function wp_parse_url($url) { return parse_url($url); }
 function esc_url_raw($url) { return filter_var($url, FILTER_SANITIZE_URL); }
 function is_wp_error($value) { return $value instanceof WP_Error; }
+function wp_json_encode($value, $flags = 0) { return json_encode($value, $flags); }
 function wp_mkdir_p($path) { return is_dir($path) || mkdir($path, 0777, true); }
 function wp_upload_dir() { return array('basedir'=>WP_CONTENT_DIR . '/uploads','error'=>false); }
 function trailingslashit($path) { return rtrim((string) $path, '/\\\\') . '/'; }
@@ -95,8 +96,13 @@ check(invoke_private('UAPM_Cloud_Agent_AI', 'is_unsupported_model_error', array(
 $auth_error = new WP_Error('uapm_ai_api', 'Incorrect API key provided.', array('status'=>401));
 check(invoke_private('UAPM_Cloud_Agent_AI', 'is_unsupported_model_error', array($auth_error)) === false, 'authentication errors do not trigger model fallback');
 
-$candidates = invoke_private('UAPM_Cloud_Agent_AI', 'provider_candidates', array(array('provider'=>'openai','fallback_provider'=>'groq')));
-check($candidates === array('openai','groq'), 'provider failover is restricted to primary and explicit fallback');
+$fake_provider_key = invoke_private('UAPM_Cloud_Agent_AI', 'encrypt_key', array('configured-but-not-selected-key'));
+$candidates = invoke_private('UAPM_Cloud_Agent_AI', 'provider_candidates', array(array(
+    'provider'=>'openai',
+    'fallback_provider'=>'groq',
+    'keys'=>array('gemini'=>$fake_provider_key,'openrouter'=>$fake_provider_key),
+)));
+check($candidates === array('openai','groq'), 'provider failover ignores configured providers that were not explicitly selected');
 
 $file_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('wordpress_file_write', array('path'=>'themes/example/style.css')));
 check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($file_requirement, 'wordpress_file_read', array('path'=>'themes/example/style.css'))) === true, 'file mutation requires a read of the same path');
@@ -109,9 +115,18 @@ $queue_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-queue
 check(strpos($queue_source, "'interval' => 60") !== false, 'generic queue runs on a one-minute schedule');
 check(strpos($queue_source, 'if (!has_filter($executor_hook))') !== false, 'generic queue rejects task types without a registered executor');
 $legacy_agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
+check(strpos($legacy_agent_source, "'action'=>'site_capabilities'") !== false, 'admin connection test checks authentication and WordPress permissions, not only site reachability');
+check(strpos($legacy_agent_source, 'Перевірка з\'єднання та прав доступу') !== false, 'admin labels the connection test as including permissions');
 check(strpos($legacy_agent_source, 'catch (Throwable $exception)') !== false, 'legacy Cloud Agent catches executor exceptions');
 check(strpos($legacy_agent_source, "delete_transient('uapm_cloud_agent_worker_lock')") !== false, 'legacy Cloud Agent releases its worker lock in finally');
 
+$failure_state = array('failed_tool_calls'=>0);
+invoke_private('UAPM_Cloud_Agent_AI', 'record_tool_failure', array(&$failure_state, 'wordpress_update_content', array('id'=>7)));
+$failure_state['failed_tool_calls']++;
+check(invoke_private('UAPM_Cloud_Agent_AI', 'unresolved_tool_failure_count', array($failure_state)) === 1, 'a tool failure remains unresolved despite unrelated successful calls');
+invoke_private('UAPM_Cloud_Agent_AI', 'resolve_tool_failure', array(&$failure_state, 'wordpress_update_content', array('id'=>7)));
+check(invoke_private('UAPM_Cloud_Agent_AI', 'unresolved_tool_failure_count', array($failure_state)) === 0, 'a matching successful retry resolves the earlier failure');
+check(invoke_private('UAPM_Cloud_Agent_AI', 'unresolved_tool_failure_count', array(array('failed_tool_calls'=>2))) === 2, 'legacy failure counts are not masked by successful tool totals');
 $github_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('github_write', array('path'=>'repos/portallcomua/demo/contents/readme.md')));
 check(($github_requirement['tool'] ?? '') === 'github_read', 'GitHub writes are verified through the supported GitHub read tool');
 check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($github_requirement, 'github_read', array('path'=>'repos/portallcomua/demo/contents/readme.md'))) === true, 'GitHub verification must read the same path');
@@ -140,8 +155,23 @@ check($real_backup && strpos(str_replace('\\', '/', $real_backup), str_replace('
 
 $agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
 $ai_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent-ai.php');
+$release_workflow = file_get_contents(dirname(__DIR__) . '/.github/workflows/auto-release.yml');
+check(strpos($release_workflow, 'workflow_dispatch:') !== false, 'plugin release remains available through manual workflow dispatch');
+check(!preg_match('/^  push:/m', $release_workflow), 'plugin releases are not triggered automatically by source pushes');
+check(strpos($release_workflow, '[release]') === false, 'commit message markers cannot trigger an automatic release');
 check(strpos($agent_source, "'sslverify' => false") === false, 'PHP homepage probe does not disable TLS verification');
 check(strpos($ai_source, "'sslverify'=>false") === false, 'internal worker request does not disable TLS verification');
 check(strpos($ai_source, 'Досягнуто ліміт 18 циклів інструментів') === false, '18-cycle limit no longer fails tasks permanently');
 
+$legacy_agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
+check(strpos($legacy_agent_source, 'uapm_ca_attempts_') !== false, 'legacy queue counts stale task recoveries to stop poison-pill loops');
+check(strpos($legacy_agent_source, "'poison_failed'") !== false, 'legacy queue reports tasks failed after repeated interrupted recoveries');
+check(strpos($legacy_agent_source, 'update_option($attempts_key') !== false, 'legacy recovery counters persist outside the transient cache');
+check(strpos($ai_source, '$deadline = $started + 35') !== false && strpos($ai_source, "'timeout' => 20") !== false, 'AI worker and provider requests fit the shared-hosting HTTP time budget');
+check(strpos($ai_source, "status='awaiting_approval' ORDER BY id ASC LIMIT 20") === false, 'approval scan does not starve tasks after a fixed twenty-row window');
+check(strpos($legacy_agent_source, 'self::process_queue(1)') !== false, 'MCP submission avoids synchronous backlog execution');
+check(strpos($ai_source, "'uapm_cloud_agent_process'") === false, 'AI follow-up work is never scheduled on the legacy queue hook');
+check(strpos($ai_source, 'approval_tool_name') !== false && strpos($ai_source, 'approval_tool_args') !== false, 'AI approval resumption preserves mutation verification metadata');
+check(strpos($ai_source, '$waiting_rows') !== false, 'AI queue skips unresolved approvals so completed approvals do not starve');
+check(strpos($ai_source, "queue === 'legacy'") !== false && strpos($ai_source, "queue === 'ai'") !== false, 'worker endpoint supports separate legacy and AI queue execution');
 echo "UA Cloud Agent security regression tests passed." . PHP_EOL;

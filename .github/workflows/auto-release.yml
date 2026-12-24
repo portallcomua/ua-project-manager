@@ -1,17 +1,6 @@
-name: Automatic plugin release
+name: Manual plugin release
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "ua-project-manager.php"
-      - "includes/**"
-      - "assets/**"
-      - "languages/**"
-      - "extras/**"
-      - "readme.txt"
-      - "README.md"
-      - ".github/workflows/auto-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -36,13 +25,8 @@ jobs:
           php-version: '7.4'
           coverage: none
 
-      - name: Read version and decide whether to publish
+      - name: Read version for manual release
         id: meta
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-          BEFORE_SHA: ${{ github.event.before }}
         shell: bash
         run: |
           VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
@@ -50,31 +34,8 @@ jobs:
           TAG="v$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-          SHOULD_RELEASE="false"
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            SHOULD_RELEASE="true"
-            echo "Reason: manual workflow_dispatch"
-          elif echo "$COMMIT_MSG" | grep -Fq "[release]"; then
-            SHOULD_RELEASE="true"
-            echo "Reason: [release] marker in commit message"
-          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}:ua-project-manager.php" 2>/dev/null; then
-            PREV_VERSION=$(git show "${BEFORE_SHA}:ua-project-manager.php" | php -r '$s=stream_get_contents(STDIN); preg_match("/Version:\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
-            if [ "$PREV_VERSION" != "$VERSION" ]; then
-              SHOULD_RELEASE="true"
-              echo "Reason: version changed from $PREV_VERSION to $VERSION"
-            fi
-          fi
-
-          if [ "$SHOULD_RELEASE" = "false" ]; then
-            if ! gh release view "$TAG" >/dev/null 2>&1; then
-              SHOULD_RELEASE="true"
-              echo "Reason: GitHub release $TAG does not exist yet"
-            fi
-          fi
-
-          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
-          echo "Selected version=$VERSION, tag=$TAG, should_release=$SHOULD_RELEASE"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "Manual release requested: version=$VERSION, tag=$TAG"
 
       - name: Check PHP and JavaScript syntax
         if: steps.meta.outputs.should_release == 'true'

@@ -1,3 +1,19 @@
+= 1.5.64 =
+* Bound AI worker execution to the cPanel request budget and scan all approval-waiting tasks for completed child operations.
+* Track unresolved tool failures by tool and arguments so unrelated successes cannot mask failures; matching successful retries resolve them.
+* Return the MCP endpoint as the resource identifier in RFC 9728 path-scoped metadata.
+* Persist OAuth access and refresh token records in wp_options and migrate valid legacy transient records on use.
+
+= 1.5.63 =
+* Fix AI worker scheduling so AI tasks run on the dedicated AI queue hook, not the legacy worker hook.
+* Add structured worker results and optional independent legacy/AI queue execution for diagnostics.
+* Stop legacy queue poison-pill loops after three interrupted or timed-out recoveries.
+* Avoid synchronous execution of large legacy task backlogs.
+* Prevent unresolved approvals from starving later completed approvals and preserve exact verification requirements across approval resumption.
+* Restore RFC 9728 path-scoped OAuth resource discovery, HTTP 405 for GET /mcp, and compatibility with both site-root and MCP-endpoint resource identifiers.
+* Restrict AI provider failover to the primary provider and the explicitly selected fallback.
+* Make plugin release publication manual-only.
+
 = 1.5.58 =
 * Use UA Cloud Agent AI's configured provider order, fallback providers and per-provider daily token budgets for UA Multilang translation requests.
 
