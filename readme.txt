@@ -1,3 +1,7 @@
+= 1.5.65 =
+* Dispatch MCP child operations asynchronously through the dedicated legacy worker instead of executing them inline inside the AI worker request.
+* Add regression coverage ensuring child task submission schedules the worker and never blocks on synchronous queue execution.
+
 = 1.5.64 =
 * Bound AI worker execution to the cPanel request budget and scan all approval-waiting tasks for completed child operations.
 * Track unresolved tool failures by tool and arguments so unrelated successes cannot mask failures; matching successful retries resolve them.
