@@ -43,6 +43,17 @@ final class UAPM_Marketplace_Builder {
             $source->close(); @unlink($tmp);
             return new WP_Error('uapm_marketplace_uploads', $upload['error']);
         }
+        $build_root = trailingslashit($upload['basedir']) . 'uapm-marketplace-builds';
+        if (!wp_mkdir_p($build_root)) {
+            $source->close(); @unlink($tmp);
+            return new WP_Error('uapm_marketplace_directory', 'Не вдалося створити каталог збірок.');
+        }
+        if (!file_exists(trailingslashit($build_root) . 'index.php')) {
+            file_put_contents(trailingslashit($build_root) . 'index.php', "<?php // Silence is golden.\\n");
+        }
+        if (!file_exists(trailingslashit($build_root) . '.htaccess')) {
+            file_put_contents(trailingslashit($build_root) . '.htaccess', "Options -Indexes\\n");
+        }
         $slug = sanitize_title(str_replace('/', '-', $repository));
         $version = gmdate('Ymd-His');
         $directory = trailingslashit($upload['basedir']) . 'uapm-marketplace-builds/' . $slug . '/' . $version;
