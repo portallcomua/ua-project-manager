@@ -166,6 +166,9 @@ check(strpos($ai_source, 'Досягнуто ліміт 18 циклів інст
 $legacy_agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
 check(strpos($legacy_agent_source, 'uapm_ca_attempts_') !== false, 'legacy queue counts stale task recoveries to stop poison-pill loops');
 check(strpos($legacy_agent_source, "'poison_failed'") !== false, 'legacy queue reports tasks failed after repeated interrupted recoveries');
+check(strpos($legacy_agent_source, 'update_option($attempts_key') !== false, 'legacy recovery counters persist outside the transient cache');
+check(strpos($ai_source, '$deadline = $started + 35') !== false && strpos($ai_source, "'timeout' => 20") !== false, 'AI worker and provider requests fit the shared-hosting HTTP time budget');
+check(strpos($ai_source, "status='awaiting_approval' ORDER BY id ASC LIMIT 20") === false, 'approval scan does not starve tasks after a fixed twenty-row window');
 check(strpos($legacy_agent_source, 'self::process_queue(1)') !== false, 'MCP submission avoids synchronous backlog execution');
 check(strpos($ai_source, "'uapm_cloud_agent_process'") === false, 'AI follow-up work is never scheduled on the legacy queue hook');
 check(strpos($ai_source, 'approval_tool_name') !== false && strpos($ai_source, 'approval_tool_args') !== false, 'AI approval resumption preserves mutation verification metadata');
