@@ -106,6 +106,7 @@ final class UAPM_Plugin {
             'class-uapm-installer.php',
             'class-uapm-roles.php',
             'class-uapm-settings.php',
+            'class-uapm-project-types.php',
             'class-uapm-projects.php',
             'class-uapm-product-pages.php',
             'class-uapm-download-link-migration.php',
