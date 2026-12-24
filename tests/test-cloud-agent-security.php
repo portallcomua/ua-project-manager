@@ -95,8 +95,13 @@ check(invoke_private('UAPM_Cloud_Agent_AI', 'is_unsupported_model_error', array(
 $auth_error = new WP_Error('uapm_ai_api', 'Incorrect API key provided.', array('status'=>401));
 check(invoke_private('UAPM_Cloud_Agent_AI', 'is_unsupported_model_error', array($auth_error)) === false, 'authentication errors do not trigger model fallback');
 
-$candidates = invoke_private('UAPM_Cloud_Agent_AI', 'provider_candidates', array(array('provider'=>'openai','fallback_provider'=>'groq')));
-check($candidates === array('openai','groq'), 'provider failover is restricted to primary and explicit fallback');
+$fake_provider_key = invoke_private('UAPM_Cloud_Agent_AI', 'encrypt_key', array('configured-but-not-selected-key'));
+$candidates = invoke_private('UAPM_Cloud_Agent_AI', 'provider_candidates', array(array(
+    'provider'=>'openai',
+    'fallback_provider'=>'groq',
+    'keys'=>array('gemini'=>$fake_provider_key,'openrouter'=>$fake_provider_key),
+)));
+check($candidates === array('openai','groq'), 'provider failover ignores configured providers that were not explicitly selected');
 
 $file_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('wordpress_file_write', array('path'=>'themes/example/style.css')));
 check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($file_requirement, 'wordpress_file_read', array('path'=>'themes/example/style.css'))) === true, 'file mutation requires a read of the same path');
