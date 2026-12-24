@@ -865,9 +865,10 @@ final class UAPM_Cloud_Agent {
         wp_safe_redirect(add_query_arg('processed','1',admin_url('admin.php?page=uapm-cloud-agent'))); exit;
     }
 
-    public static function process_queue() {
+    public static function process_queue($max_tasks = 3) {
+        $max_tasks = max(1, min(5, is_numeric($max_tasks) ? (int) $max_tasks : 3));
         if (get_transient('uapm_cloud_agent_worker_lock')) {
-            return array('ok' => true, 'locked' => true, 'processed' => 0);
+            return array('ok' => true, 'locked' => true, 'processed' => 0, 'recovered_stale' => 0, 'poison_failed' => 0);
         }
         set_transient('uapm_cloud_agent_worker_lock', 1, 300);
         if (function_exists('set_time_limit')) { @set_time_limit(180); }
@@ -876,16 +877,44 @@ final class UAPM_Cloud_Agent {
         global $wpdb;
         $table = $wpdb->prefix . self::TABLE;
         $processed = 0;
+        $recovered_stale = 0;
+        $poison_failed = 0;
 
         try {
             $stale_before = wp_date('Y-m-d H:i:s', time() - 900);
-            $wpdb->query($wpdb->prepare(
-                "UPDATE {$table} SET status='pending',updated_at=%s WHERE status='processing' AND updated_at < %s",
-                current_time('mysql'),
+            $stale_ids = $wpdb->get_col($wpdb->prepare(
+                "SELECT id FROM {$table} WHERE status='processing' AND updated_at < %s ORDER BY id ASC LIMIT 20",
                 $stale_before
             ));
+            foreach ((array) $stale_ids as $stale_id) {
+                $stale_id = (int) $stale_id;
+                if ($stale_id <= 0) { continue; }
+                $attempts_key = 'uapm_ca_attempts_' . $stale_id;
+                $attempts = absint(get_transient($attempts_key)) + 1;
+                if ($attempts >= 3) {
+                    $updated = $wpdb->update(
+                        $table,
+                        array('status'=>'failed','error'=>'Перевищено ліміт спроб (3) після переривання/таймауту PHP. Перевірте php error_log і стан сайту перед повтором.','updated_at'=>current_time('mysql')),
+                        array('id'=>$stale_id,'status'=>'processing'),
+                        array('%s','%s','%s'),
+                        array('%d','%s')
+                    );
+                    delete_transient($attempts_key);
+                    if ($updated) { $poison_failed++; }
+                } else {
+                    set_transient($attempts_key, $attempts, DAY_IN_SECONDS);
+                    $updated = $wpdb->update(
+                        $table,
+                        array('status'=>'pending','updated_at'=>current_time('mysql')),
+                        array('id'=>$stale_id,'status'=>'processing'),
+                        array('%s','%s'),
+                        array('%d','%s')
+                    );
+                    if ($updated) { $recovered_stale++; }
+                }
+            }
 
-            for ($i = 0; $i < 3; $i++) {
+            for ($i = 0; $i < $max_tasks; $i++) {
                 $row = $wpdb->get_row("SELECT id,task,target,approved_by FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
                 if (!$row) {
                     break;
@@ -937,6 +966,7 @@ final class UAPM_Cloud_Agent {
                         array('%d')
                     );
                 }
+                delete_transient('uapm_ca_attempts_' . (int) $row->id);
             }
 
             do_action('uapm_cloud_agent_queue_tick');
@@ -952,6 +982,8 @@ final class UAPM_Cloud_Agent {
                 'ok' => true,
                 'locked' => false,
                 'processed' => $processed,
+                'recovered_stale' => $recovered_stale,
+                'poison_failed' => $poison_failed,
                 'pending' => $pending,
                 'timestamp' => current_time('mysql'),
             );
@@ -1065,7 +1097,15 @@ final class UAPM_Cloud_Agent {
         if ($write) {
             do_action('uapm_cloud_agent_approval_required', $id, $action, $target);
         } else {
-            self::process_queue();
+            $pending_count = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='pending'");
+            if ($pending_count > 3) {
+                if (!wp_next_scheduled('uapm_cloud_agent_process')) {
+                    wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
+                }
+                if (function_exists('spawn_cron')) { @spawn_cron(time()); }
+            } else {
+                self::process_queue(1);
+            }
         }
         return self::mcp_get_task($id);
     }
