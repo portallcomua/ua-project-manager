@@ -16,6 +16,7 @@ final class UAPM_Marketplace_Ready {
     public static function init() {
         add_action('admin_menu', array(__CLASS__, 'register_menu'), 30);
         add_action('admin_post_uapm_marketplace_scan', array(__CLASS__, 'handle_scan'));
+        add_action('admin_post_uapm_marketplace_scan_all', array(__CLASS__, 'handle_scan_all'));
     }
 
     public static function register_menu() {
@@ -51,6 +52,37 @@ final class UAPM_Marketplace_Ready {
         $profiles[$repo] = $result;
         update_option(self::OPTION, $profiles, false);
         self::redirect_notice('Перевірку завершено. Результат: ' . $result['score'] . '%.', 'success');
+    }
+
+    public static function handle_scan_all() {
+        if (!current_user_can('uapm_manage_projects') && !current_user_can('manage_options')) {
+            wp_die('Недостатньо прав.');
+        }
+        check_admin_referer('uapm_marketplace_scan_all');
+        if (!class_exists('UAPM_Projects')) {
+            self::redirect_notice('Модуль проєктів недоступний.', 'error');
+        }
+        $projects = UAPM_Projects::get_all(array('limit' => 200, 'orderby' => 'name', 'order' => 'ASC'));
+        $profiles = self::profiles();
+        $scanned = 0;
+        $skipped = 0;
+        foreach ((array) $projects as $project) {
+            $repository = isset($project->github_repository) ? trim((string) $project->github_repository) : '';
+            $repository = preg_replace('#^https?://github\\.com/#i', '', $repository);
+            $repository = preg_replace('/\\.git$/i', '', $repository);
+            $repository = trim($repository, '/');
+            if (!preg_match('/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/', $repository)) {
+                $skipped++;
+                continue;
+            }
+            $profiles[$repository] = self::scan_repository($repository);
+            $profiles[$repository]['project_id'] = isset($project->id) ? absint($project->id) : 0;
+            $profiles[$repository]['project_name'] = isset($project->name) ? sanitize_text_field($project->name) : $repository;
+            $profiles[$repository]['project_type'] = isset($project->project_type) ? sanitize_text_field($project->project_type) : ($profiles[$repository]['product_type'] ?? '');
+            $scanned++;
+        }
+        update_option(self::OPTION, $profiles, false);
+        self::redirect_notice(sprintf('Перевірено проєктів: %1$d. Пропущено без коректного GitHub-репозиторію: %2$d.', $scanned, $skipped), $scanned ? 'success' : 'warning');
     }
 
     private static function redirect_notice($message, $type) {
@@ -156,6 +188,11 @@ final class UAPM_Marketplace_Ready {
         if (is_array($notice) && !empty($notice['message'])) {
             echo '<div class="notice notice-' . esc_attr($notice['type']) . '"><p>' . esc_html($notice['message']) . '</p></div>';
         }
+        echo '<div class="card" style="max-width:850px;padding:16px;margin:18px 0"><h2>Перевірити всі проєкти</h2>';
+        echo '<p>Перевіряються проєкти, зареєстровані в UAPM, для яких указано GitHub-репозиторій. Максимум 200 за один запуск.</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="uapm_marketplace_scan_all">';
+        wp_nonce_field('uapm_marketplace_scan_all');
+        echo '<button class="button button-primary">Перевірити всі зареєстровані проєкти</button></form></div>';
         echo '<div class="card" style="max-width:850px;padding:16px;margin:18px 0"><h2>Перевірити репозиторій</h2>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="uapm_marketplace_scan">';
