@@ -1264,7 +1264,7 @@ final class UAPM_Cloud_Agent_AI {
                 return $res;
             }
             $last_err = $res;
-            // Candidates are ordered: primary, selected fallback, then configured providers as emergency fallbacks.
+            // Candidates are limited to the primary provider and the explicitly selected fallback.
         }
         return $last_err;
     }
