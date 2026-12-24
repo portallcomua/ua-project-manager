@@ -2,7 +2,7 @@ name: PHP syntax checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/marketplace-readiness-center]
   pull_request:
     branches: [main]
 
