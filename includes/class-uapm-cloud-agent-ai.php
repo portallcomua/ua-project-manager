@@ -742,8 +742,8 @@ final class UAPM_Cloud_Agent_AI {
     public static function dispatch_worker_async() {
         $token = wp_generate_password(32, false, false);
         set_transient('uapm_ai_worker_tick_' . hash('sha256', $token), 1, 90);
-        if (!wp_next_scheduled('uapm_cloud_agent_process')) {
-            wp_schedule_single_event(time(), 'uapm_cloud_agent_process');
+        if (!wp_next_scheduled('uapm_cloud_agent_ai_tick')) {
+            wp_schedule_single_event(time(), 'uapm_cloud_agent_ai_tick');
         }
         wp_remote_post(rest_url('uapm-cloud-agent/v1/ai/worker-tick'), array(
             'timeout'=>3,
@@ -774,14 +774,24 @@ final class UAPM_Cloud_Agent_AI {
     }
 
     public static function rest_worker_tick($request) {
-        // Process child operations before the AI conversation queue on every system-cron tick.
-        $legacy_queue = array('ok'=>true,'processed'=>0);
-        if (class_exists('UAPM_Cloud_Agent') && is_callable(array('UAPM_Cloud_Agent', 'process_queue'))) {
-            $legacy_queue = UAPM_Cloud_Agent::process_queue();
+        $queue = '';
+        if (is_object($request) && method_exists($request, 'get_param')) {
+            $queue = sanitize_key((string) $request->get_param('queue'));
         }
-        self::process_queue();
+        if (!in_array($queue, array('legacy', 'ai', 'both'), true)) { $queue = 'both'; }
+        $legacy_queue = array('ok'=>true,'skipped'=>true,'processed'=>0);
+        $ai_queue = array('ok'=>true,'skipped'=>true,'processed'=>0);
+        if ($queue === 'legacy' || $queue === 'both') {
+            if (class_exists('UAPM_Cloud_Agent') && is_callable(array('UAPM_Cloud_Agent', 'process_queue'))) {
+                $legacy_max = ($queue === 'legacy') ? 3 : 1;
+                $legacy_queue = UAPM_Cloud_Agent::process_queue($legacy_max);
+            }
+        }
+        if ($queue === 'ai' || $queue === 'both') { $ai_queue = self::process_queue(); }
+        $ok = (!is_array($legacy_queue) || !isset($legacy_queue['ok']) || !empty($legacy_queue['ok']))
+            && (!is_array($ai_queue) || !isset($ai_queue['ok']) || !empty($ai_queue['ok']));
         $hb = get_option(self::HEARTBEAT_OPTION, array());
-        return rest_ensure_response(array('ok'=>true,'worker'=>'UA Cloud Agent AI','legacy_queue'=>$legacy_queue,'heartbeat'=>$hb));
+        return rest_ensure_response(array('ok'=>$ok,'queue'=>$queue,'worker'=>'UA Cloud Agent AI','legacy_queue'=>$legacy_queue,'ai_queue'=>$ai_queue,'heartbeat'=>$hb));
     }
 
     public static function rest_mobile_auth($request) {
@@ -1397,11 +1407,18 @@ final class UAPM_Cloud_Agent_AI {
     }
 
     public static function process_queue() {
-        $lease_token = self::acquire_lease(115);
-        if (!$lease_token) { return; }
         global $wpdb;
+        $table = self::table();
+        $queue_result = function ($overrides = array()) use ($wpdb, $table) {
+            $pending_count = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='pending'");
+            $awaiting_count = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='awaiting_approval'");
+            return array_merge(array('ok'=>true,'locked'=>false,'processed'=>0,'pending'=>$pending_count,'awaiting_approval'=>$awaiting_count,'task_id'=>0,'status'=>'idle','error'=>'','timestamp'=>current_time('mysql')), $overrides);
+        };
+        $lease_token = self::acquire_lease(115);
+        if (!$lease_token) { return $queue_result(array('locked'=>true,'status'=>'locked')); }
         $row = null;
         $state = array();
+        $resumed_child = null;
         try {
         self::record_heartbeat('tick');
         @set_time_limit(150);
@@ -1414,32 +1431,51 @@ final class UAPM_Cloud_Agent_AI {
         $wpdb->query($wpdb->prepare("UPDATE {$table} SET status='pending',progress_note='Відновлено після переривання',updated_at=%s WHERE status='processing' AND updated_at < %s", current_time('mysql'), $stale_before));
         $row = $wpdb->get_row("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
         if (!$row) {
-            $row = $wpdb->get_row("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='awaiting_approval' ORDER BY id ASC LIMIT 1");
+            $waiting_rows = $wpdb->get_results("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='awaiting_approval' ORDER BY id ASC LIMIT 20");
+            $waiting_count = count((array) $waiting_rows);
+            foreach ((array) $waiting_rows as $candidate) {
+                $candidate_state = json_decode((string) $candidate->state, true);
+                $candidate_child_id = is_array($candidate_state) ? absint($candidate_state['approval_task_id'] ?? 0) : 0;
+                if (!$candidate_child_id) { continue; }
+                $candidate_child = UAPM_Cloud_Agent::mcp_get_task($candidate_child_id);
+                if (is_wp_error($candidate_child) || in_array($candidate_child['status'] ?? '', array('awaiting_approval','pending','processing'), true)) { continue; }
+                $row = $candidate;
+                $resumed_child = $candidate_child;
+                break;
+            }
+            if (!$row) {
+                if ($waiting_count > 0) {
+                    self::record_heartbeat('Очікують підтвердження: ' . $waiting_count);
+                    return $queue_result(array('status'=>'awaiting_approval'));
+                }
+                return $queue_result(array('status'=>'idle'));
+            }
         }
-        if (!$row) { self::release_lease($lease_token); return; }
         $state = json_decode((string) $row->state, true);
         if ($row->status === 'awaiting_approval') {
             $child_id = absint($state['approval_task_id'] ?? 0);
-            if (!$child_id) { self::release_lease($lease_token); return; }
-            $child = UAPM_Cloud_Agent::mcp_get_task($child_id);
+            if (!$child_id) { return $queue_result(array('task_id'=>(int)$row->id,'status'=>'awaiting_approval')); }
+            $child = is_array($resumed_child) ? $resumed_child : UAPM_Cloud_Agent::mcp_get_task($child_id);
             if (is_wp_error($child) || in_array($child['status'] ?? '', array('awaiting_approval','pending','processing'), true)) {
                 $wpdb->update($table, array('progress_note'=>'Очікування підтвердження дочірньої операції','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
-                self::release_lease($lease_token);
-                self::dispatch_worker_async();
-                return;
+                return $queue_result(array('task_id'=>(int)$row->id,'status'=>'awaiting_approval'));
             }
             $tool_output = $child['status'] === 'completed' ? $child['result'] : array('error'=>$child['error'] ?: 'Операцію не виконано: ' . $child['status']);
+            $approval_name = sanitize_key($state['approval_tool_name'] ?? '');
+            $approval_args = is_array($state['approval_tool_args'] ?? null) ? $state['approval_tool_args'] : array();
             if ($child['status'] === 'completed') {
                 $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
                 $state['mutated'] = true;
                 $state['verified_after_edit'] = false;
+                if (!isset($state['pending_verifications']) || !is_array($state['pending_verifications'])) { $state['pending_verifications'] = array(); }
+                if ($approval_name !== '') { $state['pending_verifications'][] = self::verification_requirement($approval_name, $approval_args, $tool_output); }
+                elseif (empty($state['pending_verifications'])) { $state['pending_verifications'][] = array('tool'=>'wordpress_site_audit'); }
                 if (is_array($tool_output) && !empty($tool_output['backup'])) { $state['backups'][] = $tool_output['backup']; }
             } else {
                 $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
             }
-            $state['messages'][] = array('role'=>'tool','tool_call_id'=>$state['approval_call_id'],'content'=>wp_json_encode(self::redact_log_value($tool_output), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            unset($state['approval_task_id'], $state['approval_call_id']);
+            $state['messages'][] = array('role'=>'tool','tool_call_id'=>(string)($state['approval_call_id'] ?? ''),'content'=>wp_json_encode(self::redact_log_value($tool_output), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            unset($state['approval_task_id'], $state['approval_call_id'], $state['approval_tool_name'], $state['approval_tool_args']);
             $row->state = wp_json_encode($state);
             $wpdb->update($table, array('status'=>'pending','state'=>$row->state,'progress_note'=>'Продовжую після підтвердженої дії','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
             $row->status = 'pending';
@@ -1468,7 +1504,7 @@ final class UAPM_Cloud_Agent_AI {
                     $state['child_poll_attempts'] = $poll_attempts;
                     $poll_error = is_wp_error($child) ? $child->get_error_message() : '';
                     $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Очікування дочірнього завдання #' . absint($state['child_task_id']) . ' (' . $poll_attempts . '/60)','error'=>$poll_error ?: null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                    wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
+                    wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_ai_tick');
                     self::release_lease($lease_token);
                     self::dispatch_worker_async();
                     return;
@@ -1532,7 +1568,7 @@ final class UAPM_Cloud_Agent_AI {
                 $retryable = !$fatal_error && $attempts < 5;
                 $backoff = min(120, 15 * $attempts);
                 $wpdb->update($table, array('status'=>$retryable ? 'pending' : 'failed','attempts'=>$attempts,'error'=>$call_res->get_error_message(),'progress_note'=>$retryable ? ('Повторна спроба ' . $attempts . '/5 через ' . $backoff . 'с') : 'Помилка AI','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                if ($retryable) { wp_schedule_single_event(time() + $backoff, 'uapm_cloud_agent_process'); }
+                if ($retryable) { wp_schedule_single_event(time() + $backoff, 'uapm_cloud_agent_ai_tick'); }
                 self::release_lease($lease_token);
                 return;
             }
@@ -1579,7 +1615,7 @@ final class UAPM_Cloud_Agent_AI {
                         $state['no_tool_retries'] = $no_tool_retries + 1;
                         $state['messages'][] = array('role'=>'user','content'=>'Не відповідай лише текстом. Обов’язково виклич потрібний інструмент (читання, аудит або редагування), щоб реально перевірити та виконати це завдання на сайті.');
                         $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Запитую виконання через інструменти (1/1)','error'=>null,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
+                        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_ai_tick');
                         self::release_lease($lease_token);
                         self::dispatch_worker_async();
                         return;
@@ -1592,7 +1628,7 @@ final class UAPM_Cloud_Agent_AI {
                         $extra_note = $needs_verify ? ' Ти вніс зміни на сайті, але ще не виконав фінальну перевірку (wordpress_site_audit / wordpress_get_content / wordpress_file_read) ПІСЛЯ останньої зміни. Спочатку перевір результат, переконайся що немає помилок, і лише потім поверни звіт із UAPM_TASK_COMPLETE.' : ($unresolved_tool_failures > 0 ? ' Частина викликів інструментів завершилася помилкою. Не оголошуй завдання виконаним: повтори невдалі операції або отримай достовірну альтернативну перевірку. Якщо помилку усунути не вдалося — чесно повідом про це без UAPM_TASK_COMPLETE.' : ' Перевір початкові критерії завдання. Якщо всі виконані дії підтверджені інструментами, надай фінальний звіт і додай UAPM_TASK_COMPLETE окремим останнім рядком.');
                         $state['messages'][] = array('role'=>'user','content'=>'Продовж виконання цього самого завдання без дублювання вже виконаних змін.' . $extra_note);
                         $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'progress_note'=>'Верифікація результату (' . ($marker_retries + 1) . '/2)','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
+                        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_ai_tick');
                         self::release_lease($lease_token);
                         self::dispatch_worker_async();
                         return;
@@ -1648,7 +1684,7 @@ final class UAPM_Cloud_Agent_AI {
                         $state['child_tool_name'] = $name;
                         $state['child_tool_args'] = $args;
                         $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Очікування дочірнього завдання #' . $child_id,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-                        wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_process');
+                        wp_schedule_single_event(time() + 10, 'uapm_cloud_agent_ai_tick');
                         self::release_lease($lease_token);
                         self::dispatch_worker_async();
                         return;
@@ -1707,7 +1743,7 @@ final class UAPM_Cloud_Agent_AI {
         }
 
         $wpdb->update($table, array('status'=>'pending','state'=>wp_json_encode($state),'progress_note'=>'Збережено стан; продовжу наступним кроком','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
-        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
+        wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_ai_tick');
         self::release_lease($lease_token);
         self::dispatch_worker_async();
         } catch (Throwable $exception) {
