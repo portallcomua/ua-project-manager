@@ -240,7 +240,7 @@ final class UAPM_Marketplace_Ready {
             wp_nonce_field('uapm_marketplace_build');
             echo '<input type="hidden" name="repository" value="' . esc_attr($repo) . '">';
             echo '<input type="hidden" name="branch" value="' . esc_attr(isset($profile['branch']) ? $profile['branch'] : 'main') . '">';
-            echo '<input type="hidden" name="project_type" value="' . esc_attr(isset($profile['project_type']) ? $profile['project_type'] : '') . '">';
+            echo '<input type="hidden" name="project_type" value="' . esc_attr(isset($profile['project_type']) ? $profile['project_type'] : (isset($profile['product_type']) ? $profile['product_type'] : '')) . '">';
             echo '<button class="button button-secondary">Створити архіви для доступних маркетплейсів</button></form>';
             if (!empty($profile['build_error'])) { echo '<div class="notice notice-error inline"><p>' . esc_html($profile['build_error']) . '</p></div>'; }
             if (!empty($profile['builds']) && is_array($profile['builds'])) {
