@@ -145,6 +145,10 @@ check($real_backup && strpos(str_replace('\\', '/', $real_backup), str_replace('
 
 $agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
 $ai_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent-ai.php');
+$release_workflow = file_get_contents(dirname(__DIR__) . '/.github/workflows/auto-release.yml');
+check(strpos($release_workflow, 'workflow_dispatch:') !== false, 'plugin release remains available through manual workflow dispatch');
+check(!preg_match('/^  push:/m', $release_workflow), 'plugin releases are not triggered automatically by source pushes');
+check(strpos($release_workflow, '[release]') === false, 'commit message markers cannot trigger an automatic release');
 check(strpos($agent_source, "'sslverify' => false") === false, 'PHP homepage probe does not disable TLS verification');
 check(strpos($ai_source, "'sslverify'=>false") === false, 'internal worker request does not disable TLS verification');
 check(strpos($ai_source, 'Досягнуто ліміт 18 циклів інструментів') === false, '18-cycle limit no longer fails tasks permanently');
