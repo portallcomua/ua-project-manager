@@ -1107,15 +1107,14 @@ final class UAPM_Cloud_Agent {
         if ($write) {
             do_action('uapm_cloud_agent_approval_required', $id, $action, $target);
         } else {
-            $pending_count = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='pending'");
-            if ($pending_count > 3) {
-                if (!wp_next_scheduled('uapm_cloud_agent_process')) {
-                    wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
-                }
-                if (function_exists('spawn_cron')) { @spawn_cron(time()); }
-            } else {
-                self::process_queue(1);
+            // MCP tools may be called from the AI worker itself. Never execute the
+            // legacy queue inline here: remote HTTP calls can block the AI request,
+            // exceed its time budget and leave the parent waiting without a result.
+            // Always enqueue the child and let the dedicated legacy worker process it.
+            if (!wp_next_scheduled('uapm_cloud_agent_process')) {
+                wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_process');
             }
+            if (function_exists('spawn_cron')) { @spawn_cron(time()); }
         }
         return self::mcp_get_task($id);
     }
