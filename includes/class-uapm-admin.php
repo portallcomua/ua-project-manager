@@ -46,6 +46,7 @@ final class UAPM_Admin {
             'uapm-hub-tasks' => 'Задачі',
             'uapm-hub-statistics' => 'Статистика',
             'uapm-hub-settings' => 'Налаштування',
+            'uapm-hub-marketplaces' => 'Маркетплейси',
         );
 
         $referral_slugs = array('uapm-referrals', 'uapm-referral', 'uapm-referral-system');
@@ -397,7 +398,8 @@ final class UAPM_Admin {
             'uapm-hub-tasks' => array('uapm-tasks', 'uapm-milestones', 'uapm-task-sync'),
             'uapm-hub-statistics' => array('uapm-analytics', 'uapm-reports'),
             'uapm-hub-referrals' => array('uapm-referrals', 'uapm-referral', 'uapm-referral-system'),
-            'uapm-hub-settings' => array('uapm-settings', 'uapm-import', 'uapm-export', 'uapm-dependencies', 'uapm-search', 'uapm-github', 'uapm-code-generator', 'uapm-code-inspector', 'uapm-integrations', 'uapm-downloads', 'uapm-installations', 'uapm-sync'),
+            'uapm-hub-marketplaces' => array('uapm-marketplaces'),
+            'uapm-hub-settings' => array('uapm-settings', 'uapm-import', 'uapm-export', 'uapm-dependencies', 'uapm-search', 'uapm-github', 'uapm-code-generator', 'uapm-code-inspector', 'uapm-integrations', 'uapm-downloads', 'uapm-installations', 'uapm-sync', 'uapm-project-types'),
         );
 
         $labels = array(
@@ -442,6 +444,7 @@ final class UAPM_Admin {
             'uapm-referrals' => 'Реферальна система',
             'uapm-referral' => 'Реферальна система',
             'uapm-referral-system' => 'Реферальна система',
+            'uapm-marketplaces' => 'Готовність продуктів',
             'uapm-settings' => 'Загальні налаштування',
             'uapm-import' => 'Імпорт даних',
             'uapm-export' => 'Експорт проєктів CSV',
@@ -584,8 +587,12 @@ final class UAPM_Admin {
             'uapm-hub-referrals' => array('title' => 'Реферальна система', 'description' => 'Реферальні інструменти.', 'links' => array(
                 array('Реферальна система', 'uapm-referrals', 'Керування реферальними посиланнями та переходами.')
             )),
+            'uapm-hub-marketplaces' => array('title' => 'Маркетплейси', 'description' => 'Перевірка готовності продуктів і підготовка дистрибутивів для каталогів та маркетплейсів.', 'links' => array(
+                array('Готовність продуктів', 'uapm-marketplaces', 'Аналіз GitHub-репозиторіїв і контрольний список для WordPress.org, Envato та TemplateMonster.')
+            )),
             'uapm-hub-settings' => array('title' => 'Налаштування', 'description' => 'Системні параметри та інструменти.', 'links' => array(
                 array('Загальні налаштування', 'uapm-settings', 'Параметри UA Project Manager.'),
+                array('Типи проєктів', 'uapm-project-types', 'Створення власного загального переліку типів проєктів.'),
                 array('Імпорт даних', 'uapm-import', 'Імпорт та експорт.'),
                 array('Експорт проєктів CSV', 'uapm-export', 'Вибірковий експорт проєктів та шаблони експорту.'),
                 array('Залежності', 'uapm-dependencies', 'Перевірка компонентів.'),
@@ -1263,27 +1270,27 @@ JS;
 
         echo '<div class="uapm-field">';
         echo '<label for="uapm-project-type">' . esc_html(self::t('Тип проєкту', 'Project type')) . '</label>';
-        $known_types = array('wordpress', 'android', 'windows', 'web', 'other');
         $stored_type = (string) $value('project_type', 'wordpress');
-        $custom_type = !in_array($stored_type, $known_types, true);
-        echo '<select id="uapm-project-type" name="project[project_type]">';
-
-        $types = array(
+        $types = class_exists('UAPM_Project_Types') ? UAPM_Project_Types::get_types() : array(
             'wordpress' => self::t('WordPress-плагін / тема', 'WordPress plugin / theme'),
-            'android'   => self::t('Android-застосунок', 'Android app'),
-            'windows'   => self::t('Програма для Windows', 'Windows application'),
-            'web'       => self::t('Вебсайт / вебсервіс', 'Website / web service'),
-            'other'     => self::t('Інший тип', 'Other type'),
+            'android' => self::t('Android-застосунок', 'Android app'),
+            'windows' => self::t('Програма для Windows', 'Windows application'),
+            'web' => self::t('Вебсайт / вебсервіс', 'Website / web service'),
+            'other' => self::t('Інший тип', 'Other type'),
         );
-
-        foreach ($types as $key => $label) {
-            echo '<option value="' . esc_attr($key) . '" ' . selected($custom_type ? 'custom' : $stored_type, $key, false) . '>' . esc_html($label) . '</option>';
+        if ($stored_type !== '' && !isset($types[$stored_type]) && $stored_type !== 'custom') {
+            $types[$stored_type] = ucwords(str_replace(array('-', '_'), ' ', $stored_type));
         }
-        echo '<option value="custom" ' . selected($custom_type, true, false) . '>' . esc_html(self::t('Власний тип проєкту…', 'Custom project type...')) . '</option>';
+        $custom_type = ($stored_type === 'custom');
+        echo '<select id="uapm-project-type" name="project[project_type]">';
+        foreach ($types as $key => $label) {
+            echo '<option value="' . esc_attr($key) . '" ' . selected($stored_type, $key, false) . '>' . esc_html($label) . '</option>';
+        }
+        echo '<option value="custom" ' . selected($custom_type, true, false) . '>' . esc_html(self::t('Додати новий тип…', 'Add a new type...')) . '</option>';
         echo '</select></div>';
         echo '<div class="uapm-field" id="uapm-custom-type-wrap"' . ($custom_type ? '' : ' style="display:none"') . '>';
-        echo '<label for="uapm-custom-project-type">' . esc_html(self::t('Вкажіть свій тип проєкту', 'Specify custom project type')) . ' <span class="uapm-required-mark" aria-hidden="true">*</span></label>';
-        echo '<input type="text" id="uapm-custom-project-type" name="project[custom_project_type]" value="' . esc_attr($custom_type ? ucwords(str_replace(array('-', '_'), ' ', $stored_type)) : '') . '" placeholder="Chrome Extension, Node.js" ' . ($custom_type ? 'required aria-required="true"' : '') . '>';
+        echo '<label for="uapm-custom-project-type">' . esc_html(self::t('Назва нового типу', 'New project type name')) . ' <span class="uapm-required-mark" aria-hidden="true">*</span></label>';
+        echo '<input type="text" id="uapm-custom-project-type" name="project[custom_project_type]" value="" placeholder="Joomla-компонент, Node.js-застосунок" ' . ($custom_type ? 'required aria-required="true"' : '') . '>';
         echo '</div>';
         
 

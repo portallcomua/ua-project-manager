@@ -840,13 +840,9 @@ final class UAPM_Projects {
             return new WP_Error('uapm_missing_name', __('Project name is required.', 'ua-project-manager'));
         }
 
-        $types = array(
-            'wordpress',
-            'android',
-            'windows',
-            'web',
-            'other',
-        );
+        $types = class_exists('UAPM_Project_Types')
+            ? array_keys(UAPM_Project_Types::get_types())
+            : array('wordpress', 'android', 'windows', 'web', 'other');
 
         $statuses = array(
             'active',
@@ -856,7 +852,7 @@ final class UAPM_Projects {
         );
 
         $project_type = isset($data['project_type'])
-            ? sanitize_key($data['project_type'])
+            ? sanitize_text_field($data['project_type'])
             : 'wordpress';
 
         $status = isset($data['status'])
@@ -865,14 +861,20 @@ final class UAPM_Projects {
 
         if ($project_type === 'custom') {
             $custom_type = isset($data['custom_project_type']) ? sanitize_text_field($data['custom_project_type']) : '';
-            $project_type = sanitize_text_field($custom_type);
-            if (!$project_type) {
+            if (!$custom_type) {
                 return new WP_Error('uapm_missing_custom_type', __('Вкажіть власний тип проєкту.', 'ua-project-manager'));
             }
-            $project_type = function_exists('mb_substr') ? mb_substr($project_type, 0, 50) : substr($project_type, 0, 50);
+            $project_type = class_exists('UAPM_Project_Types')
+                ? UAPM_Project_Types::register_type($custom_type)
+                : sanitize_title($custom_type);
         } elseif (!in_array($project_type, $types, true)) {
-            // Preserve custom project types already stored in the database.
-            $project_type = substr($project_type, 0, 50);
+            // Existing ad-hoc custom types are migrated into the shared registry.
+            $project_type = class_exists('UAPM_Project_Types')
+                ? UAPM_Project_Types::register_type($project_type)
+                : sanitize_title($project_type);
+        }
+        if (!$project_type) {
+            return new WP_Error('uapm_missing_project_type', __('Виберіть або введіть тип проєкту.', 'ua-project-manager'));
         }
 
         if (!in_array($status, $statuses, true)) {
