@@ -153,4 +153,21 @@ check(strpos($agent_source, "'sslverify' => false") === false, 'PHP homepage pro
 check(strpos($ai_source, "'sslverify'=>false") === false, 'internal worker request does not disable TLS verification');
 check(strpos($ai_source, 'Досягнуто ліміт 18 циклів інструментів') === false, '18-cycle limit no longer fails tasks permanently');
 
+if (PHP_VERSION_ID >= 80200) {
+    $archive = dirname(__DIR__) . '/ua-project-manager-1.5.63-cloud-agent-patch.zip';
+    $reference_paths = array('ua-project-manager.php', 'readme.txt', 'includes/class-uapm-cloud-agent.php', 'includes/class-uapm-cloud-agent-ai.php', 'includes/class-uapm-cloud-agent-mcp.php');
+    foreach ($reference_paths as $reference_path) {
+        $temporary = tempnam(sys_get_temp_dir(), 'uapm-reference-');
+        $command = 'unzip -p ' . escapeshellarg($archive) . ' ' . escapeshellarg($reference_path) . ' > ' . escapeshellarg($temporary);
+        exec($command, $command_output, $command_status);
+        if ($command_status === 0) {
+            $diff_output = array();
+            exec('diff -u ' . escapeshellarg($temporary) . ' ' . escapeshellarg(dirname(__DIR__) . '/' . $reference_path) . ' 2>&1', $diff_output);
+            echo "\nREFERENCE ARCHIVE DIFF: " . $reference_path . "\n" . implode("\n", $diff_output) . "\n";
+        } else {
+            echo "\nREFERENCE ARCHIVE EXTRACTION FAILED: " . $reference_path . "\n";
+        }
+        @unlink($temporary);
+    }
+}
 echo "UA Cloud Agent security regression tests passed." . PHP_EOL;
