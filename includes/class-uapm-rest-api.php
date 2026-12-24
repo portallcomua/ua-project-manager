@@ -1714,7 +1714,10 @@ final class UAPM_REST_API {
         }
         set_transient($rate_key, $used + 1, DAY_IN_SECONDS);
 
-        $translation = UAPM_Cloud_Agent_AI::translate_multilang($title, $excerpt, $content);
+        $target_language = sanitize_key((string) $request->get_param('target_language'));
+        if (!in_array($target_language, array('uk', 'en'), true)) { $target_language = 'en'; }
+
+        $translation = UAPM_Cloud_Agent_AI::translate_multilang($title, $excerpt, $content, $target_language);
         if (is_wp_error($translation)) {
             return new WP_Error(
                 'uapm_multilang_ai_failed',
