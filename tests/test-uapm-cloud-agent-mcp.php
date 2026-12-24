@@ -4,6 +4,7 @@ define('UAPM_VERSION', '1.2.84');
 function add_action($hook, $callback, $priority = 10) {}
 function register_rest_route($namespace, $route, $args) {}
 function __return_true() { return true; }
+function absint($value) { return abs((int) $value); }
 $GLOBALS['uapm_mcp_test_options'] = array();
 $GLOBALS['uapm_mcp_test_transients'] = array();
 function get_option($key, $default = false) { return array_key_exists($key, $GLOBALS['uapm_mcp_test_options']) ? $GLOBALS['uapm_mcp_test_options'][$key] : $default; }
