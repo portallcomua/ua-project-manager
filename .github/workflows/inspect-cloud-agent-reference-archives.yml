@@ -1,0 +1,42 @@
+name: Inspect Cloud Agent reference archives
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "ua-project-manager-1.5.63-cloud-agent-patch.zip"
+      - "ua-project-manager-1.5.63.zip"
+      - ".github/workflows/inspect-cloud-agent-reference-archives.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  extract-reference-archives:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract reference archives without executing their contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/uapm-reference/patch /tmp/uapm-reference/full
+          unzip -q ua-project-manager-1.5.63-cloud-agent-patch.zip -d /tmp/uapm-reference/patch
+          unzip -q ua-project-manager-1.5.63.zip -d /tmp/uapm-reference/full
+          {
+            echo "PATCH ARCHIVE"
+            find /tmp/uapm-reference/patch -type f -print | sort
+            echo
+            echo "FULL ARCHIVE"
+            find /tmp/uapm-reference/full -type f -print | sort
+            echo
+            echo "SHA256"
+            find /tmp/uapm-reference -type f -print0 | sort -z | xargs -0 sha256sum
+          } > /tmp/uapm-reference/manifest.txt
+          test "$(find /tmp/uapm-reference/patch -type f | wc -l)" -eq 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloud-agent-reference-extracted
+          path: /tmp/uapm-reference/
+          if-no-files-found: error
+          retention-days: 3
