@@ -1548,8 +1548,7 @@ final class UAPM_Cloud_Agent_AI {
             $round++;
             $live_status = (string) $wpdb->get_var($wpdb->prepare("SELECT status FROM {$table} WHERE id=%d", (int) $row->id));
             if ($live_status !== 'processing') {
-                self::release_lease($lease_token);
-                return;
+                return $queue_result(array('task_id'=>(int)$row->id,'status'=>$live_status ?: 'stopped'));
             }
             self::renew_lease($lease_token, 115);
             self::record_heartbeat('task #' . (int) $row->id . ' round ' . $round);
@@ -1616,8 +1615,10 @@ final class UAPM_Cloud_Agent_AI {
                         wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_ai_tick');
                         self::release_lease($lease_token);
                         self::dispatch_worker_async();
-                        return;
+                        return $queue_result(array('processed'=>1,'task_id'=>(int)$row->id,'status'=>'pending'));
                     }
+                    $final_status = 'failed';
+                    $final_error = 'Немає успішних викликів інструментів і підтвердженого результату.';
                     $wpdb->update($table, array('status'=>'failed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>'Немає успішних викликів інструментів і підтвердженого результату.','progress_note'=>'Немає підтвердженого виконання','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 } elseif ($needs_verify || !$verified_marker || $unresolved_tool_failures > 0) {
                     $marker_retries = absint($state['completion_marker_retries'] ?? 0);
@@ -1629,17 +1630,22 @@ final class UAPM_Cloud_Agent_AI {
                         wp_schedule_single_event(time() + 1, 'uapm_cloud_agent_ai_tick');
                         self::release_lease($lease_token);
                         self::dispatch_worker_async();
-                        return;
+                        return $queue_result(array('processed'=>1,'task_id'=>(int)$row->id,'status'=>'pending'));
                     }
+                    $final_status = 'failed';
+                    $final_error = $needs_verify ? 'Зміни внесено, але фінальну перевірку після редагування не підтверджено.' : 'AI не повернув обов’язковий маркер UAPM_TASK_COMPLETE.';
                     $wpdb->update($table, array('status'=>'failed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>$needs_verify ? 'Зміни внесено, але фінальну перевірку після редагування не підтверджено.' : 'AI не повернув обов’язковий маркер UAPM_TASK_COMPLETE.','progress_note'=>'Потрібна перевірка','updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
                 } else {
                     $wpdb->update($table, array('status'=>'completed','state'=>wp_json_encode($state),'result'=>$answer,'error'=>null,'progress_note'=>'Завершено: інструментів ' . $successful_tool_calls,'updated_at'=>current_time('mysql')), array('id'=>(int)$row->id));
+                    $final_status = 'completed';
+                    $final_error = '';
                 }
+                if (!isset($final_status)) { $final_status = 'failed'; $final_error = 'Немає успішних викликів інструментів і підтвердженого результату.'; }
                 self::release_lease($lease_token);
                 // Chain next queued task immediately if one exists
                 $more = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status='pending'");
                 if ($more > 0) { self::dispatch_worker_async(); }
-                return;
+                return $queue_result(array('ok'=>$final_status === 'completed','processed'=>1,'task_id'=>(int)$row->id,'status'=>$final_status,'error'=>$final_error));
             }
 
             $state['tool_rounds'] = absint($state['tool_rounds'] ?? 0) + 1;
