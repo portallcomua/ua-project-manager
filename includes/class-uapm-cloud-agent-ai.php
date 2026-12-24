@@ -1406,6 +1406,28 @@ final class UAPM_Cloud_Agent_AI {
         ), false);
     }
 
+    private static function tool_failure_key($name, $args) {
+        return hash('sha256', sanitize_key($name) . "\n" . (string) wp_json_encode(is_array($args) ? $args : array()));
+    }
+    private static function record_tool_failure(&$state, $name, $args) {
+        if (!isset($state['unresolved_tool_failures']) || !is_array($state['unresolved_tool_failures'])) {
+            $state['unresolved_tool_failures'] = array();
+            for ($i = 0; $i < absint($state['failed_tool_calls'] ?? 0); $i++) { $state['unresolved_tool_failures']['legacy-' . $i] = array('tool'=>'legacy_unknown'); }
+        }
+        $state['unresolved_tool_failures'][self::tool_failure_key($name, $args)] = array('tool'=>sanitize_key($name));
+    }
+    private static function resolve_tool_failure(&$state, $name, $args) {
+        if (!isset($state['unresolved_tool_failures']) || !is_array($state['unresolved_tool_failures'])) {
+            $state['unresolved_tool_failures'] = array();
+            for ($i = 0; $i < absint($state['failed_tool_calls'] ?? 0); $i++) { $state['unresolved_tool_failures']['legacy-' . $i] = array('tool'=>'legacy_unknown'); }
+        }
+        unset($state['unresolved_tool_failures'][self::tool_failure_key($name, $args)]);
+    }
+    private static function unresolved_tool_failure_count($state) {
+        return isset($state['unresolved_tool_failures']) && is_array($state['unresolved_tool_failures'])
+            ? count($state['unresolved_tool_failures']) : absint($state['failed_tool_calls'] ?? 0);
+    }
+
     public static function process_queue() {
         global $wpdb;
         $table = self::table();
@@ -1421,17 +1443,17 @@ final class UAPM_Cloud_Agent_AI {
         $resumed_child = null;
         try {
         self::record_heartbeat('tick');
-        @set_time_limit(150);
+        @set_time_limit(40);
         if (function_exists('ignore_user_abort')) { @ignore_user_abort(true); }
         $started = microtime(true);
-        $deadline = $started + 75;
+        $deadline = $started + 35;
         $max_rounds = 18;
         $table = self::table();
         $stale_before = wp_date('Y-m-d H:i:s', time() - 240);
         $wpdb->query($wpdb->prepare("UPDATE {$table} SET status='pending',progress_note='Відновлено після переривання',updated_at=%s WHERE status='processing' AND updated_at < %s", current_time('mysql'), $stale_before));
         $row = $wpdb->get_row("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='pending' ORDER BY id ASC LIMIT 1");
         if (!$row) {
-            $waiting_rows = $wpdb->get_results("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='awaiting_approval' ORDER BY id ASC LIMIT 20");
+            $waiting_rows = $wpdb->get_results("SELECT id,user_id,prompt,site_id,status,state,attempts FROM {$table} WHERE status='awaiting_approval' ORDER BY id ASC");
             $waiting_count = count((array) $waiting_rows);
             foreach ((array) $waiting_rows as $candidate) {
                 $candidate_state = json_decode((string) $candidate->state, true);
@@ -1536,6 +1558,7 @@ final class UAPM_Cloud_Agent_AI {
                     $state['verified_after_edit'] = empty($state['pending_verifications']);
                 }
             } else {
+                self::record_tool_failure($state, $child_name, $child_args);
                 $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
             }
             $state['messages'][] = array('role'=>'tool','tool_call_id'=>(string)($state['child_call_id'] ?? ''),'content'=>wp_json_encode(self::redact_log_value($tool_output), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -1604,7 +1627,7 @@ final class UAPM_Cloud_Agent_AI {
                 if ($verified_marker) { $answer = preg_replace('/(?:\r?\n)?UAPM_TASK_COMPLETE\s*$/', '', $answer); }
                 $answer = trim($answer);
                 $needs_verify = !empty($state['pending_verifications']) || (!empty($state['mutated']) && empty($state['verified_after_edit']));
-                $unresolved_tool_failures = max(0, absint($state['failed_tool_calls'] ?? 0) - $successful_tool_calls);
+                $unresolved_tool_failures = self::unresolved_tool_failure_count($state);
 
                 if ($successful_tool_calls < 1) {
                     $no_tool_retries = absint($state['no_tool_retries'] ?? 0);
@@ -1710,8 +1733,10 @@ final class UAPM_Cloud_Agent_AI {
                 }
 
                 if ($tool_failed) {
+                    self::record_tool_failure($state, $name, $args);
                     $state['failed_tool_calls'] = absint($state['failed_tool_calls'] ?? 0) + 1;
                 } else {
+                    self::resolve_tool_failure($state, $name, $args);
                     $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
                     if (self::is_mutating_tool($name)) {
                         $state['mutated'] = true;

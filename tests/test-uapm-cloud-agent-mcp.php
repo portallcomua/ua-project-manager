@@ -4,6 +4,14 @@ define('UAPM_VERSION', '1.2.84');
 function add_action($hook, $callback, $priority = 10) {}
 function register_rest_route($namespace, $route, $args) {}
 function __return_true() { return true; }
+$GLOBALS['uapm_mcp_test_options'] = array();
+$GLOBALS['uapm_mcp_test_transients'] = array();
+function get_option($key, $default = false) { return array_key_exists($key, $GLOBALS['uapm_mcp_test_options']) ? $GLOBALS['uapm_mcp_test_options'][$key] : $default; }
+function update_option($key, $value, $autoload = null) { $GLOBALS['uapm_mcp_test_options'][$key] = $value; return true; }
+function delete_option($key) { unset($GLOBALS['uapm_mcp_test_options'][$key]); return true; }
+function set_transient($key, $value, $expiration = 0) { $GLOBALS['uapm_mcp_test_transients'][$key] = $value; return true; }
+function get_transient($key) { return $GLOBALS['uapm_mcp_test_transients'][$key] ?? false; }
+function delete_transient($key) { unset($GLOBALS['uapm_mcp_test_transients'][$key]); return true; }
 function home_url($path = '/') { return 'https://example.test' . $path; }
 function rest_url($path = '') { return 'https://example.test/wp-json/' . ltrim($path, '/'); }
 function untrailingslashit($value) { return rtrim($value, '/'); }
@@ -31,6 +39,12 @@ $redirect_method = $reflection->getMethod('redirect_uri_matches');
 $redirect_method->setAccessible(true);
 $canonical_resource_method = $reflection->getMethod('canonical_resource');
 $canonical_resource_method->setAccessible(true);
+$metadata_method = $reflection->getMethod('protected_resource_metadata');
+$metadata_method->setAccessible(true);
+$store_token_method = $reflection->getMethod('store_token');
+$store_token_method->setAccessible(true);
+$get_token_method = $reflection->getMethod('get_token_record');
+$get_token_method->setAccessible(true);
 
 assert_true($metadata_method->invoke(null, 'https://chatgpt.com/oauth/codex/client.json'), 'Codex stable CIMD URL is accepted');
 assert_true($metadata_method->invoke(null, 'https://chatgpt.com/oauth/codex/abc123/client.json'), 'Codex callback-specific CIMD URL is accepted');
@@ -40,6 +54,14 @@ assert_true(!$metadata_method->invoke(null, 'https://chatgpt.com/other/client.js
 assert_true($canonical_resource_method->invoke(null, 'https://example.test/') === 'https://example.test', 'site-root OAuth resource remains accepted');
 assert_true($canonical_resource_method->invoke(null, 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp') === 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp', 'MCP endpoint OAuth resource is accepted');
 assert_true($canonical_resource_method->invoke(null, 'https://evil.example/wp-json/uapm-cloud-agent/v1/mcp') === '', 'foreign OAuth resource is rejected');
+$root_metadata = $metadata_method->invoke(null, '.well-known/oauth-protected-resource');
+assert_true(($root_metadata['resource'] ?? '') === 'https://example.test', 'root metadata identifies site origin');
+$path_metadata = $metadata_method->invoke(null, '.well-known/oauth-protected-resource/wp-json/uapm-cloud-agent/v1/mcp');
+assert_true(($path_metadata['resource'] ?? '') === 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp', 'path-specific metadata identifies MCP endpoint');
+$store_token_method->invoke(null, 'refresh:test-token', array('user_id'=>1,'client_id'=>'https://chatgpt.com/oauth/client.json','resource'=>'https://example.test','scopes'=>array('uapm:read')), 3600);
+$stored_key = 'uapm_mcp_' . hash('sha256', 'refresh:test-token');
+assert_true(is_array(get_option($stored_key, false)), 'OAuth refresh record is durable in wp_options');
+assert_true($get_token_method->invoke(null, $stored_key)['user_id'] === 1, 'OAuth refresh record is read from durable storage');
 $get_response = UAPM_Cloud_Agent_MCP::handle_mcp_get();
 assert_true($get_response->get_status() === 405, 'GET /mcp returns HTTP 405');
 assert_true(($get_response->get_headers()['Allow'] ?? '') === 'POST', 'GET /mcp advertises POST as the allowed method');

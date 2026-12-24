@@ -1,3 +1,9 @@
+= 1.5.64 =
+* Bound AI worker execution to the cPanel request budget and scan all approval-waiting tasks for completed child operations.
+* Track unresolved tool failures by tool and arguments so unrelated successes cannot mask failures; matching successful retries resolve them.
+* Return the MCP endpoint as the resource identifier in RFC 9728 path-scoped metadata.
+* Persist OAuth access and refresh token records in wp_options and migrate valid legacy transient records on use.
+
 = 1.5.63 =
 * Fix AI worker scheduling so AI tasks run on the dedicated AI queue hook, not the legacy worker hook.
 * Add structured worker results and optional independent legacy/AI queue execution for diagnostics.

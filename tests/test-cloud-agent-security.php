@@ -115,10 +115,17 @@ check(strpos($queue_source, "'interval' => 60") !== false, 'generic queue runs o
 check(strpos($queue_source, 'if (!has_filter($executor_hook))') !== false, 'generic queue rejects task types without a registered executor');
 $legacy_agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
 check(strpos($legacy_agent_source, "'action'=>'site_capabilities'") !== false, 'admin connection test checks authentication and WordPress permissions, not only site reachability');
-check(strpos($legacy_agent_source, 'Перевірка з’єднання та прав доступу') !== false, 'admin labels the connection test as including permissions');
+check(strpos($legacy_agent_source, 'Перевірка з\'єднання та прав доступу') !== false, 'admin labels the connection test as including permissions');
 check(strpos($legacy_agent_source, 'catch (Throwable $exception)') !== false, 'legacy Cloud Agent catches executor exceptions');
 check(strpos($legacy_agent_source, "delete_transient('uapm_cloud_agent_worker_lock')") !== false, 'legacy Cloud Agent releases its worker lock in finally');
 
+$failure_state = array('failed_tool_calls'=>0);
+invoke_private('UAPM_Cloud_Agent_AI', 'record_tool_failure', array(&$failure_state, 'wordpress_update_content', array('id'=>7)));
+$failure_state['failed_tool_calls']++;
+check(invoke_private('UAPM_Cloud_Agent_AI', 'unresolved_tool_failure_count', array($failure_state)) === 1, 'a tool failure remains unresolved despite unrelated successful calls');
+invoke_private('UAPM_Cloud_Agent_AI', 'resolve_tool_failure', array(&$failure_state, 'wordpress_update_content', array('id'=>7)));
+check(invoke_private('UAPM_Cloud_Agent_AI', 'unresolved_tool_failure_count', array($failure_state)) === 0, 'a matching successful retry resolves the earlier failure');
+check(invoke_private('UAPM_Cloud_Agent_AI', 'unresolved_tool_failure_count', array(array('failed_tool_calls'=>2))) === 2, 'legacy failure counts are not masked by successful tool totals');
 $github_requirement = invoke_private('UAPM_Cloud_Agent_AI', 'verification_requirement', array('github_write', array('path'=>'repos/portallcomua/demo/contents/readme.md')));
 check(($github_requirement['tool'] ?? '') === 'github_read', 'GitHub writes are verified through the supported GitHub read tool');
 check(invoke_private('UAPM_Cloud_Agent_AI', 'verification_matches', array($github_requirement, 'github_read', array('path'=>'repos/portallcomua/demo/contents/readme.md'))) === true, 'GitHub verification must read the same path');
