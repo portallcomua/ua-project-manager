@@ -5,6 +5,7 @@ function add_action($hook, $callback, $priority = 10) {}
 function register_rest_route($namespace, $route, $args) {}
 function __return_true() { return true; }
 function home_url($path = '/') { return 'https://example.test' . $path; }
+function rest_url($path = '') { return 'https://example.test/wp-json/' . ltrim($path, '/'); }
 function untrailingslashit($value) { return rtrim($value, '/'); }
 function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 class WP_REST_Response {
@@ -28,12 +29,20 @@ $metadata_method = $reflection->getMethod('is_chatgpt_client_metadata_url');
 $metadata_method->setAccessible(true);
 $redirect_method = $reflection->getMethod('redirect_uri_matches');
 $redirect_method->setAccessible(true);
+$canonical_resource_method = $reflection->getMethod('canonical_resource');
+$canonical_resource_method->setAccessible(true);
 
 assert_true($metadata_method->invoke(null, 'https://chatgpt.com/oauth/codex/client.json'), 'Codex stable CIMD URL is accepted');
 assert_true($metadata_method->invoke(null, 'https://chatgpt.com/oauth/codex/abc123/client.json'), 'Codex callback-specific CIMD URL is accepted');
 assert_true($metadata_method->invoke(null, 'https://chatgpt.com/oauth/client.json'), 'ChatGPT CIMD URL remains accepted');
 assert_true(!$metadata_method->invoke(null, 'https://evil.example/oauth/codex/client.json'), 'untrusted CIMD host is rejected');
 assert_true(!$metadata_method->invoke(null, 'https://chatgpt.com/other/client.json'), 'unregistered metadata path is rejected');
+assert_true($canonical_resource_method->invoke(null, 'https://example.test/') === 'https://example.test', 'site-root OAuth resource remains accepted');
+assert_true($canonical_resource_method->invoke(null, 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp') === 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp', 'MCP endpoint OAuth resource is accepted');
+assert_true($canonical_resource_method->invoke(null, 'https://evil.example/wp-json/uapm-cloud-agent/v1/mcp') === '', 'foreign OAuth resource is rejected');
+$get_response = UAPM_Cloud_Agent_MCP::handle_mcp_get();
+assert_true($get_response->get_status() === 405, 'GET /mcp returns HTTP 405');
+assert_true(($get_response->get_headers()['Allow'] ?? '') === 'POST', 'GET /mcp advertises POST as the allowed method');
 
 assert_true($redirect_method->invoke(null, 'http://127.0.0.1/callback', 'http://127.0.0.1:43127/callback'), 'Codex stable loopback callback accepts an ephemeral port');
 assert_true($redirect_method->invoke(null, 'http://127.0.0.1/callback/abc123', 'http://127.0.0.1:43127/callback/abc123'), 'Codex callback-specific loopback accepts an ephemeral port');
