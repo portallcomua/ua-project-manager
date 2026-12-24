@@ -167,7 +167,7 @@ final class UAPM_Cloud_Agent {
         </div>
 
         <div class="uapm-panel" style="max-width:1100px;padding:20px;margin:18px 0">
-            <h2>Перевірка з'єднання</h2>
+            <h2>Перевірка з'єднання та прав доступу</h2>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <?php wp_nonce_field('uapm_cloud_agent_add_test_task'); ?><input type="hidden" name="action" value="uapm_cloud_agent_add_test_task">
                 <select name="target_site_id"><option value="main">Основний сайт</option>
@@ -832,7 +832,7 @@ final class UAPM_Cloud_Agent {
             $target=untrailingslashit($sites[$selected]['url']);
         }
         global $wpdb; $table=$wpdb->prefix.self::TABLE; $now=current_time('mysql');
-        $ok=$wpdb->insert($table,array('task'=>wp_json_encode(array('action'=>'site_info','params'=>array())),'target'=>$target,'status'=>'pending','created_at'=>$now,'updated_at'=>$now),array('%s','%s','%s','%s','%s'));
+        $ok=$wpdb->insert($table,array('task'=>wp_json_encode(array('action'=>'site_capabilities','params'=>array())),'target'=>$target,'status'=>'pending','created_at'=>$now,'updated_at'=>$now),array('%s','%s','%s','%s','%s'));
         if (!$ok) { wp_die('Не вдалося додати перевірку.',500); }
         wp_schedule_single_event(time()+2,'uapm_cloud_agent_process');
         wp_safe_redirect(add_query_arg('task_added','1',admin_url('admin.php?page=uapm-cloud-agent'))); exit;
