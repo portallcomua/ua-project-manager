@@ -890,7 +890,14 @@ final class UAPM_Cloud_Agent {
                 $stale_id = (int) $stale_id;
                 if ($stale_id <= 0) { continue; }
                 $attempts_key = 'uapm_ca_attempts_' . $stale_id;
-                $attempts = absint(get_transient($attempts_key)) + 1;
+                $attempt_record = get_option($attempts_key, false);
+                if (!is_array($attempt_record)) {
+                    $attempt_record = array('count'=>absint(get_transient($attempts_key)), 'updated'=>time());
+                }
+                if (empty($attempt_record['updated']) || time() - (int) $attempt_record['updated'] > DAY_IN_SECONDS) {
+                    $attempt_record = array('count'=>0, 'updated'=>time());
+                }
+                $attempts = absint($attempt_record['count'] ?? 0) + 1;
                 if ($attempts >= 3) {
                     $updated = $wpdb->update(
                         $table,
@@ -899,10 +906,12 @@ final class UAPM_Cloud_Agent {
                         array('%s','%s','%s'),
                         array('%d','%s')
                     );
+                    delete_option($attempts_key);
                     delete_transient($attempts_key);
                     if ($updated) { $poison_failed++; }
                 } else {
-                    set_transient($attempts_key, $attempts, DAY_IN_SECONDS);
+                    update_option($attempts_key, array('count'=>$attempts,'updated'=>time()), false);
+                    delete_transient($attempts_key);
                     $updated = $wpdb->update(
                         $table,
                         array('status'=>'pending','updated_at'=>current_time('mysql')),
@@ -966,6 +975,7 @@ final class UAPM_Cloud_Agent {
                         array('%d')
                     );
                 }
+                delete_option('uapm_ca_attempts_' . (int) $row->id);
                 delete_transient('uapm_ca_attempts_' . (int) $row->id);
             }
 
