@@ -153,21 +153,12 @@ check(strpos($agent_source, "'sslverify' => false") === false, 'PHP homepage pro
 check(strpos($ai_source, "'sslverify'=>false") === false, 'internal worker request does not disable TLS verification');
 check(strpos($ai_source, 'Досягнуто ліміт 18 циклів інструментів') === false, '18-cycle limit no longer fails tasks permanently');
 
-if (PHP_VERSION_ID >= 80200) {
-    $archive = dirname(__DIR__) . '/ua-project-manager-1.5.63-cloud-agent-patch.zip';
-    $reference_paths = array('ua-project-manager.php', 'readme.txt', 'includes/class-uapm-cloud-agent.php', 'includes/class-uapm-cloud-agent-ai.php', 'includes/class-uapm-cloud-agent-mcp.php');
-    foreach ($reference_paths as $reference_path) {
-        $temporary = tempnam(sys_get_temp_dir(), 'uapm-reference-');
-        $command = 'unzip -p ' . escapeshellarg($archive) . ' ' . escapeshellarg($reference_path) . ' > ' . escapeshellarg($temporary);
-        exec($command, $command_output, $command_status);
-        if ($command_status === 0) {
-            $diff_output = array();
-            exec('diff -u ' . escapeshellarg($temporary) . ' ' . escapeshellarg(dirname(__DIR__) . '/' . $reference_path) . ' 2>&1', $diff_output);
-            echo "\nREFERENCE ARCHIVE DIFF: " . $reference_path . "\n" . implode("\n", $diff_output) . "\n";
-        } else {
-            echo "\nREFERENCE ARCHIVE EXTRACTION FAILED: " . $reference_path . "\n";
-        }
-        @unlink($temporary);
-    }
-}
+$legacy_agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
+check(strpos($legacy_agent_source, 'uapm_ca_attempts_') !== false, 'legacy queue counts stale task recoveries to stop poison-pill loops');
+check(strpos($legacy_agent_source, "'poison_failed'") !== false, 'legacy queue reports tasks failed after repeated interrupted recoveries');
+check(strpos($legacy_agent_source, 'self::process_queue(1)') !== false, 'MCP submission avoids synchronous backlog execution');
+check(strpos($ai_source, "'uapm_cloud_agent_process'") === false, 'AI follow-up work is never scheduled on the legacy queue hook');
+check(strpos($ai_source, 'approval_tool_name') !== false && strpos($ai_source, 'approval_tool_args') !== false, 'AI approval resumption preserves mutation verification metadata');
+check(strpos($ai_source, '$waiting_rows') !== false, 'AI queue skips unresolved approvals so completed approvals do not starve');
+check(strpos($ai_source, "queue === 'legacy'") !== false && strpos($ai_source, "queue === 'ai'") !== false, 'worker endpoint supports separate legacy and AI queue execution');
 echo "UA Cloud Agent security regression tests passed." . PHP_EOL;
