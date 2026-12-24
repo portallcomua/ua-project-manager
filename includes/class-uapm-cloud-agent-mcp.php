@@ -26,15 +26,35 @@ final class UAPM_Cloud_Agent_MCP {
         return self::issuer();
     }
 
+    private static function canonical_resource($value) {
+        $candidate = untrailingslashit(trim((string) $value));
+        $allowed = array(untrailingslashit(self::resource()), untrailingslashit(self::mcp_url()));
+        foreach ($allowed as $target) {
+            if ($target !== '' && hash_equals($target, $candidate)) { return $target; }
+        }
+        return '';
+    }
+
+    private static function is_allowed_resource($value) {
+        return self::canonical_resource($value) !== '';
+    }
+
     public static function mcp_url() {
         return rest_url(self::NS . '/mcp');
     }
 
+    public static function handle_mcp_get() {
+        return new WP_REST_Response(array(
+            'jsonrpc'=>'2.0',
+            'error'=>array('code'=>-32600,'message'=>'Method Not Allowed. Use POST for MCP JSON-RPC requests.'),
+            'id'=>null,
+        ), 405, array('Allow'=>'POST'));
+    }
+
     public static function register_routes() {
         register_rest_route(self::NS, '/mcp', array(
-            'methods' => 'POST',
-            'callback' => array(__CLASS__, 'handle_mcp'),
-            'permission_callback' => '__return_true',
+            array('methods'=>'POST','callback'=>array(__CLASS__,'handle_mcp'),'permission_callback'=>'__return_true'),
+            array('methods'=>'GET','callback'=>array(__CLASS__,'handle_mcp_get'),'permission_callback'=>'__return_true'),
         ));
         register_rest_route(self::NS, '/oauth/authorize', array(
             array('methods' => 'GET', 'callback' => array(__CLASS__, 'authorize'), 'permission_callback' => '__return_true'),
@@ -75,7 +95,14 @@ final class UAPM_Cloud_Agent_MCP {
                 'scopes_supported' => array(self::READ_SCOPE, self::WRITE_SCOPE),
             ));
         }
-        if ($relative === '.well-known/oauth-protected-resource') {
+        $mcp_path = ltrim((string) wp_parse_url(self::mcp_url(), PHP_URL_PATH), '/');
+        $mcp_base_prefix = ltrim($base, '/');
+        if ($mcp_base_prefix !== '' && strpos($mcp_path, $mcp_base_prefix) === 0) {
+            $mcp_path = ltrim(substr($mcp_path, strlen($mcp_base_prefix)), '/');
+        }
+        $protected_resource_paths = array('.well-known/oauth-protected-resource', '.well-known/oauth-protected-resource/wp-json/uapm-cloud-agent/v1/mcp');
+        if ($mcp_path !== '') { $protected_resource_paths[] = '.well-known/oauth-protected-resource/' . untrailingslashit($mcp_path); }
+        if (in_array(untrailingslashit($relative), $protected_resource_paths, true)) {
             self::send_json(array(
                 'resource' => self::resource(),
                 'authorization_servers' => array(self::issuer()),
@@ -221,7 +248,8 @@ final class UAPM_Cloud_Agent_MCP {
         if ($p['response_type'] !== 'code' || $p['code_challenge_method'] !== 'S256' || !preg_match('/^[A-Za-z0-9_-]{43,128}$/', (string) $p['code_challenge'])) {
             return self::oauth_error('invalid_request', 'Authorization Code with PKCE S256 is required.');
         }
-        if (!hash_equals(self::resource(), untrailingslashit((string) $p['resource'])) && !hash_equals(self::resource(), (string) $p['resource'])) {
+        $canonical_resource = self::canonical_resource((string) $p['resource']);
+        if ($canonical_resource === '') {
             return self::oauth_error('invalid_target', 'The requested resource does not match this Cloud Agent.');
         }
         $client = self::allowed_client_id($p['client_id']);
@@ -247,7 +275,7 @@ final class UAPM_Cloud_Agent_MCP {
             'state' => (string) $p['state'],
             'code_challenge' => (string) $p['code_challenge'],
             'scopes' => $scopes,
-            'resource' => self::resource(),
+            'resource' => $canonical_resource,
             'created' => time(),
         );
         set_transient('uapm_mcp_auth_' . hash('sha256', $request_id), $record, 900);
@@ -301,8 +329,8 @@ final class UAPM_Cloud_Agent_MCP {
         $p = self::oauth_params($request);
         $grant = sanitize_text_field($p['grant_type'] ?? '');
         $client_id = esc_url_raw($p['client_id'] ?? '');
-        $resource = (string) ($p['resource'] ?? '');
-        if (!$client_id || !hash_equals(self::resource(), $resource)) {
+        $resource = self::canonical_resource((string) ($p['resource'] ?? ''));
+        if (!$client_id || $resource === '') {
             return self::oauth_error('invalid_request', 'client_id and matching resource are required.');
         }
         if ($grant === 'authorization_code') {
@@ -398,7 +426,7 @@ final class UAPM_Cloud_Agent_MCP {
         $header = (string) $request->get_header('authorization');
         if (!preg_match('/^Bearer\s+(.+)$/i', $header, $m)) { return false; }
         $record = get_transient(self::token_key('access:' . trim($m[1])));
-        if (!is_array($record) || empty($record['user_id']) || empty($record['expires']) || (int) $record['expires'] < time() || $record['resource'] !== self::resource() || !user_can((int) $record['user_id'], 'manage_options')) {
+        if (!is_array($record) || empty($record['user_id']) || empty($record['expires']) || (int) $record['expires'] < time() || !self::is_allowed_resource($record['resource'] ?? '') || !user_can((int) $record['user_id'], 'manage_options')) {
             return false;
         }
         return $record;
