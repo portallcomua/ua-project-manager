@@ -38,6 +38,12 @@ final class UAPM_Cloud_Agent_MCP {
     private static function is_allowed_resource($value) {
         return self::canonical_resource($value) !== '';
     }
+    private static function resources_match($stored, $requested) {
+        $stored = self::canonical_resource($stored);
+        $requested = self::canonical_resource($requested);
+        // Both identifiers are valid aliases for this same MCP server during migration.
+        return $stored !== '' && $requested !== '';
+    }
 
     public static function mcp_url() {
         return rest_url(self::NS . '/mcp');
@@ -358,7 +364,7 @@ final class UAPM_Cloud_Agent_MCP {
             $record = get_transient($key);
             delete_transient($key);
             self::forget_token_key($key);
-            if (!is_array($record) || $record['client_id'] !== $client_id || $record['redirect_uri'] !== $redirect || $record['resource'] !== $resource || !hash_equals($record['code_challenge'], self::b64url(hash('sha256', $verifier, true)))) {
+            if (!is_array($record) || $record['client_id'] !== $client_id || $record['redirect_uri'] !== $redirect || !self::resources_match($record['resource'] ?? '', $resource) || !hash_equals($record['code_challenge'], self::b64url(hash('sha256', $verifier, true)))) {
                 return self::oauth_error('invalid_grant', 'Authorization code or PKCE verification failed.');
             }
             $user_id = absint($record['user_id']);
@@ -370,7 +376,7 @@ final class UAPM_Cloud_Agent_MCP {
             $key = self::token_key('refresh:' . $refresh);
             $record = $refresh ? self::get_token_record($key) : false;
             self::delete_token_record($key);
-            if (!is_array($record) || $record['client_id'] !== $client_id || $record['resource'] !== $resource || !user_can((int) $record['user_id'], 'manage_options')) {
+            if (!is_array($record) || $record['client_id'] !== $client_id || !self::resources_match($record['resource'] ?? '', $resource) || !user_can((int) $record['user_id'], 'manage_options')) {
                 return self::oauth_error('invalid_grant', 'Refresh token is invalid or expired.');
             }
             return self::issue_tokens((int) $record['user_id'], $client_id, $resource, $record['scopes']);

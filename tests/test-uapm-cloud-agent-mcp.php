@@ -40,6 +40,8 @@ $redirect_method = $reflection->getMethod('redirect_uri_matches');
 $redirect_method->setAccessible(true);
 $canonical_resource_method = $reflection->getMethod('canonical_resource');
 $canonical_resource_method->setAccessible(true);
+$resources_match_method = $reflection->getMethod('resources_match');
+$resources_match_method->setAccessible(true);
 $protected_metadata_method = $reflection->getMethod('protected_resource_metadata');
 $protected_metadata_method->setAccessible(true);
 $store_token_method = $reflection->getMethod('store_token');
@@ -55,6 +57,8 @@ assert_true(!$metadata_method->invoke(null, 'https://chatgpt.com/other/client.js
 assert_true($canonical_resource_method->invoke(null, 'https://example.test/') === 'https://example.test', 'site-root OAuth resource remains accepted');
 assert_true($canonical_resource_method->invoke(null, 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp') === 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp', 'MCP endpoint OAuth resource is accepted');
 assert_true($canonical_resource_method->invoke(null, 'https://evil.example/wp-json/uapm-cloud-agent/v1/mcp') === '', 'foreign OAuth resource is rejected');
+assert_true($resources_match_method->invoke(null, 'https://example.test/', 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp') === true, 'legacy site-root OAuth tokens remain refresh-compatible with MCP endpoint resource discovery');
+assert_true($resources_match_method->invoke(null, 'https://evil.example/', 'https://example.test/wp-json/uapm-cloud-agent/v1/mcp') === false, 'resource alias compatibility never accepts a foreign origin');
 $root_metadata = $protected_metadata_method->invoke(null, '.well-known/oauth-protected-resource');
 assert_true(($root_metadata['resource'] ?? '') === 'https://example.test', 'root metadata identifies site origin');
 $path_metadata = $protected_metadata_method->invoke(null, '.well-known/oauth-protected-resource/wp-json/uapm-cloud-agent/v1/mcp');
