@@ -1094,7 +1094,7 @@ final class UAPM_Cloud_Agent_AI {
             $headers['X-Title'] = 'UA Cloud Agent';
         }
         $response = wp_remote_post($cfg['endpoint'], array(
-            'timeout' => 40,
+            'timeout' => 20,
             'redirection' => 0,
             'headers' => $headers,
             'body' => wp_json_encode($body),
@@ -1105,7 +1105,7 @@ final class UAPM_Cloud_Agent_AI {
         if ($code === 400 && $require_tool && is_array($data) && !empty($data['error']['message']) && stripos((string) $data['error']['message'], 'tool_choice') !== false) {
             $body['tool_choice'] = 'auto';
             $response = wp_remote_post($cfg['endpoint'], array(
-                'timeout' => 40,
+                'timeout' => 20,
                 'redirection' => 0,
                 'headers' => $headers,
                 'body' => wp_json_encode($body),
@@ -1537,6 +1537,7 @@ final class UAPM_Cloud_Agent_AI {
             $child_name = sanitize_key($state['child_tool_name'] ?? '');
             $child_args = is_array($state['child_tool_args'] ?? null) ? $state['child_tool_args'] : array();
             if ($child_ok) {
+                self::resolve_tool_failure($state, $child_name, $child_args);
                 $state['successful_tool_calls'] = absint($state['successful_tool_calls'] ?? 0) + 1;
                 if (self::is_mutating_tool($child_name)) {
                     $state['mutated'] = true;
