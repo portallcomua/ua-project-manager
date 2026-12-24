@@ -29,7 +29,7 @@ jobs:
         id: meta
         shell: bash
         run: |
-          VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
+          VERSION=$(php -r '$s=file_get_contents("ua-project-manager.php"); preg_match("/Version:\s*([0-9.]+)/", $s, $m); echo $m[1] ?? "";')
           test -n "$VERSION"
           TAG="v$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
