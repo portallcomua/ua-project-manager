@@ -114,6 +114,8 @@ $queue_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-queue
 check(strpos($queue_source, "'interval' => 60") !== false, 'generic queue runs on a one-minute schedule');
 check(strpos($queue_source, 'if (!has_filter($executor_hook))') !== false, 'generic queue rejects task types without a registered executor');
 $legacy_agent_source = file_get_contents(dirname(__DIR__) . '/includes/class-uapm-cloud-agent.php');
+check(strpos($legacy_agent_source, "'action'=>'site_capabilities'") !== false, 'admin connection test checks authentication and WordPress permissions, not only site reachability');
+check(strpos($legacy_agent_source, 'Перевірка з’єднання та прав доступу') !== false, 'admin labels the connection test as including permissions');
 check(strpos($legacy_agent_source, 'catch (Throwable $exception)') !== false, 'legacy Cloud Agent catches executor exceptions');
 check(strpos($legacy_agent_source, "delete_transient('uapm_cloud_agent_worker_lock')") !== false, 'legacy Cloud Agent releases its worker lock in finally');
 
