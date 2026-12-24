@@ -1133,14 +1133,16 @@ final class UAPM_Cloud_Agent_AI {
      * Translate UA Multilang content with the centrally configured primary/fallback AI providers.
      * Reuses provider keys and per-provider daily token budgets from UA Cloud Agent AI.
      */
-    public static function translate_multilang($title, $excerpt, $content) {
+    public static function translate_multilang($title, $excerpt, $content, $target_language = 'en') {
+        $target_language = in_array($target_language, array('uk', 'en'), true) ? $target_language : 'en';
+        $target_label = 'uk' === $target_language ? 'Ukrainian' : 'English';
         $settings = self::settings();
         $catalog = self::provider_catalog();
         $candidates = array_slice(self::provider_candidates($settings), 0, 4);
         $daily_limit = absint($settings['daily_token_limit'] ?? 500000);
         $daily_key = 'uapm_ai_daily_tokens_' . wp_date('Ymd');
         $messages = array(
-            array('role' => 'system', 'content' => 'Translate the supplied Ukrainian WordPress content into natural English. Preserve HTML structure, shortcodes and links. Return JSON with exactly title, excerpt, content string properties. Do not add commentary.'),
+            array('role' => 'system', 'content' => 'Translate the supplied WordPress content into natural ' . $target_label . ' (' . $target_language . '). Preserve HTML structure, shortcodes and links. Do not translate URLs, shortcode names, HTML attributes, or marker IDs. Return JSON with exactly title, excerpt, content string properties. Do not add commentary.'),
             array('role' => 'user', 'content' => wp_json_encode(array(
                 'title' => (string) $title,
                 'excerpt' => (string) $excerpt,
