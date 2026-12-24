@@ -98,7 +98,7 @@ final class UAPM_Cloud_Agent_AI {
         return $token;
     }
 
-    /** Primary, explicitly selected fallback, then any other configured provider keys. */
+    /** Only the primary provider and the administrator-selected fallback may be used. */
     private static function provider_candidates($settings) {
         $catalog = self::provider_catalog();
         $candidates = array();
@@ -107,12 +107,6 @@ final class UAPM_Cloud_Agent_AI {
         $fallback = sanitize_key($settings['fallback_provider'] ?? '');
         if ($fallback && isset($catalog[$fallback]) && !in_array($fallback, $candidates, true)) {
             $candidates[] = $fallback;
-        }
-        foreach (array('gemini', 'groq', 'openrouter', 'openai') as $provider) {
-            if (isset($catalog[$provider]) && !in_array($provider, $candidates, true)
-                && self::provider_key($provider, $settings) !== '') {
-                $candidates[] = $provider;
-            }
         }
         return $candidates;
     }
