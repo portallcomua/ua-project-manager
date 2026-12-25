@@ -277,7 +277,7 @@ final class UAPM_Product_Pages {
         $headers = array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'UA-Project-Manager-Logo');
         if ($github_token) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_token);
         $logo = '';
-        foreach (array('icon.ico', 'icon.png', 'logo.png', 'logo.svg', 'assets/icon.png', 'assets/logo.png', 'marketing-assets/icon.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.svg') as $file) {
+        foreach (array('assets/icon-256x256.png', 'assets/icon-128x128.png', 'assets/icon.png', 'assets/logo.png', 'icon.ico', 'icon.png', 'logo.png', 'logo.svg', 'marketing-assets/icon.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.svg') as $file) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file . '?ref=' . rawurlencode($branch);
             $response = wp_remote_get($url, array('timeout' => 5, 'redirection' => 1, 'headers' => $headers));
             if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
@@ -773,7 +773,7 @@ final class UAPM_Product_Pages {
         if ($github_token) $headers['Authorization'] = 'Bearer ' . sanitize_text_field($github_token);
 
         $images = array();
-        foreach (array('marketing-assets/screenshots', 'screenshots') as $directory) {
+        foreach (array('assets', 'marketing-assets/screenshots', 'screenshots') as $directory) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $directory . '?ref=' . rawurlencode($branch);
             $response = wp_remote_get($url, array('timeout' => 5, 'redirection' => 1, 'headers' => $headers));
             if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
@@ -781,6 +781,8 @@ final class UAPM_Product_Pages {
             if (!is_array($items)) continue;
             foreach ($items as $item) {
                 if (($item['type'] ?? '') !== 'file' || empty($item['download_url']) || empty($item['name'])) continue;
+                // In the WordPress package assets/ contains icon/banner files too; expose only numbered screenshots in the gallery.
+                if ($directory === 'assets' && !preg_match('/^screenshot-[0-9]+\\.(png|jpe?g|webp|gif)$/i', (string) $item['name'])) continue;
                 $extension = strtolower(pathinfo($item['name'], PATHINFO_EXTENSION));
                 if (!in_array($extension, array('png', 'jpg', 'jpeg', 'webp', 'gif'), true)) continue;
                 $images[] = array(
