@@ -683,6 +683,19 @@ final class UAPM_Code_Inspector {
         self::save_ai_field($project_id, 'product_faq', (array) ($data['product_faq'] ?? array()), 'json');
         UAPM_Projects::save_meta($project_id, 'ai_analysis_model', $model);
         UAPM_Projects::save_meta($project_id, 'ai_analysis_date', current_time('mysql'));
+        // Generate WordPress.org-ready graphics from the same verified source snapshot.
+        // Graphics failures must not discard successfully generated product copy.
+        $graphics_result = null;
+        if (($project->project_type ?? 'wordpress') === 'wordpress' && class_exists('UAPM_AI_Graphics')) {
+            if ($job_id) self::update_ai_job_state($job_user_id, $job_id, array('progress' => 92, 'message' => 'Створення логотипа та скриншотів для WordPress.org і GitHub…'));
+            $graphics_result = UAPM_AI_Graphics::generate($project, $snapshot);
+            if (is_wp_error($graphics_result)) {
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_status', 'failed');
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_error', $graphics_result->get_error_message());
+            } else {
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_error', '');
+            }
+        }
         $page_id = 0;
         if (class_exists('UAPM_Product_Pages') && is_callable(array('UAPM_Product_Pages', 'generate'))) {
             $page_result = UAPM_Product_Pages::generate($project_id);
@@ -701,7 +714,7 @@ final class UAPM_Code_Inspector {
         if (class_exists('UAPM_Project_Automation') && is_callable(array('UAPM_Project_Automation', 'schedule_project_sync'))) {
             UAPM_Project_Automation::schedule_project_sync($project_id);
         }
-        return array('project_id' => $project_id, 'page_id' => $page_id, 'files' => $snapshot['files'], 'model' => $model);
+        return array('project_id' => $project_id, 'page_id' => $page_id, 'files' => $snapshot['files'], 'model' => $model, 'graphics' => $graphics_result);
     }
 
     public static function handle_generate_all_project_marketing() {
