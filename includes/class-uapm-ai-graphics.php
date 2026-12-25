@@ -1,6 +1,6 @@
 <?php
 /**
- * Generate WordPress.org-ready visual assets from a project's analyzed source.
+ * Generate branded repository logos and illustrative product screenshots from analyzed source.
  *
  * @package UA_Project_Manager
  */
@@ -12,8 +12,8 @@ final class UAPM_AI_Graphics {
     public static function generate($project, $snapshot) {
         // Several image generations are performed sequentially; allow a longer worker budget.
         @set_time_limit(600);
-        if (!$project || ($project->project_type ?? 'wordpress') !== 'wordpress') {
-            return array('status' => 'skipped', 'message' => 'Графіка assets/ генерується лише для WordPress-плагінів.');
+        if (!$project) {
+            return new WP_Error('uapm_graphics_project', 'Проєкт не знайдено для генерації графіки.');
         }
         $api_key = class_exists('UAPM_Settings') ? UAPM_Settings::get_openai_key() : '';
         if (is_wp_error($api_key) || trim((string) $api_key) === '') {
@@ -38,8 +38,18 @@ final class UAPM_AI_Graphics {
         }
         $branch = !empty($project->github_branch) ? sanitize_text_field($project->github_branch) : 'main';
         $name = sanitize_text_field($project->name);
+        $project_type = sanitize_key($project->project_type ?? 'other');
+        $platforms = array(
+            'wordpress' => 'WordPress plugin',
+            'joomla' => 'Joomla extension',
+            'android' => 'Android application',
+            'windows' => 'Windows desktop application',
+            'web' => 'web application',
+            'other' => 'software product',
+        );
+        $platform = $platforms[$project_type] ?? 'software product';
         $source = isset($snapshot['source']) ? substr((string) $snapshot['source'], 0, 10000) : '';
-        $context = "Продукт: {$name}. Опис: " . sanitize_textarea_field((string) ($project->description ?? '')) . "\nПідтверджений кодом контекст:\n" . $source;
+        $context = "Product: {$name}. Platform: {$platform}. Description: " . sanitize_textarea_field((string) ($project->description ?? '')) . "\nVerified source-code context:\n" . $source;
         $assets = array();
         // Preserve existing human-made branding; only create a logo when the repository has none.
         $has_logo = false;
@@ -49,7 +59,7 @@ final class UAPM_AI_Graphics {
             if ($exists) { $has_logo = true; break; }
         }
         if (!$has_logo) {
-        $icon_prompt = "Create a premium, instantly recognizable software product icon for a WordPress plugin named '{$name}'. {$context} Visual direction: clean contemporary vector-like 3D-free graphic, bold simple central symbol, excellent contrast, polished professional SaaS identity, balanced composition, no words, no letters, no watermark, square 1:1.";
+        $icon_prompt = "Create a premium, instantly recognizable software product icon for '{$name}', a {$platform}. {$context} Visual direction: clean contemporary vector-like 3D-free graphic, bold simple central symbol, excellent contrast, polished professional software identity, balanced composition, no words, no letters, no watermark, square 1:1.";
         $icon = self::request_image($api_key, $icon_prompt, '1024x1024');
         if (is_wp_error($icon)) return $icon;
         $icon_256 = self::resize_png($icon, 256, 256, true);
@@ -67,9 +77,9 @@ final class UAPM_AI_Graphics {
         }
         $feature_context = implode("\n", $features);
         $scenes = array(
-            'Адміністративний екран WordPress із головним робочим процесом плагіна',
-            'Основний результат роботи плагіна на реальному сайті WordPress',
-            'Налаштування плагіна та його важливі функції',
+            "Головний екран {$platform} із центральним робочим процесом продукту",
+            "Основний користувацький екран або результат роботи {$platform}",
+            "Налаштування продукту та одна з його ключових функцій",
         );
         foreach ($scenes as $index => $scene) {
             $number = $index + 1;
@@ -77,7 +87,7 @@ final class UAPM_AI_Graphics {
             $already_exists = self::github_exists($repository, $branch, $path, $token);
             if (is_wp_error($already_exists)) return $already_exists;
             if ($already_exists) { $assets[] = $path; continue; }
-            $prompt = "Create a polished, realistic product-interface illustration for a WordPress plugin showcase, landscape 16:9. Product: '{$name}'. Scene: {$scene}. Confirmed product context: {$context}. Feature notes: {$feature_context}. Show a plausible, clean WordPress admin/site interface that visually communicates only the described workflow. Use restrained readable UI labels, neutral WordPress-like interface styling, realistic spacing, crisp controls and meaningful sample content. This is an illustrative interface mockup, not a claim to be a pixel-exact screenshot. No fake brand logos, no watermark, no promotional poster layout.";
+            $prompt = "Create a polished, realistic product-interface illustration for a {$platform} showcase, landscape 16:9. Product: '{$name}'. Scene: {$scene}. Confirmed product context: {$context}. Feature notes: {$feature_context}. Show a plausible, clean interface appropriate to the named platform that visually communicates only workflows supported by the source context. Use restrained readable UI labels, realistic spacing, crisp controls and meaningful sample content. This is an illustrative interface mockup, not a claim to be a pixel-exact screenshot. No fake brand logos, no watermark, no promotional poster layout.";
             $image = self::request_image($api_key, $prompt, '1536x1024');
             if (is_wp_error($image)) return $image;
             $shot = self::resize_png($image, 1280, 720, false);
