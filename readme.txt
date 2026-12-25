@@ -1,3 +1,7 @@
+= 1.5.66 =
+* Generate a WordPress plugin icon and three illustrative interface screenshots from the GitHub source during project AI analysis; commit them to the repository assets/ folder.
+* Automatically use generated assets/icon-*.png and assets/screenshot-*.png on the linked product page while keeping graphics generation failures separate from text analysis.
+
 = 1.5.65 =
 * Dispatch MCP child operations asynchronously through the dedicated legacy worker instead of executing them inline inside the AI worker request.
 * Add regression coverage ensuring child task submission schedules the worker and never blocks on synchronous queue execution.
