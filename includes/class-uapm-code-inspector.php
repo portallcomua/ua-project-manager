@@ -783,8 +783,17 @@ final class UAPM_Code_Inspector {
         check_admin_referer('uapm_generate_project_marketing', 'uapm_ai_nonce');
         $result = self::generate_project_marketing($project_id);
         $url = admin_url('admin.php?page=uapm-projects&edit_project=' . $project_id);
-        if (is_wp_error($result)) $url = add_query_arg('ai_error', $result->get_error_message(), $url);
-        else $url = add_query_arg(array('ai_generated' => 1, 'ai_files' => absint($result['files'])), $url);
+        if (is_wp_error($result)) {
+            $url = add_query_arg('ai_error', $result->get_error_message(), $url);
+        } else {
+            $args = array('ai_generated' => 1, 'ai_files' => absint($result['files']));
+            if (is_wp_error($result['graphics'] ?? null)) {
+                $args['ai_graphics_error'] = $result['graphics']->get_error_message();
+            } elseif (!empty($result['graphics']['assets'])) {
+                $args['ai_graphics'] = 1;
+            }
+            $url = add_query_arg($args, $url);
+        }
         wp_safe_redirect($url);
         exit;
     }
