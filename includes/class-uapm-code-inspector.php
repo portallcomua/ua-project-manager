@@ -624,6 +624,19 @@ final class UAPM_Code_Inspector {
     /**
      * Ask OpenAI to generate factual product copy from the selected repository source.
      */
+    /**
+     * Generate only repository branding assets without regenerating marketing copy.
+     * Used by the background project lifecycle sync for new or asset-incomplete repos.
+     */
+    public static function generate_project_graphics($project_id) {
+        $project = class_exists('UAPM_Projects') ? UAPM_Projects::get(absint($project_id)) : null;
+        if (!$project) return new WP_Error('uapm_graphics_project', 'Проєкт не знайдено.');
+        if (!class_exists('UAPM_AI_Graphics')) return new WP_Error('uapm_graphics_module', 'Модуль генерації графіки недоступний.');
+        $snapshot = self::github_source_snapshot($project);
+        if (is_wp_error($snapshot)) return $snapshot;
+        return UAPM_AI_Graphics::generate($project, $snapshot);
+    }
+
     public static function generate_project_marketing($project_id, $job_id = '', $job_user_id = 0) {
         $project = UAPM_Projects::get(absint($project_id));
         if (!$project) return new WP_Error('uapm_ai_project', 'Проєкт не знайдено.');
