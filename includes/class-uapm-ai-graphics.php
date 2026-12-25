@@ -39,6 +39,14 @@ final class UAPM_AI_Graphics {
         $source = isset($snapshot['source']) ? substr((string) $snapshot['source'], 0, 10000) : '';
         $context = "Продукт: {$name}. Опис: " . sanitize_textarea_field((string) ($project->description ?? '')) . "\nПідтверджений кодом контекст:\n" . $source;
         $assets = array();
+        // Preserve existing human-made branding; only create a logo when the repository has none.
+        $has_logo = false;
+        foreach (array('assets/icon-256x256.png', 'assets/icon-128x128.png', 'assets/icon.png', 'assets/logo.png', 'logo.png', 'icon.png') as $logo_path) {
+            $exists = self::github_exists($repository, $branch, $logo_path, $token);
+            if (is_wp_error($exists)) return $exists;
+            if ($exists) { $has_logo = true; break; }
+        }
+        if (!$has_logo) {
         $icon_prompt = "Create a premium, instantly recognizable software product icon for a WordPress plugin named '{$name}'. {$context} Visual direction: clean contemporary vector-like 3D-free graphic, bold simple central symbol, excellent contrast, polished professional SaaS identity, balanced composition, no words, no letters, no watermark, square 1:1.";
         $icon = self::request_image($api_key, $icon_prompt, '1024x1024');
         if (is_wp_error($icon)) return $icon;
@@ -48,6 +56,7 @@ final class UAPM_AI_Graphics {
             $saved = self::github_put($repository, $branch, $path, $bytes, $token);
             if (is_wp_error($saved)) return $saved;
             $assets[] = $path;
+        }
         }
         $features = array();
         foreach (array('free_benefits', 'pro_benefits') as $key) {
@@ -62,11 +71,14 @@ final class UAPM_AI_Graphics {
         );
         foreach ($scenes as $index => $scene) {
             $number = $index + 1;
+            $path = 'assets/screenshot-' . $number . '.png';
+            $already_exists = self::github_exists($repository, $branch, $path, $token);
+            if (is_wp_error($already_exists)) return $already_exists;
+            if ($already_exists) { $assets[] = $path; continue; }
             $prompt = "Create a polished, realistic product-interface illustration for a WordPress plugin showcase, landscape 16:9. Product: '{$name}'. Scene: {$scene}. Confirmed product context: {$context}. Feature notes: {$feature_context}. Show a plausible, clean WordPress admin/site interface that visually communicates only the described workflow. Use restrained readable UI labels, neutral WordPress-like interface styling, realistic spacing, crisp controls and meaningful sample content. This is an illustrative interface mockup, not a claim to be a pixel-exact screenshot. No fake brand logos, no watermark, no promotional poster layout.";
             $image = self::request_image($api_key, $prompt, '1536x1024');
             if (is_wp_error($image)) return $image;
             $shot = self::resize_png($image, 1280, 720, false);
-            $path = 'assets/screenshot-' . $number . '.png';
             $saved = self::github_put($repository, $branch, $path, $shot, $token);
             if (is_wp_error($saved)) return $saved;
             $assets[] = $path;
@@ -116,6 +128,19 @@ final class UAPM_AI_Graphics {
         $result = (!is_wp_error($saved) && is_readable($tmp)) ? file_get_contents($tmp) : $bytes;
         @unlink($tmp);
         return is_string($result) && strlen($result) > 1000 ? $result : $bytes;
+    }
+
+    private static function github_exists($repository, $branch, $path, $token) {
+        $api = 'https://api.github.com/repos/' . $repository . '/contents/' . implode('/', array_map('rawurlencode', explode('/', $path)));
+        $response = wp_remote_get($api . '?ref=' . rawurlencode($branch), array(
+            'timeout' => 15,
+            'headers' => array('Accept' => 'application/vnd.github+json', 'Authorization' => 'Bearer ' . $token, 'User-Agent' => 'UA-Project-Manager-AI-Graphics', 'X-GitHub-Api-Version' => '2022-11-28'),
+        ));
+        if (is_wp_error($response)) return new WP_Error('uapm_graphics_github', $response->get_error_message());
+        $status = (int) wp_remote_retrieve_response_code($response);
+        if ($status === 200) return true;
+        if ($status === 404) return false;
+        return new WP_Error('uapm_graphics_github', 'GitHub не дозволив перевірити ' . $path . ' (HTTP ' . $status . ').');
     }
 
     private static function github_put($repository, $branch, $path, $bytes, $token) {
