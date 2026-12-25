@@ -617,7 +617,7 @@ final class UAPM_Code_Inspector {
             delete_option($lock_key);
             return;
         }
-        self::update_ai_job_state($user_id, $job_id, array('status' => 'completed', 'progress' => 100, 'files' => absint($result['files'] ?? 0), 'model' => sanitize_text_field($result['model'] ?? ''), 'message' => 'Готово. Проаналізовано ' . absint($result['files'] ?? 0) . ' файлів GitHub. Опис, переваги PRO та рекламні матеріали збережено.'));
+        self::update_ai_job_state($user_id, $job_id, array('status' => 'completed', 'progress' => 100, 'files' => absint($result['files'] ?? 0), 'model' => sanitize_text_field($result['model'] ?? ''), 'graphics' => is_array($result['graphics'] ?? null) ? $result['graphics'] : array('status' => is_wp_error($result['graphics'] ?? null) ? 'failed' : 'skipped'), 'message' => 'Готово. Проаналізовано ' . absint($result['files'] ?? 0) . ' файлів GitHub. Опис і маркетингові матеріали збережено.' . (is_wp_error($result['graphics'] ?? null) ? ' Графіку не створено: ' . $result['graphics']->get_error_message() : (!empty($result['graphics']['assets']) ? ' Логотип і скриншоти збережено в GitHub assets/.' : ' Графіка для цього типу проєкту не генерувалася.'))));
         delete_option($lock_key);
     }
 
