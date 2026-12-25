@@ -281,7 +281,7 @@ final class UAPM_Product_Pages {
         $logo = '';
         foreach (array('assets/icon-256x256.png', 'assets/icon-128x128.png', 'assets/icon.png', 'assets/logo.png', 'icon.ico', 'icon.png', 'logo.png', 'logo.svg', 'marketing-assets/icon.svg', 'marketing-assets/icon.png', 'marketing-assets/logo.svg') as $file) {
             $url = 'https://api.github.com/repos/' . $repository . '/contents/' . $file . '?ref=' . rawurlencode($branch);
-            $response = wp_remote_get($url, array('timeout' => 5, 'redirection' => 1, 'headers' => $headers));
+            $response = wp_remote_get($url, array('timeout' => 2, 'redirection' => 1, 'headers' => $headers));
             if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) continue;
             $item = json_decode(wp_remote_retrieve_body($response), true);
             if (!empty($item['download_url'])) { $logo = esc_url_raw($item['download_url']); break; }
@@ -773,6 +773,30 @@ final class UAPM_Product_Pages {
     }
 
     /**
+     * Public bridge used after AI graphics are committed to GitHub.
+     */
+    public static function sync_project_featured_image_for_project($project_id) {
+        $project_id = absint($project_id);
+        $project = $project_id && class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
+        if (!$project) return false;
+
+        $post_id = absint(UAPM_Projects::get_meta($project_id, 'product_page_id', 0));
+        if (!$post_id) {
+            $posts = get_posts(array(
+                'post_type' => 'post',
+                'post_status' => array('publish', 'draft', 'pending', 'private'),
+                'posts_per_page' => 1,
+                'fields' => 'ids',
+                'meta_key' => '_uapm_project_id',
+                'meta_value' => $project_id,
+                'no_found_rows' => true,
+            ));
+            $post_id = !empty($posts[0]) ? absint($posts[0]) : 0;
+        }
+        return $post_id ? self::sync_project_featured_image($post_id, $project) : false;
+    }
+
+    /**
      * Backfill featured images for existing UAPM project posts without
      * replacing images manually chosen by an administrator.
      */
@@ -808,7 +832,7 @@ final class UAPM_Product_Pages {
             return;
         }
 
-        $batch = array_splice($queue, 0, 10);
+        $batch = array_splice($queue, 0, 1);
         foreach ($batch as $post_id) {
             $post_id = absint($post_id);
             $project_id = absint(get_post_meta($post_id, '_uapm_project_id', true));
