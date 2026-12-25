@@ -24,6 +24,8 @@ final class UAPM_Product_Pages {
         add_action('admin_init', array(__CLASS__, 'schedule_missing_pages_migration'), 30);
         add_action('uapm_generate_missing_product_pages', array(__CLASS__, 'process_missing_pages_migration'));
         add_action('admin_init', array(__CLASS__, 'schedule_project_posts_migration'), 32);
+        add_action('admin_init', array(__CLASS__, 'schedule_project_featured_image_migration'), 34);
+        add_action('uapm_project_featured_logo_migration', array(__CLASS__, 'process_project_featured_image_migration'));
         add_action('uapm_sync_project_posts_v1530', array(__CLASS__, 'process_project_posts_migration'));
         add_shortcode('uapm_project_description', array(__CLASS__, 'render_description_shortcode'));
         add_shortcode('uapm_project_screenshots', array(__CLASS__, 'render_screenshots_shortcode'));
@@ -708,6 +710,7 @@ final class UAPM_Product_Pages {
         UAPM_Projects::save_meta($project_id, 'product_page_free_download', $free_download ?: $release_download_url);
         UAPM_Projects::save_meta($project_id, 'product_page_pro_download', $pro_download);
         UAPM_Projects::save_meta($project_id, 'product_page_logo_url', self::project_logo_url($project));
+        self::sync_project_featured_image($saved_id, $project);
         UAPM_Projects::save_meta($project_id, 'product_page_generated_at', current_time('mysql'));
         self::cleanup_duplicate_generated_pages($project_id, absint($saved_id));
         self::sync_project_promo_banner($project_id);
@@ -716,6 +719,110 @@ final class UAPM_Product_Pages {
         if (class_exists('UAPM_Project_Automation')) UAPM_Project_Automation::sync_project_menu($project_id);
         if (class_exists('UAPM_Email_Templates') && is_callable(array('UAPM_Email_Templates','save_project_template'))) UAPM_Email_Templates::save_project_template($project_id);
         return absint($saved_id);
+    }
+
+    /**
+     * Set the linked repository logo as the generated project's featured image.
+     * A manually selected featured image is preserved; only images previously
+     * managed by this integration may be replaced automatically.
+     */
+    private static function sync_project_featured_image($post_id, $project) {
+        $post_id = absint($post_id);
+        if (!$post_id || !$project) return false;
+
+        $logo_url = self::project_logo_url($project);
+        if (!$logo_url) return false;
+
+        $path = (string) wp_parse_url($logo_url, PHP_URL_PATH);
+        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        if (!in_array($extension, array('png', 'jpg', 'jpeg', 'webp', 'gif'), true)) {
+            update_post_meta($post_id, '_uapm_project_logo_featured_error', 'Логотип знайдено, але формат не підтримується як головне фото: ' . $extension);
+            return false;
+        }
+
+        $current_id = absint(get_post_thumbnail_id($post_id));
+        $managed_id = absint(get_post_meta($post_id, '_uapm_project_logo_attachment_id', true));
+        $saved_source = (string) get_post_meta($post_id, '_uapm_project_logo_source_url', true);
+
+        // Do not overwrite an image manually selected in the WordPress editor.
+        if ($current_id && $current_id !== $managed_id) return false;
+        if ($current_id && $current_id === $managed_id && $saved_source === $logo_url && get_post($current_id)) {
+            return true;
+        }
+
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        require_once ABSPATH . 'wp-admin/includes/media.php';
+        require_once ABSPATH . 'wp-admin/includes/image.php';
+
+        $attachment_id = media_sideload_image($logo_url, $post_id, null, 'id');
+        if (is_wp_error($attachment_id)) {
+            update_post_meta($post_id, '_uapm_project_logo_featured_error', sanitize_text_field($attachment_id->get_error_message()));
+            return false;
+        }
+
+        $attachment_id = absint($attachment_id);
+        if (!$attachment_id || !set_post_thumbnail($post_id, $attachment_id)) {
+            update_post_meta($post_id, '_uapm_project_logo_featured_error', 'Не вдалося призначити логотип головним зображенням запису.');
+            return false;
+        }
+
+        update_post_meta($post_id, '_uapm_project_logo_attachment_id', $attachment_id);
+        update_post_meta($post_id, '_uapm_project_logo_source_url', esc_url_raw($logo_url));
+        delete_post_meta($post_id, '_uapm_project_logo_featured_error');
+        return true;
+    }
+
+    /**
+     * Backfill featured images for existing UAPM project posts without
+     * replacing images manually chosen by an administrator.
+     */
+    public static function schedule_project_featured_image_migration() {
+        if (!current_user_can('manage_options')) return;
+        if (get_option('uapm_project_featured_logo_migration') === '1.0.0') return;
+        if (wp_next_scheduled('uapm_project_featured_logo_migration')) return;
+
+        $ids = get_posts(array(
+            'post_type' => 'post',
+            'post_status' => array('publish', 'draft', 'pending', 'private'),
+            'posts_per_page' => 1000,
+            'fields' => 'ids',
+            'meta_key' => '_uapm_project_id',
+            'orderby' => 'ID',
+            'order' => 'ASC',
+            'no_found_rows' => true,
+        ));
+        $queue = array_values(array_map('absint', (array) $ids));
+        update_option('uapm_project_featured_logo_queue', $queue, false);
+        if ($queue) {
+            wp_schedule_single_event(time() + 10, 'uapm_project_featured_logo_migration');
+        } else {
+            update_option('uapm_project_featured_logo_migration', '1.0.0', false);
+        }
+    }
+
+    public static function process_project_featured_image_migration() {
+        $queue = get_option('uapm_project_featured_logo_queue', array());
+        if (!is_array($queue) || !$queue) {
+            update_option('uapm_project_featured_logo_migration', '1.0.0', false);
+            delete_option('uapm_project_featured_logo_queue');
+            return;
+        }
+
+        $batch = array_splice($queue, 0, 10);
+        foreach ($batch as $post_id) {
+            $post_id = absint($post_id);
+            $project_id = absint(get_post_meta($post_id, '_uapm_project_id', true));
+            $project = $project_id && class_exists('UAPM_Projects') ? UAPM_Projects::get($project_id) : null;
+            if ($project) self::sync_project_featured_image($post_id, $project);
+        }
+
+        update_option('uapm_project_featured_logo_queue', array_values($queue), false);
+        if ($queue) {
+            wp_schedule_single_event(time() + 15, 'uapm_project_featured_logo_migration');
+        } else {
+            update_option('uapm_project_featured_logo_migration', '1.0.0', false);
+            delete_option('uapm_project_featured_logo_queue');
+        }
     }
 
     /**
