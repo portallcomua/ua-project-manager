@@ -22,6 +22,7 @@ final class UAPM_Project_Automation {
         add_action('uapm_project_updated', array(__CLASS__, 'schedule_project_sync'), 30, 2);
         add_action('uapm_project_archived', array(__CLASS__, 'sync_project_menu'), 30, 1);
         add_action('uapm_sync_single_project', array(__CLASS__, 'process_single_project_sync'), 10, 1);
+        add_action('uapm_generate_project_graphics', array(__CLASS__, 'process_project_graphics'), 10, 1);
         add_action('uapm_process_project_menu_migration', array(__CLASS__, 'process_project_menu_migration'));
         add_filter('wp_nav_menu_objects', array(__CLASS__, 'filter_inactive_project_menu_items'), 20, 2);
     }
@@ -68,6 +69,76 @@ final class UAPM_Project_Automation {
         }
     }
 
+    /**
+     * Queue branded logo and screenshot generation separately from normal
+     * project synchronization so image API latency cannot block page/menu sync.
+     */
+    public static function schedule_project_graphics($project_id) {
+        $project_id = absint($project_id);
+        if (!$project_id || !class_exists('UAPM_Projects')) return;
+
+        $generated_at = (string) UAPM_Projects::get_meta($project_id, 'ai_graphics_generated_at', '');
+        if ($generated_at !== '') return;
+
+        $attempted_at = (string) UAPM_Projects::get_meta($project_id, 'ai_graphics_attempted_at', '');
+        $attempted_timestamp = $attempted_at !== '' ? strtotime($attempted_at) : 0;
+        if ($attempted_timestamp && $attempted_timestamp > time() - DAY_IN_SECONDS) return;
+
+        $args = array($project_id);
+        if (!wp_next_scheduled('uapm_generate_project_graphics', $args)) {
+            wp_schedule_single_event(time() + 15, 'uapm_generate_project_graphics', $args);
+        }
+    }
+
+    /**
+     * Background worker for AI repository graphics. Existing logos and
+     * screenshots are preserved by UAPM_AI_Graphics; errors never block sync.
+     */
+    public static function process_project_graphics($project_id) {
+        $project_id = absint($project_id);
+        if (!$project_id || !class_exists('UAPM_Projects')) return;
+
+        $lock = 'uapm_project_graphics_lock_' . $project_id;
+        if (get_transient($lock)) {
+            wp_schedule_single_event(time() + 60, 'uapm_generate_project_graphics', array($project_id));
+            return;
+        }
+        set_transient($lock, 1, 15 * MINUTE_IN_SECONDS);
+
+        try {
+            $project = UAPM_Projects::get($project_id);
+            if (!$project || ($project->status ?? '') === 'archived') return;
+
+            UAPM_Projects::save_meta($project_id, 'ai_graphics_attempted_at', current_time('mysql'));
+            if (!class_exists('UAPM_Code_Inspector') || !is_callable(array('UAPM_Code_Inspector', 'generate_project_graphics'))) {
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_status', 'failed');
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_error', 'Модуль автоматичної генерації графіки недоступний.');
+                return;
+            }
+
+            $result = UAPM_Code_Inspector::generate_project_graphics($project_id);
+            if (is_wp_error($result)) {
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_status', 'failed');
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_error', $result->get_error_message());
+                return;
+            }
+
+            UAPM_Projects::save_meta($project_id, 'ai_graphics_error', '');
+            if (!empty($result['assets'])) {
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_status', 'generated_review_required');
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_files', (array) $result['assets']);
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_generated_at', current_time('mysql'));
+            } else {
+                UAPM_Projects::save_meta($project_id, 'ai_graphics_status', sanitize_text_field($result['status'] ?? 'skipped'));
+            }
+        } catch (Throwable $error) {
+            UAPM_Projects::save_meta($project_id, 'ai_graphics_status', 'failed');
+            UAPM_Projects::save_meta($project_id, 'ai_graphics_error', $error->getMessage());
+        } finally {
+            delete_transient($lock);
+        }
+    }
+
     public static function process_single_project_sync($project_id) {
         $project_id = absint($project_id);
         if (!$project_id || !class_exists('UAPM_Projects')) return;
@@ -82,6 +153,7 @@ final class UAPM_Project_Automation {
             if (!$project || ($project->status ?? '') === 'archived') return;
 
             self::prepare_project_assets($project_id);
+            self::schedule_project_graphics($project_id);
             if (class_exists('UAPM_Product_Pages')) {
                 $page_result = UAPM_Product_Pages::generate($project_id);
                 UAPM_Projects::save_meta(
