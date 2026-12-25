@@ -128,6 +128,9 @@ final class UAPM_Project_Automation {
                 UAPM_Projects::save_meta($project_id, 'ai_graphics_status', 'generated_review_required');
                 UAPM_Projects::save_meta($project_id, 'ai_graphics_files', (array) $result['assets']);
                 UAPM_Projects::save_meta($project_id, 'ai_graphics_generated_at', current_time('mysql'));
+                if (class_exists('UAPM_Product_Pages') && is_callable(array('UAPM_Product_Pages', 'sync_project_featured_image_for_project'))) {
+                    UAPM_Product_Pages::sync_project_featured_image_for_project($project_id);
+                }
             } else {
                 UAPM_Projects::save_meta($project_id, 'ai_graphics_status', sanitize_text_field($result['status'] ?? 'skipped'));
             }
