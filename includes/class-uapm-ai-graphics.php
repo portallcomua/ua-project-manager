@@ -10,6 +10,8 @@ final class UAPM_AI_Graphics {
     const IMAGE_MODEL = 'gpt-image-1';
 
     public static function generate($project, $snapshot) {
+        // Several image generations are performed sequentially; allow a longer worker budget.
+        @set_time_limit(600);
         if (!$project || ($project->project_type ?? 'wordpress') !== 'wordpress') {
             return array('status' => 'skipped', 'message' => 'Графіка assets/ генерується лише для WordPress-плагінів.');
         }
