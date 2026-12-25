@@ -1044,7 +1044,13 @@ JS;
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(self::t('Налаштування оплати Pay Box та Приват Конверту збережено.', 'Pay Box and Privat Konvert payment settings saved.')) . '</p></div>';
         }
         if (!empty($_GET['ai_generated'])) {
-            echo '<div class="notice notice-success is-dismissible"><p>AI проаналізував код GitHub (' . absint($_GET['ai_files'] ?? 0) . ' файлів) і створив опис, переваги PRO та рекламний шаблон. Перевірте й відредагуйте результат перед публікацією.</p></div>';
+            $graphics_notice = !empty($_GET['ai_graphics'])
+                ? ' Логотип і три скриншоти збережено в GitHub у папці assets/.'
+                : '';
+            echo '<div class="notice notice-success is-dismissible"><p>AI проаналізував код GitHub (' . absint($_GET['ai_files'] ?? 0) . ' файлів) і створив опис, переваги PRO та рекламний шаблон.' . esc_html($graphics_notice) . ' Перевірте й відредагуйте результат перед публікацією.</p></div>';
+        }
+        if (!empty($_GET['ai_graphics_error'])) {
+            echo '<div class="notice notice-warning is-dismissible"><p>Графіку не створено: ' . esc_html(sanitize_text_field(wp_unslash($_GET['ai_graphics_error']))) . '</p></div>';
         }
         if (!empty($_GET['ai_error'])) {
             echo '<div class="notice notice-error is-dismissible"><p>AI-аналіз: ' . esc_html(sanitize_text_field(wp_unslash($_GET['ai_error']))) . '</p></div>';
