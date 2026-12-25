@@ -1,3 +1,8 @@
+= 1.5.67 =
+* Automatically generate repository logos and illustrative screenshots for new projects in a separate background job; support WordPress, Joomla, Android, Windows and web project types.
+* Use the repository logo as the generated project post's featured image, and backfill existing project posts without overwriting manually selected featured images.
+* Keep project synchronization independent from image generation failures and preserve existing repository graphics.
+
 = 1.5.66 =
 * Generate a WordPress plugin icon and three illustrative interface screenshots from the GitHub source during project AI analysis; commit them to the repository assets/ folder.
 * Automatically use generated assets/icon-*.png and assets/screenshot-*.png on the linked product page while keeping graphics generation failures separate from text analysis.
